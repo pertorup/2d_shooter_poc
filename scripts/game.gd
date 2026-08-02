@@ -387,9 +387,10 @@ func _log_positions_on_tick(_delta: float, tick: int) -> void:
 
 	var report := PackedStringArray()
 	for player in _players.get_children():
-		report.append("%s=(%.1f, %.1f) hp=%d impactos=%d bajas=%d" % [
+		report.append("%s=(%.1f, %.1f) hp=%d impactos=%d(hs=%d) bajas=%d arma=%s" % [
 			player.name, player.position.x, player.position.y,
-			player.health, player.hits_taken, player.kills,
+			player.health, player.hits_taken, player.headshots_taken, player.kills,
+			player.weapon_def()["id"],
 		])
 	var ajustes := Tuning.describe_changes()
 	print("[netcheck] tick=%d %s | balas=%d | %s%s" % [

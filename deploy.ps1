@@ -48,6 +48,14 @@ Paso "Subiendo servidor a $Ip"
 scp -i $KeyPath -o StrictHostKeyChecking=accept-new $server "${User}@${Ip}:/home/$User/platformer-server.new"
 if ($LASTEXITCODE -ne 0) { Morir "falló el scp" }
 
+# El servidor lee el JSON de al lado del binario, y sus valores son los que
+# mandan en la partida: sin subirlo, editarlo local no cambia nada en Oracle.
+Paso "Subiendo configuracion"
+$config = Join-Path $proj "config\game_config.json"
+if (-not (Test-Path $config)) { Morir "no encontre $config" }
+scp -i $KeyPath $config "${User}@${Ip}:/home/$User/game_config.json"
+if ($LASTEXITCODE -ne 0) { Morir "fallo el scp de la configuracion" }
+
 Paso "Reiniciando servicio"
 $remoto = @"
 sudo systemctl stop platformer
@@ -72,32 +80,21 @@ Write-Host "Servidor corriendo $($log.Trim())" -ForegroundColor Green
 if (-not $SoloServidor) {
     Paso "Empaquetando cliente"
 
-    # Los --tune salen leidos de tuning.gd, no escritos a mano: asi el .bat
-    # siempre arranca con los defaults de verdad y sirve como lista editable de
-    # los parametros disponibles.
-    $tuningFile = Join-Path $proj "scripts\tuning.gd"
-    $defaults = Select-String -Path $tuningFile -Pattern '^var (\w+): float = ([\d.]+)'
-    $tuneArgs = ($defaults | ForEach-Object {
-        $n = $_.Matches[0].Groups[1].Value
-        $v = [double]$_.Matches[0].Groups[2].Value
-        "--tune $n=$([math]::Round($v))"
-    }) -join " "
-    Write-Host "  parametros en el .bat: $($defaults.Count)"
+    # El JSON viaja junto al ejecutable: es de donde el juego lo lee, y asi el
+    # que recibe el zip lo tiene a mano para editarlo.
+    Copy-Item $config (Join-Path $proj "builds\windows-cliente\game_config.json") -Force
 
-    # Se reescribe en cada deploy para que la IP y los defaults nunca queden viejos.
+    # Se reescribe en cada deploy para que la IP nunca quede vieja.
     $bat = Join-Path $proj "builds\windows-cliente\JUGAR.bat"
     @"
 @echo off
 rem Conecta al servidor dedicado. Version $version
 rem
-rem Los valores de abajo son los que trae el juego de fabrica. Editalos y volve
-rem a abrir para probar otra configuracion; los cambios se aplican a TODOS los
-rem jugadores de la partida, igual que el panel de F1.
-rem
-rem Para jugar con los valores que ya esten en curso en el servidor, borra todo
-rem lo que va despues de la IP.
+rem Los valores del juego estan en game_config.json, aca al lado.
+rem Ojo: en una partida mandan los del servidor, asi que editar el tuyo solo
+rem cambia algo si vos hosteas. Para ajustar en vivo, F1 adentro del juego.
 
-start "" "%~dp0PlatformerTest.exe" -- --client $Ip $tuneArgs
+start "" "%~dp0PlatformerTest.exe" -- --client $Ip
 "@ | Set-Content -Path $bat -Encoding ASCII
 
     $zip = Join-Path $proj "builds\PlatformerTest-cliente-v$version.zip"

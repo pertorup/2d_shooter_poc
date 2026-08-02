@@ -14,7 +14,8 @@ const BULLET_SCENE: PackedScene = preload("res://scenes/bullet.tscn")
 
 ## Distancia desde el centro del jugador a la que nace la bala, para que no
 ## salga adentro de su propio cuerpo.
-@export var muzzle_offset: float = 34.0
+# La distancia del caño la define cada arma en el catálogo: un rifle es más
+# largo que una pistola y la bala tiene que nacer más lejos del cuerpo.
 
 ## Compensación de lag. Se puede apagar para comparar el efecto.
 @export var lag_compensation: bool = true
@@ -46,13 +47,22 @@ func _can_peer_use(peer_id: int) -> bool:
 
 
 func _can_fire() -> bool:
-	return NetworkTime.tick - _last_fire_tick >= roundi(Tuning.cooldown_ticks)
+	return NetworkTime.tick - _last_fire_tick >= int(_player.weapon_def()["cooldown_ticks"])
 
 
 func _spawn() -> Node2D:
+	var def := _player.weapon_def()
+
 	var bullet: Bullet = BULLET_SCENE.instantiate()
 	bullet.shooter = _player
 	bullet.compensation_tick = _resolve_compensation_tick()
+
+	# Se copian al proyectil en vez de consultarlas después: si el tirador cambia
+	# de arma mientras la bala vuela, la bala tiene que seguir valiendo lo que
+	# valía el arma con la que salió.
+	bullet.damage = int(def["damage"])
+	bullet.speed = def["bullet_speed"]
+	bullet.max_range = def["bullet_range"]
 
 	# La dirección sale del historial del tick en que se apretó, no del aim
 	# actual: el servidor resuelve este disparo varios ticks más tarde, y para
@@ -66,7 +76,7 @@ func _spawn() -> Node2D:
 	# El origen queda en la posición actual del arma, no en la histórica: se
 	# probó sacarlo de position_at_tick() y los rechazos subieron de 2 a 65 por
 	# corrida. distance_threshold ya está para tolerar esta diferencia.
-	bullet.global_position = global_position + direction * muzzle_offset
+	bullet.global_position = global_position + direction * float(def["muzzle_offset"])
 
 	_projectiles().add_child(bullet)
 	return bullet

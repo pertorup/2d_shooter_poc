@@ -1,0 +1,67 @@
+{
+  "_leeme": [
+    "Valores parametrizables del juego. Se pueden editar sin recompilar.",
+    "",
+    "QUIEN MANDA: estos valores entran en la simulacion, asi que el que vale es",
+    "el del SERVIDOR. Al entrar a una partida, cada cliente recibe los del",
+    "servidor y los suyos quedan pisados. Tu archivo gobierna cuando vos hosteas.",
+    "Para cambiarlos en el servidor de Oracle, edita este archivo y corre",
+    "deploy.ps1, que lo sube junto con el binario.",
+    "",
+    "EN VIVO: F1 abre el panel y los cambios se aplican a todos al instante.",
+    "El boton 'Recargar archivo' vuelve a leer este JSON sin reiniciar.",
+    "",
+    "ORDEN DE LAS ARMAS: por red viaja el indice en esta lista, no el arma.",
+    "Agregar o sacar armas cambia los indices; el servidor le manda la lista",
+    "completa a cada cliente al entrar, asi que no se desincroniza."
+  ],
+
+  "player": {
+    "gravity": 1300,
+    "speed": 420,
+    "jump_velocity": 700,
+    "acceleration": 3600,
+    "friction": 4200,
+    "max_health": 100
+  },
+
+  "game": {
+    "headshot_multiplier": 2.5
+  },
+
+  "weapons": [
+    {
+      "id": "pistola",
+      "name": "Pistola",
+      "damage": 20,
+      "cooldown_ticks": 12,
+      "bullet_speed": 900,
+      "bullet_range": 900,
+      "muzzle_offset": 34,
+      "sprite_size": [16, 5],
+      "sprite_color": "#d9d9e6"
+    },
+    {
+      "id": "rifle",
+      "name": "Rifle",
+      "damage": 12,
+      "cooldown_ticks": 5,
+      "bullet_speed": 1500,
+      "bullet_range": 1400,
+      "muzzle_offset": 42,
+      "sprite_size": [28, 4],
+      "sprite_color": "#99b78c"
+    },
+    {
+      "id": "escopeta",
+      "name": "Escopeta",
+      "damage": 45,
+      "cooldown_ticks": 34,
+      "bullet_speed": 750,
+      "bullet_range": 420,
+      "muzzle_offset": 38,
+      "sprite_size": [22, 7],
+      "sprite_color": "#c78c61"
+    }
+  ]
+}

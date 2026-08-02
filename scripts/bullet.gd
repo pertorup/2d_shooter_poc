@@ -8,8 +8,13 @@ class_name Bullet
 ## compensado: es la única forma de resolver el impacto contra dónde estaban
 ## entonces y no dónde están ahora.
 
-## Velocidad, daño y alcance viven en el autoload Tuning: son de los valores que
-## más hay que probar para que el juego se sienta bien.
+## Velocidad, daño y alcance son del arma que la disparó, no globales: es lo que
+## hace que cambiar de arma cambie el juego. El arma las copia acá al crearla,
+## así la bala sigue valiendo lo mismo aunque el tirador cambie de arma en pleno
+## vuelo.
+var speed: float = 900.0
+var damage: int = 20
+var max_range: float = 900.0
 
 ## Red de seguridad por si algo dejara la bala quieta: sin esto no se liberaría
 ## nunca, porque la distancia recorrida dejaría de crecer.
@@ -52,7 +57,7 @@ func simulate_tick(delta: float, _tick: int) -> void:
 	# La dirección es el eje X propio, así que alcanza con sincronizar la
 	# transform para que todos los peers la manden al mismo lado.
 	var from := global_position
-	var to := from + global_transform.x * Tuning.bullet_speed * delta
+	var to := from + global_transform.x * speed * delta
 
 	if multiplayer.is_server() and _resolve_hit(from, to):
 		return
@@ -65,7 +70,7 @@ func simulate_tick(delta: float, _tick: int) -> void:
 	_traveled += from.distance_to(to)
 
 	_age_ticks += 1
-	if _traveled >= Tuning.bullet_range or _age_ticks >= LIFETIME_TICKS:
+	if _traveled >= max_range or _age_ticks >= LIFETIME_TICKS:
 		queue_free()
 
 
@@ -79,9 +84,14 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 		var span := from.distance_to(to)
 		reach = from.distance_to(world_hit["position"]) / span if span > 0.0 else 0.0
 
-	var victim := _first_player_hit(from, to, reach)
-	if victim != null:
-		victim.take_damage(roundi(Tuning.damage), shooter)
+	var hit := _first_player_hit(from, to, reach)
+	if not hit.is_empty():
+		var headshot: bool = hit["headshot"]
+		var dealt := damage
+		if headshot:
+			dealt = roundi(damage * Tuning.headshot_multiplier)
+
+		hit["player"].take_damage(dealt, shooter, headshot)
 		_despawn_everywhere()
 		return true
 
@@ -103,8 +113,15 @@ func _cast_world(from: Vector2, to: Vector2) -> Dictionary:
 
 ## Jugador más cercano cuyo hitbox rebobinado cruza el tramo, sin pasarse de
 ## [param reach] (la fracción del tramo donde está la pared, si hay).
-func _first_player_hit(from: Vector2, to: Vector2, reach: float) -> Player:
-	var closest: Player = null
+##
+## Devuelve `{player, headshot}` o un diccionario vacío si no le pega a nadie.
+##
+## La cabeza se prueba aparte y no compite por cercanía: está contenida dentro
+## del cuerpo, así que entrar al cuerpo siempre pasa antes o al mismo tiempo. Lo
+## que interesa es si el segmento **atraviesa** la cabeza en algún punto, no si
+## la toca primero.
+func _first_player_hit(from: Vector2, to: Vector2, reach: float) -> Dictionary:
+	var result := {}
 	var closest_entry := reach
 
 	for node in get_tree().current_scene.get_node("Players").get_children():
@@ -113,11 +130,14 @@ func _first_player_hit(from: Vector2, to: Vector2, reach: float) -> Player:
 			continue
 
 		var entry := _segment_rect_entry(from, to, player.hitbox_at_tick(compensation_tick))
-		if entry >= 0.0 and entry <= closest_entry:
-			closest_entry = entry
-			closest = player
+		if entry < 0.0 or entry > closest_entry:
+			continue
 
-	return closest
+		closest_entry = entry
+		var head := _segment_rect_entry(from, to, player.head_hitbox_at_tick(compensation_tick))
+		result = {"player": player, "headshot": head >= 0.0 and head <= reach}
+
+	return result
 
 
 ## Recorte de segmento contra rectángulo (Liang-Barsky). Devuelve en qué

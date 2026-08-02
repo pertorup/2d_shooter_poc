@@ -25,6 +25,7 @@ NetworkEvents="*uid://bdmobxxptryj0"
 NetworkPerformance="*uid://cqgf7aqmjfoa3"
 WindowTiler="*uid://cmqjajhjgffm1"
 NetworkSimulator="*uid://1y2ey1e6qjwr"
+Weapons="*res://scripts/weapons.gd"
 Tuning="*res://scripts/tuning.gd"
 
 [display]

@@ -13,6 +13,8 @@ extends Node
 
 signal changed
 
+const Config := preload("res://scripts/game_config.gd")
+
 ## Descripción de cada parámetro para que el panel se arme solo. Agregar uno acá
 ## alcanza para que aparezca en pantalla y se replique.
 const PARAMS: Array[Dictionary] = [
@@ -21,11 +23,8 @@ const PARAMS: Array[Dictionary] = [
 	{"name": "jump_velocity", "label": "Fuerza salto", "min": 200.0, "max": 1400.0, "step": 20.0},
 	{"name": "acceleration", "label": "Aceleración", "min": 400.0, "max": 9000.0, "step": 100.0},
 	{"name": "friction", "label": "Frenado", "min": 400.0, "max": 9000.0, "step": 100.0},
-	{"name": "damage", "label": "Daño", "min": 1.0, "max": 100.0, "step": 1.0},
 	{"name": "max_health", "label": "Vida máxima", "min": 20.0, "max": 400.0, "step": 10.0},
-	{"name": "cooldown_ticks", "label": "Cadencia (ticks)", "min": 2.0, "max": 60.0, "step": 1.0},
-	{"name": "bullet_speed", "label": "Vel. bala", "min": 200.0, "max": 3000.0, "step": 50.0},
-	{"name": "bullet_range", "label": "Alcance bala", "min": 200.0, "max": 3000.0, "step": 50.0},
+	{"name": "headshot_multiplier", "label": "Multip. headshot", "min": 1.0, "max": 6.0, "step": 0.1},
 ]
 
 ## El salto se guarda positivo para que el slider sea intuitivo; el jugador lo
@@ -35,18 +34,67 @@ var speed: float = 420.0
 var jump_velocity: float = 700.0
 var acceleration: float = 3600.0
 var friction: float = 4200.0
-var damage: float = 20.0
 var max_health: float = 100.0
-var cooldown_ticks: float = 12.0
-var bullet_speed: float = 900.0
-var bullet_range: float = 900.0
+
+## Daño, cadencia y alcance ya no viven acá: son del arma, y cada una tiene los
+## suyos en el catálogo. Lo que sí es una regla global del juego es cuánto más
+## duele un tiro a la cabeza.
+var headshot_multiplier: float = 2.5
 
 var _defaults: Dictionary = {}
 
 
 func _ready() -> void:
+	# Los defaults se guardan antes de leer el archivo: "restaurar" vuelve a los
+	# valores de fábrica del código, no a los del archivo, que es justamente lo
+	# que sirve cuando uno se perdió tocando números.
 	for param in PARAMS:
 		_defaults[param["name"]] = get(param["name"])
+
+	load_from_file()
+
+
+## Relee el archivo de configuración. Si estamos en partida y somos el servidor,
+## se replica a todos; si somos cliente, solo cambia local hasta que el servidor
+## diga otra cosa.
+func load_from_file() -> void:
+	var values := {}
+	values.merge(Config.section("player", true))
+	values.merge(Config.section("game", true))
+
+	for param in PARAMS:
+		var name: String = param["name"]
+		if not values.has(name):
+			continue
+
+		var wanted := float(values[name])
+		_assign(name, wanted)
+
+		# Avisar cuando el archivo pide algo fuera de rango. Sin esto el valor se
+		# recorta callado y uno queda mirando un número que no puso.
+		if not is_equal_approx(wanted, get(name)):
+			push_warning("%s: %s esta fuera del rango [%s, %s], se usa %s" % [
+				name, format_value(wanted),
+				format_value(param["min"]), format_value(param["max"]),
+				format_value(get(name)),
+			])
+
+	Weapons.load_from_file(true)
+
+	if _is_networked() and multiplayer.is_server():
+		broadcast_all()
+
+
+## Manda todo el estado actual a todos los peers conectados.
+func broadcast_all() -> void:
+	if not multiplayer.is_server():
+		return
+
+	for param in PARAMS:
+		var name: String = param["name"]
+		_broadcast.rpc(name, get(name))
+
+	_broadcast_weapons.rpc(Weapons.to_data())
 
 
 ## Punto de entrada del panel. Nunca escribe el valor directo: lo hace viajar.
@@ -82,9 +130,7 @@ func describe_changes() -> String:
 		var name: String = param["name"]
 		var value: float = get(name)
 		if not is_equal_approx(value, _defaults[name]):
-			# Todos los parámetros tienen paso entero, así que no hace falta
-			# decimal. Ojo que GDScript no soporta %g.
-			parts.append("%s=%.0f" % [name, value])
+			parts.append("%s=%s" % [name, format_value(value)])
 
 	return " ".join(parts)
 
@@ -104,9 +150,20 @@ func push_to_peer(peer_id: int) -> void:
 		var name: String = param["name"]
 		_broadcast.rpc_id(peer_id, name, get(name))
 
+	# El catálogo entero, no solo los números sueltos: el cliente pudo arrancar
+	# con un archivo distinto, y si sus armas no fueran las mismas, el índice que
+	# viaja por red significaría otra cosa en cada punta.
+	_broadcast_weapons.rpc_id(peer_id, Weapons.to_data())
+
 	# Recién después de estar al día el cliente pide lo suyo. Al revés, la puesta
 	# al día le pisaría los valores que trajo por línea de comandos.
 	_ready_for_overrides.rpc_id(peer_id)
+
+
+@rpc("authority", "call_local", "reliable")
+func _broadcast_weapons(entries: Array) -> void:
+	Weapons.apply_data(entries)
+	changed.emit()
 
 
 @rpc("authority", "reliable")
@@ -135,6 +192,16 @@ func _assign(param: String, value: float) -> void:
 		set(param, clampf(value, entry["min"], entry["max"]))
 		changed.emit()
 		return
+
+
+## Casi todos los parámetros son enteros, pero el multiplicador de headshot no,
+## y mostrarlo redondeado haría creer que 2.5 es 3. Ojo que GDScript no soporta
+## el %g de printf, que resolvería esto solo.
+static func format_value(value: float) -> String:
+	if is_equal_approx(value, roundf(value)):
+		return str(roundi(value))
+
+	return "%.1f" % value
 
 
 func _is_networked() -> bool:

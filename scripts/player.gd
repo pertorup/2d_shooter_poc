@@ -9,6 +9,7 @@ class_name Player
 ## servidor se van a desincronizar.
 
 const MAX_HEALTH: int = 100
+const Parts := preload("res://scripts/body_parts.gd")
 
 ## Estado que manda el servidor y el cliente predice localmente.
 const STATE_PROPERTIES: Array[String] = [":position", ":velocity"]
@@ -16,7 +17,7 @@ const STATE_PROPERTIES: Array[String] = [":position", ":velocity"]
 ## Estado que manda el servidor sin predicción. La vida y las bajas no pueden ir
 ## por rollback: ocurren fuera de la simulación del tick, y el rollback
 ## restauraría el valor grabado, borrando el impacto.
-const SYNCED_PROPERTIES: Array[String] = [":health", ":kills"]
+const SYNCED_PROPERTIES: Array[String] = [":health", ":kills", ":weapon_index"]
 
 ## Input que manda el cliente dueño del personaje.
 const INPUT_PROPERTIES: Array[String] = [
@@ -65,10 +66,22 @@ var _respawn_to: Variant = null
 
 ## Impactos recibidos. Solo lo lleva el servidor, por ahora para medir.
 var hits_taken: int = 0
+var headshots_taken: int = 0
 
 ## Bajas conseguidas. Va en el estado sincronizado: la acredita el servidor y
 ## todos los peers la reciben ya resuelta.
 var kills: int = 0
+
+## Índice del arma equipada en el catálogo. Va sincronizado porque define daño,
+## cadencia y alcance: si dos peers no coincidieran, resolverían el mismo tiro
+## distinto. Viaja el índice y no el arma entera.
+var weapon_index: int = 0:
+	set(value):
+		weapon_index = value
+		# El setter corre también al llegar el estado por red, y puede hacerlo
+		# antes de que el rig exista.
+		if is_node_ready():
+			_refresh_weapon()
 
 ## Buffer circular tick -> posición, la materia prima de la compensación de lag.
 var _history_positions: PackedVector2Array
@@ -104,7 +117,7 @@ var _half_extents: Vector2 = Vector2(16, 24)
 @onready var _state_sync: StateSynchronizer = $StateSynchronizer
 @onready var _interpolator: TickInterpolator = $TickInterpolator
 @onready var _visuals: Node2D = $Visuals
-@onready var _body: ColorRect = $Visuals/Body
+@onready var _rig: Node2D = $Visuals/Rig
 @onready var _health_bar: ColorRect = $Visuals/HealthBar
 
 ## Mide el tamaño y la frecuencia de las correcciones (flag --diag).
@@ -157,7 +170,9 @@ func _ready() -> void:
 	_interpolator.properties = INTERPOLATED_PROPERTIES
 	_interpolator.process_settings()
 
-	_body.color = color_for_peer(peer_id)
+	_rig.set_player_color(color_for_peer(peer_id))
+	_refresh_weapon()
+	_request_cmdline_weapon.call_deferred()
 
 	# La cámara solo se enciende en la máquina del dueño; los demás personajes
 	# traen la suya apagada. En un servidor dedicado no se enciende ninguna.
@@ -220,6 +235,25 @@ func _process(delta: float) -> void:
 ## para colisiones y disparos—; lo que se hace es arrancar el dibujo desde donde
 ## el jugador lo venía viendo y dejarlo alcanzar al cuerpo en un par de cuadros.
 ## Es la diferencia entre un tirón y un deslizamiento.
+## Cambio de arma con las teclas 1..9. Es provisorio para poder probarlas: lo
+## definitivo va a ser levantar un arma del piso, pero el camino por red ya es
+## el mismo (se le pide al servidor, que decide).
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not input.is_multiplayer_authority():
+		return
+
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+
+	var slot := key.keycode - KEY_1
+	if slot < 0 or slot >= Weapons.count():
+		return
+
+	request_weapon.rpc_id(1, slot)
+	get_viewport().set_input_as_handled()
+
+
 func _on_rollback_after_loop() -> void:
 	var correction := _pending_correction
 	_pending_correction = Vector2.ZERO
@@ -285,6 +319,7 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 	# El aim está replicado, así que todos los peers giran el arma igual y el
 	# servidor puede comparar de dónde dice cada cliente que salió la bala.
 	weapon.rotation = input.aim.angle()
+	_rig.set_aim(input.aim)
 
 	if input.is_multiplayer_authority() and input.shoot:
 		weapon.fire()
@@ -359,12 +394,77 @@ func hitbox_at_tick(tick: int) -> Rect2:
 	return Rect2(position_at_tick(tick) - _half_extents, _half_extents * 2.0)
 
 
+## Zona de headshot, rebobinada igual que el cuerpo.
+##
+## Está contenida dentro del hitbox del cuerpo a propósito: así no quedan huecos
+## por donde una bala no pegue en nada. Quien resuelve el impacto prueba primero
+## la cabeza y, si no da, se queda con el cuerpo.
+##
+## Como las partes están a offsets fijos, alcanza con correr el rectángulo
+## respecto de la posición histórica. El día que el personaje se anime habrá que
+## guardar el historial de cada parte, no solo el del cuerpo.
+func head_hitbox_at_tick(tick: int) -> Rect2:
+	var center := position_at_tick(tick) + Parts.HEAD_OFFSET
+	return Rect2(center - Parts.HEAD_SIZE * 0.5, Parts.HEAD_SIZE)
+
+
+## Estadísticas del arma equipada: daño, cadencia, alcance y de dónde sale la
+## bala. Las lee tanto el arma como la bala.
+func weapon_def() -> Dictionary:
+	return Weapons.get_def(weapon_index)
+
+
+## Solo el servidor decide qué arma lleva cada uno; el resto lo recibe por el
+## estado sincronizado. Es el mismo criterio que la vida: si el cliente pudiera
+## elegir, elegiría la que más daño hace.
+func equip(index: int) -> void:
+	if not multiplayer.is_server():
+		return
+
+	weapon_index = posmod(index, Weapons.count())
+
+
+## Pedido del dueño del personaje para cambiar de arma. Por ahora lo dispara una
+## tecla; más adelante será agarrar un arma del piso.
+@rpc("any_peer", "reliable")
+func request_weapon(index: int) -> void:
+	if not multiplayer.is_server():
+		return
+
+	if multiplayer.get_remote_sender_id() != input.get_multiplayer_authority():
+		return
+
+	equip(index)
+
+
+func _refresh_weapon() -> void:
+	if _rig != null:
+		_rig.set_weapon(weapon_def())
+
+
+## "--weapon N" arranca con un arma concreta. Sirve para probar el balance de a
+## dos sin tener que apretar teclas, y para que los bots del banco de pruebas
+## puedan usar armas distintas.
+func _request_cmdline_weapon() -> void:
+	if not input.is_multiplayer_authority():
+		return
+
+	var args := OS.get_cmdline_user_args()
+	var idx := args.find("--weapon")
+	if idx == -1 or idx + 1 >= args.size() or not args[idx + 1].is_valid_int():
+		return
+
+	request_weapon.rpc_id(1, args[idx + 1].to_int())
+
+
 ## Solo tiene efecto en el servidor: la vida es estado autoritativo.
-func take_damage(amount: int, attacker: Node2D = null) -> void:
+func take_damage(amount: int, attacker: Node2D = null, headshot: bool = false) -> void:
 	if not multiplayer.is_server():
 		return
 
 	hits_taken += 1
+	if headshot:
+		headshots_taken += 1
 	# Recorte por si bajaron la vida máxima desde el panel mientras este jugador
 	# estaba en pie con más vida de la que ahora es posible.
 	health = mini(health, roundi(Tuning.max_health)) - amount

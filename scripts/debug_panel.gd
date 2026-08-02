@@ -9,6 +9,7 @@ extends PanelContainer
 ## una fábrica de desincronizaciones.
 
 const ROW_MIN_WIDTH: float = 330.0
+const Config := preload("res://scripts/game_config.gd")
 
 var _sliders: Dictionary = {}
 var _values: Dictionary = {}
@@ -56,16 +57,31 @@ func _build() -> void:
 	for param in Tuning.PARAMS:
 		column.add_child(_build_row(param))
 
+	var buttons := HBoxContainer.new()
+	column.add_child(buttons)
+
+	var reload := Button.new()
+	reload.text = "Recargar archivo"
+	reload.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reload.pressed.connect(_on_reload)
+	buttons.add_child(reload)
+
 	var reset := Button.new()
-	reset.text = "Restaurar valores por defecto"
+	reset.text = "Valores de fábrica"
+	reset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reset.pressed.connect(func(): Tuning.reset_all())
-	column.add_child(reset)
+	buttons.add_child(reset)
 
 	var note := Label.new()
-	note.text = "Los cambios se aplican a todos los jugadores."
+	note.text = "Los cambios se aplican a todos los jugadores.\n%s" % Config.path()
 	note.add_theme_font_size_override("font_size", 11)
 	note.modulate = Color(1, 1, 1, 0.6)
 	column.add_child(note)
+
+
+func _on_reload() -> void:
+	Tuning.load_from_file()
+	_refresh()
 
 
 func _build_row(param: Dictionary) -> Control:
@@ -120,4 +136,4 @@ func _refresh() -> void:
 
 
 static func _format(value: float) -> String:
-	return str(roundi(value))
+	return Tuning.format_value(value)
