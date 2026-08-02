@@ -46,6 +46,35 @@ func _can_peer_use(peer_id: int) -> bool:
 	return peer_id == _player.input.get_multiplayer_authority()
 
 
+## Qué se valida de un disparo que llega del cliente, y qué no.
+##
+## Lo que trae netfox compara el origen que declara el cliente contra el que
+## calcula el servidor, y descarta el disparo si difieren más que
+## distance_threshold. El problema es que ese origen es
+## posición + dirección * muzzle_offset: cuando el apuntado del cliente y el del
+## servidor no coinciden en el tick del disparo —justo lo que pasa cuando se
+## pierde un input— los dos orígenes quedan separados hasta **dos veces** el
+## largo del caño. Con el rifle son 84 px contra un umbral de 64, así que un giro
+## brusco al disparar garantizaba perder el tiro.
+##
+## Y perderlo es literal: el servidor libera su bala y le manda decline al
+## cliente, así que el disparo no ocurre en ninguna máquina. Medido con bots
+## erráticos y 10% de pérdida, se descartaba casi la mitad de los tiros.
+##
+## Lo que hay que validar es que el tirador esté donde dice estar. El ángulo no
+## es explotable —ya podés apuntar a donde quieras— pero la posición sí: sin este
+## chequeo, un cliente modificado dispararía desde la otra punta del mapa.
+##
+## Se compara contra dónde estaba el jugador **en el tick del disparo**, no dónde
+## está ahora: el pedido tarda un viaje en llegar y para entonces ya se movió.
+func _is_reconcilable(_projectile: Node2D, request_data: Dictionary, _local_data: Dictionary) -> bool:
+	var claimed: Vector2 = (request_data["global_transform"] as Transform2D).origin
+	var was_at := _player.position_at_tick(get_fired_tick())
+	var barrel := float(_player.weapon_def()["muzzle_offset"])
+
+	return claimed.distance_to(was_at) <= barrel + distance_threshold
+
+
 func _can_fire() -> bool:
 	return NetworkTime.tick - _last_fire_tick >= int(_player.weapon_def()["cooldown_ticks"])
 
@@ -117,7 +146,11 @@ func _view_lag_ticks(peer_id: int) -> int:
 
 
 func _after_fire(projectile: Node2D) -> void:
-	_last_fire_tick = NetworkTime.tick
+	# El tick en que se disparó, no el actual. En el servidor son cosas
+	# distintas: el pedido tarda un viaje en llegar, así que arrancar el
+	# enfriamiento al recibirlo se lo corre un RTT entero y el tirador termina
+	# con menos cadencia real cuanto peor sea su ping. En el cliente coinciden.
+	_last_fire_tick = get_fired_tick()
 
 	# La bala nace en el pasado: en el tick del tirador si somos un peer que la
 	# recibe replicada, o en el tick rebobinado si somos el servidor

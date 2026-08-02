@@ -35,6 +35,8 @@ var compensation_tick: int = 0
 
 var _age_ticks: int = 0
 
+@onready var _visual: ColorRect = $Visual
+
 ## Distancia recorrida, para cortar la bala por alcance y no solo por tiempo.
 var _traveled: float = 0.0
 
@@ -68,10 +70,57 @@ func simulate_tick(delta: float, _tick: int) -> void:
 	# Todos los peers simulan la bala igual, así que acumulan la misma distancia
 	# y la descartan en el mismo tick: no hace falta avisar por red.
 	_traveled += from.distance_to(to)
+	_fade_out()
 
 	_age_ticks += 1
-	if _traveled >= max_range or _age_ticks >= LIFETIME_TICKS:
+	if _traveled >= max_range:
+		_note_death("alcance")
 		queue_free()
+	elif _age_ticks >= LIFETIME_TICKS:
+		_note_death("vejez")
+		queue_free()
+
+
+## Fracción del alcance a partir de la cual la bala empieza a apagarse.
+const FADE_FROM: float = 0.75
+
+
+## La mayoría de las balas mueren por alcance, no por chocar contra algo. Sin
+## esto se apagan de un cuadro al otro en pleno aire y parece un error del
+## juego; apagándose gradualmente se lee como que el tiro se quedó sin fuerza,
+## que es lo que efectivamente pasó.
+func _fade_out() -> void:
+	if _visual == null or max_range <= 0.0:
+		return
+
+	var spent := _traveled / max_range
+	if spent < FADE_FROM:
+		return
+
+	_visual.modulate.a = clampf(1.0 - (spent - FADE_FROM) / (1.0 - FADE_FROM), 0.0, 1.0)
+
+
+## Contabiliza cómo terminan las balas (flag --diag). Sirve para distinguir una
+## bala que se agotó por alcance de una que desapareció por otra cosa, que a ojo
+## se ven igual.
+static var _deaths: Dictionary = {}
+static var _last_report_tick: int = 0
+
+
+func _note_death(cause: String) -> void:
+	if not OS.get_cmdline_user_args().has("--diag") or not multiplayer.is_server():
+		return
+
+	_deaths[cause] = _deaths.get(cause, 0) + 1
+
+	if NetworkTime.tick - _last_report_tick < 600:
+		return
+
+	_last_report_tick = NetworkTime.tick
+	var parts := PackedStringArray()
+	for key in _deaths:
+		parts.append("%s=%d" % [key, _deaths[key]])
+	print("[balas] ", " ".join(parts))
 
 
 ## Devuelve true si la bala terminó su recorrido en este tramo.
@@ -92,10 +141,12 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 			dealt = roundi(damage * Tuning.headshot_multiplier)
 
 		hit["player"].take_damage(dealt, shooter, headshot)
+		_note_death("headshot" if headshot else "impacto")
 		_despawn_everywhere()
 		return true
 
 	if not world_hit.is_empty():
+		_note_death("pared")
 		_despawn_everywhere()
 		return true
 

@@ -250,8 +250,18 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if slot < 0 or slot >= Weapons.count():
 		return
 
-	request_weapon.rpc_id(1, slot)
+	_ask_for_weapon(slot)
 	get_viewport().set_input_as_handled()
+
+
+## El host también juega, y un RPC a uno mismo no está permitido: en ese caso se
+## equipa directo, que es exactamente lo que haría el servidor al recibirlo.
+func _ask_for_weapon(slot: int) -> void:
+	if multiplayer.is_server():
+		equip(slot)
+		return
+
+	request_weapon.rpc_id(1, slot)
 
 
 func _on_rollback_after_loop() -> void:
@@ -454,7 +464,7 @@ func _request_cmdline_weapon() -> void:
 	if idx == -1 or idx + 1 >= args.size() or not args[idx + 1].is_valid_int():
 		return
 
-	request_weapon.rpc_id(1, args[idx + 1].to_int())
+	_ask_for_weapon(args[idx + 1].to_int())
 
 
 ## Solo tiene efecto en el servidor: la vida es estado autoritativo.

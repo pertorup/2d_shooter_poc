@@ -51,7 +51,11 @@ func _ready() -> void:
 	for param in PARAMS:
 		_defaults[param["name"]] = get(param["name"])
 
-	load_from_file()
+	# Diferido porque esto usa el autoload Weapons, que según el orden en
+	# project.godot puede no existir todavía. Apoyarse en ese orden es frágil: el
+	# editor reescribe el archivo desde su estado en memoria y lo reordena sin
+	# aviso. Al diferir, corre cuando ya están todos.
+	load_from_file.call_deferred()
 
 
 ## Relee el archivo de configuración. Si estamos en partida y somos el servidor,
