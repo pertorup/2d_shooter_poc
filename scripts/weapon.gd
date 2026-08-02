@@ -1,0 +1,125 @@
+extends NetworkWeapon2D
+class_name Weapon
+## Arma del jugador, montada sobre NetworkWeapon2D.
+##
+## Flujo de un disparo: el cliente crea la bala al instante (para no esperar el
+## ida y vuelta) y le pide permiso al servidor. El servidor revisa quién dispara,
+## la cadencia y desde dónde sale; si cierra, la acepta y la replica a todos. Si
+## no, la rechaza y la bala del cliente desaparece.
+
+const BULLET_SCENE: PackedScene = preload("res://scenes/bullet.tscn")
+
+## Ticks entre disparos. A 60 Hz, 12 ticks son 5 balas por segundo.
+@export var cooldown_ticks: int = 12
+
+## Distancia desde el centro del jugador a la que nace la bala, para que no
+## salga adentro de su propio cuerpo.
+@export var muzzle_offset: float = 34.0
+
+## Compensación de lag. Se puede apagar para comparar el efecto.
+@export var lag_compensation: bool = true
+
+## Techo de rebobinado. Es hasta qué ping el servidor está dispuesto a darle la
+## razón al tirador; más allá, el jugador con lag tiene que liderar el tiro. Sin
+## este límite, alguien con ping altísimo podría matar gente que ya se movió
+## hace rato.
+const MAX_COMPENSATION_TICKS: int = 30
+
+var _last_fire_tick: int = -1000
+
+@onready var _player: Player = get_parent()
+
+
+func _ready() -> void:
+	# El cliente predice y el servidor corrige, así que la posición desde donde
+	# dice disparar nunca coincide exacto: el margen tiene que cubrir el
+	# adelanto de la predicción sin permitir disparar desde la otra punta.
+	distance_threshold = 64.0
+
+	if OS.get_cmdline_user_args().has("--no-lag-comp"):
+		lag_compensation = false
+
+
+## Solo el dueño del personaje puede disparar con esta arma.
+func _can_peer_use(peer_id: int) -> bool:
+	return peer_id == _player.input.get_multiplayer_authority()
+
+
+func _can_fire() -> bool:
+	return NetworkTime.tick - _last_fire_tick >= cooldown_ticks
+
+
+func _spawn() -> Node2D:
+	var bullet: Bullet = BULLET_SCENE.instantiate()
+	bullet.shooter = _player
+	bullet.compensation_tick = _resolve_compensation_tick()
+
+	# La dirección sale del historial del tick en que se apretó, no del aim
+	# actual: el servidor resuelve este disparo varios ticks más tarde, y para
+	# entonces el tirador ya movió el mouse. Sin esto, un giro rápido justo al
+	# disparar hace que servidor y cliente manden la bala a lados distintos, y
+	# la reconciliación la rechaza.
+	var angle := _player.aim_at_tick(get_fired_tick()).angle()
+	var direction := Vector2.RIGHT.rotated(angle)
+	bullet.global_rotation = angle
+
+	# El origen queda en la posición actual del arma, no en la histórica: se
+	# probó sacarlo de position_at_tick() y los rechazos subieron de 2 a 65 por
+	# corrida. distance_threshold ya está para tolerar esta diferencia.
+	bullet.global_position = global_position + direction * muzzle_offset
+
+	_projectiles().add_child(bullet)
+	return bullet
+
+
+## Tick del mundo contra el que el servidor va a resolver esta bala.
+##
+## Un cliente ve a los demás con retraso: cuando apunta, le está apuntando a
+## dónde estaban cuando salió ese estado del servidor. Encima, su pedido de
+## disparo tarda otro viaje en llegar. Entre las dos cosas se va un RTT
+## completo, y eso es lo que hay que rebobinar para que el disparo valga por lo
+## que el tirador vio y no por lo que ya pasó.
+##
+## El RTT lo mide ENet del lado del servidor, así que el cliente no puede
+## inflarlo para que le compensen de más.
+func _resolve_compensation_tick() -> int:
+	if not multiplayer.is_server():
+		return NetworkTime.tick
+
+	var shooter_peer := _player.input.get_multiplayer_authority()
+	if not lag_compensation or shooter_peer == multiplayer.get_unique_id():
+		return NetworkTime.tick
+
+	return NetworkTime.tick - _view_lag_ticks(shooter_peer)
+
+
+func _view_lag_ticks(peer_id: int) -> int:
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet == null:
+		return 0
+
+	var peer := enet.get_peer(peer_id)
+	if peer == null:
+		return 0
+
+	var rtt_seconds: float = peer.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME) / 1000.0
+	return clampi(NetworkTime.seconds_to_ticks(rtt_seconds), 0, MAX_COMPENSATION_TICKS)
+
+
+func _after_fire(projectile: Node2D) -> void:
+	_last_fire_tick = NetworkTime.tick
+
+	# La bala nace en el pasado: en el tick del tirador si somos un peer que la
+	# recibe replicada, o en el tick rebobinado si somos el servidor
+	# compensando. Se la adelanta hasta el presente resolviendo cada tick
+	# intermedio, así un impacto que ocurrió en ese hueco no se pierde.
+	var start_tick: int = projectile.compensation_tick if multiplayer.is_server() else get_fired_tick()
+
+	for tick in range(start_tick, NetworkTime.tick):
+		if projectile.is_queued_for_deletion():
+			break
+		projectile.simulate_tick(NetworkTime.ticktime, tick)
+
+
+func _projectiles() -> Node:
+	return get_tree().current_scene.get_node("Projectiles")

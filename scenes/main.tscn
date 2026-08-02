@@ -1,0 +1,246 @@
+[gd_scene format=3 uid="uid://cyvclqvt74bke"]
+
+[ext_resource type="Script" uid="uid://cq4rtlmn46t26" path="res://scripts/game.gd" id="1_o5qli"]
+[ext_resource type="Script" path="res://scripts/crosshair.gd" id="2_cross"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_ground"]
+size = Vector2(2560, 60)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_wall"]
+size = Vector2(16, 1200)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_p240"]
+size = Vector2(240, 24)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_p200"]
+size = Vector2(200, 24)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_p280"]
+size = Vector2(280, 24)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_p260"]
+size = Vector2(260, 24)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_p220"]
+size = Vector2(220, 24)
+
+[node name="Main" type="Node2D" unique_id=160572405]
+script = ExtResource("1_o5qli")
+
+[node name="Background" type="ColorRect" parent="." unique_id=946079145]
+offset_right = 2560.0
+offset_bottom = 1200.0
+color = Color(0.105882354, 0.12156863, 0.16470589, 1)
+
+[node name="Ground" type="StaticBody2D" parent="." unique_id=588472925]
+position = Vector2(1280, 1170)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Ground" unique_id=632633946]
+shape = SubResource("RectangleShape2D_ground")
+
+[node name="Visual" type="ColorRect" parent="Ground" unique_id=1845061245]
+offset_left = -1280.0
+offset_top = -30.0
+offset_right = 1280.0
+offset_bottom = 30.0
+color = Color(0.22745098, 0.2784314, 0.3372549, 1)
+
+[node name="WallLeft" type="StaticBody2D" parent="." unique_id=486292657]
+position = Vector2(8, 600)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="WallLeft" unique_id=1911195725]
+shape = SubResource("RectangleShape2D_wall")
+
+[node name="Visual" type="ColorRect" parent="WallLeft" unique_id=1240362735]
+offset_left = -8.0
+offset_top = -600.0
+offset_right = 8.0
+offset_bottom = 600.0
+color = Color(0.22745098, 0.2784314, 0.3372549, 1)
+
+[node name="WallRight" type="StaticBody2D" parent="." unique_id=1511958792]
+position = Vector2(2552, 600)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="WallRight" unique_id=1353934035]
+shape = SubResource("RectangleShape2D_wall")
+
+[node name="Visual" type="ColorRect" parent="WallRight" unique_id=1423270062]
+offset_left = -8.0
+offset_top = -600.0
+offset_right = 8.0
+offset_bottom = 600.0
+color = Color(0.22745098, 0.2784314, 0.3372549, 1)
+
+[node name="Platform1" type="StaticBody2D" parent="." unique_id=2011896430]
+position = Vector2(320, 1000)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Platform1" unique_id=1983633971]
+shape = SubResource("RectangleShape2D_p240")
+
+[node name="Visual" type="ColorRect" parent="Platform1" unique_id=1993503970]
+offset_left = -120.0
+offset_top = -12.0
+offset_right = 120.0
+offset_bottom = 12.0
+color = Color(0.3529412, 0.41960785, 0.49019608, 1)
+
+[node name="Platform2" type="StaticBody2D" parent="." unique_id=1067765596]
+position = Vector2(700, 880)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Platform2" unique_id=295584249]
+shape = SubResource("RectangleShape2D_p200")
+
+[node name="Visual" type="ColorRect" parent="Platform2" unique_id=632273077]
+offset_left = -100.0
+offset_top = -12.0
+offset_right = 100.0
+offset_bottom = 12.0
+color = Color(0.3529412, 0.41960785, 0.49019608, 1)
+
+[node name="Platform3" type="StaticBody2D" parent="." unique_id=1067765597]
+position = Vector2(1080, 1000)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Platform3" unique_id=295584250]
+shape = SubResource("RectangleShape2D_p280")
+
+[node name="Visual" type="ColorRect" parent="Platform3" unique_id=632273078]
+offset_left = -140.0
+offset_top = -12.0
+offset_right = 140.0
+offset_bottom = 12.0
+color = Color(0.3529412, 0.41960785, 0.49019608, 1)
+
+[node name="Platform4" type="StaticBody2D" parent="." unique_id=1067765598]
+position = Vector2(1450, 870)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Platform4" unique_id=295584251]
+shape = SubResource("RectangleShape2D_p240")
+
+[node name="Visual" type="ColorRect" parent="Platform4" unique_id=632273079]
+offset_left = -120.0
+offset_top = -12.0
+offset_right = 120.0
+offset_bottom = 12.0
+color = Color(0.3529412, 0.41960785, 0.49019608, 1)
+
+[node name="Platform5" type="StaticBody2D" parent="." unique_id=1067765599]
+position = Vector2(1820, 990)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Platform5" unique_id=295584252]
+shape = SubResource("RectangleShape2D_p200")
+
+[node name="Visual" type="ColorRect" parent="Platform5" unique_id=632273080]
+offset_left = -100.0
+offset_top = -12.0
+offset_right = 100.0
+offset_bottom = 12.0
+color = Color(0.3529412, 0.41960785, 0.49019608, 1)
+
+[node name="Platform6" type="StaticBody2D" parent="." unique_id=1067765600]
+position = Vector2(2200, 860)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Platform6" unique_id=295584253]
+shape = SubResource("RectangleShape2D_p260")
+
+[node name="Visual" type="ColorRect" parent="Platform6" unique_id=632273081]
+offset_left = -130.0
+offset_top = -12.0
+offset_right = 130.0
+offset_bottom = 12.0
+color = Color(0.3529412, 0.41960785, 0.49019608, 1)
+
+[node name="Platform7" type="StaticBody2D" parent="." unique_id=1067765601]
+position = Vector2(900, 730)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Platform7" unique_id=295584254]
+shape = SubResource("RectangleShape2D_p200")
+
+[node name="Visual" type="ColorRect" parent="Platform7" unique_id=632273082]
+offset_left = -100.0
+offset_top = -12.0
+offset_right = 100.0
+offset_bottom = 12.0
+color = Color(0.3529412, 0.41960785, 0.49019608, 1)
+
+[node name="Platform8" type="StaticBody2D" parent="." unique_id=1067765602]
+position = Vector2(1650, 720)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Platform8" unique_id=295584255]
+shape = SubResource("RectangleShape2D_p220")
+
+[node name="Visual" type="ColorRect" parent="Platform8" unique_id=632273083]
+offset_left = -110.0
+offset_top = -12.0
+offset_right = 110.0
+offset_bottom = 12.0
+color = Color(0.3529412, 0.41960785, 0.49019608, 1)
+
+[node name="Platform9" type="StaticBody2D" parent="." unique_id=1067765603]
+position = Vector2(1280, 580)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Platform9" unique_id=295584256]
+shape = SubResource("RectangleShape2D_p240")
+
+[node name="Visual" type="ColorRect" parent="Platform9" unique_id=632273084]
+offset_left = -120.0
+offset_top = -12.0
+offset_right = 120.0
+offset_bottom = 12.0
+color = Color(0.3529412, 0.41960785, 0.49019608, 1)
+
+[node name="Players" type="Node2D" parent="." unique_id=559358789]
+
+[node name="MultiplayerSpawner" type="MultiplayerSpawner" parent="." unique_id=1809820830]
+spawn_path = NodePath("../Players")
+
+[node name="Projectiles" type="Node2D" parent="." unique_id=656402041]
+
+[node name="UI" type="CanvasLayer" parent="." unique_id=1009864238]
+
+[node name="Menu" type="VBoxContainer" parent="UI" unique_id=628298748]
+offset_left = 24.0
+offset_top = 60.0
+offset_right = 284.0
+offset_bottom = 180.0
+
+[node name="HostButton" type="Button" parent="UI/Menu" unique_id=144474691]
+layout_mode = 2
+text = "Hostear partida"
+
+[node name="Address" type="LineEdit" parent="UI/Menu" unique_id=305734964]
+layout_mode = 2
+text = "127.0.0.1"
+placeholder_text = "IP del servidor (ej. 100.64.1.5 o 1.2.3.4:9000)"
+
+[node name="JoinButton" type="Button" parent="UI/Menu" unique_id=940223755]
+layout_mode = 2
+text = "Unirse"
+
+[node name="Status" type="Label" parent="UI" unique_id=170424816]
+offset_left = 24.0
+offset_top = 20.0
+offset_right = 25.0
+offset_bottom = 43.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
+theme_override_constants/outline_size = 6
+text = "Sin conexión"
+
+[node name="Scoreboard" type="RichTextLabel" parent="UI" unique_id=170424817]
+anchor_right = 1.0
+offset_top = 12.0
+offset_bottom = 56.0
+theme_override_colors/default_color = Color(1, 1, 1, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/normal_font_size = 24
+theme_override_font_sizes/bold_font_size = 24
+bbcode_enabled = true
+fit_content = true
+scroll_active = false
+
+[node name="Crosshair" type="Control" parent="UI" unique_id=170424818]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+visible = false
+script = ExtResource("2_cross")

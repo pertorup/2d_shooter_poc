@@ -1,0 +1,165 @@
+extends Node2D
+class_name Bullet
+## Proyectil. Cada peer lo dibuja viajando, pero solo el servidor decide a quién
+## le pega, y lo hace contra el mundo tal como lo veía el tirador.
+##
+## El escenario es estático y se consulta con un raycast normal. Los jugadores,
+## en cambio, se testean a mano contra su caja de colisión en el tick
+## compensado: es la única forma de resolver el impacto contra dónde estaban
+## entonces y no dónde están ahora.
+
+const SPEED: float = 900.0
+const DAMAGE: int = 20
+
+## Alcance máximo en píxeles. Con un mapa de 2560 de ancho, una bala sin límite
+## cruza media pantalla larga y castiga a quien no ve venir el tiro; esto la
+## corta bastante antes de un ancho de viewport.
+const MAX_RANGE: float = 900.0
+
+## Red de seguridad por si algo dejara la bala quieta: sin esto no se liberaría
+## nunca, porque la distancia recorrida dejaría de crecer.
+const LIFETIME_TICKS: int = 120
+
+## Capa de física del escenario. Los jugadores viven en otra capa justamente
+## para poder excluirlos de este raycast.
+const WORLD_LAYER: int = 1
+
+## Nodo que disparó. Solo lo usa el servidor: para no pegarle al tirador y para
+## saber a quién acreditarle el daño.
+var shooter: Node2D = null
+
+## Tick del mundo contra el que se resuelven los impactos. Para las balas de un
+## cliente arranca en el pasado (lo que ese cliente tenía en pantalla al
+## disparar) y avanza un tick por cada tick simulado hasta alcanzar el presente.
+var compensation_tick: int = 0
+
+var _age_ticks: int = 0
+
+## Distancia recorrida, para cortar la bala por alcance y no solo por tiempo.
+var _traveled: float = 0.0
+
+
+func _ready() -> void:
+	# Sin interpolar, la bala salta 15 px por tick y a 900 px/s eso se ve como un
+	# parpadeo entrecortado, porque los ticks de red no caen alineados con los
+	# frames de la pantalla.
+	var interpolator: TickInterpolator = $TickInterpolator
+	interpolator.root = self
+	interpolator.properties = [":position"]
+	interpolator.process_settings()
+
+	NetworkTime.on_tick.connect(simulate_tick)
+
+
+## Avanza un tick de simulación. Se llama por señal en el tick normal, y a mano
+## desde el arma para recuperar los ticks perdidos por latencia.
+func simulate_tick(delta: float, _tick: int) -> void:
+	# La dirección es el eje X propio, así que alcanza con sincronizar la
+	# transform para que todos los peers la manden al mismo lado.
+	var from := global_position
+	var to := from + global_transform.x * SPEED * delta
+
+	if multiplayer.is_server() and _resolve_hit(from, to):
+		return
+
+	global_position = to
+	compensation_tick += 1
+
+	# Todos los peers simulan la bala igual, así que acumulan la misma distancia
+	# y la descartan en el mismo tick: no hace falta avisar por red.
+	_traveled += from.distance_to(to)
+
+	_age_ticks += 1
+	if _traveled >= MAX_RANGE or _age_ticks >= LIFETIME_TICKS:
+		queue_free()
+
+
+## Devuelve true si la bala terminó su recorrido en este tramo.
+func _resolve_hit(from: Vector2, to: Vector2) -> bool:
+	var world_hit := _cast_world(from, to)
+
+	# Si hay pared, ningún jugador más lejos que ella puede recibir el tiro.
+	var reach := 1.0
+	if not world_hit.is_empty():
+		var span := from.distance_to(to)
+		reach = from.distance_to(world_hit["position"]) / span if span > 0.0 else 0.0
+
+	var victim := _first_player_hit(from, to, reach)
+	if victim != null:
+		victim.take_damage(DAMAGE, shooter)
+		_despawn_everywhere()
+		return true
+
+	if not world_hit.is_empty():
+		_despawn_everywhere()
+		return true
+
+	return false
+
+
+func _cast_world(from: Vector2, to: Vector2) -> Dictionary:
+	var query := PhysicsRayQueryParameters2D.create(from, to)
+	query.collide_with_areas = false
+	query.collide_with_bodies = true
+	query.collision_mask = WORLD_LAYER
+
+	return get_world_2d().direct_space_state.intersect_ray(query)
+
+
+## Jugador más cercano cuyo hitbox rebobinado cruza el tramo, sin pasarse de
+## [param reach] (la fracción del tramo donde está la pared, si hay).
+func _first_player_hit(from: Vector2, to: Vector2, reach: float) -> Player:
+	var closest: Player = null
+	var closest_entry := reach
+
+	for node in get_tree().current_scene.get_node("Players").get_children():
+		var player := node as Player
+		if player == null or player == shooter:
+			continue
+
+		var entry := _segment_rect_entry(from, to, player.hitbox_at_tick(compensation_tick))
+		if entry >= 0.0 and entry <= closest_entry:
+			closest_entry = entry
+			closest = player
+
+	return closest
+
+
+## Recorte de segmento contra rectángulo (Liang-Barsky). Devuelve en qué
+## fracción del segmento entra al rectángulo, o -1 si no lo toca.
+static func _segment_rect_entry(from: Vector2, to: Vector2, rect: Rect2) -> float:
+	var delta := to - from
+	var t_enter := 0.0
+	var t_exit := 1.0
+
+	for axis in 2:
+		var origin: float = from[axis]
+		var step: float = delta[axis]
+		var low: float = rect.position[axis]
+		var high: float = rect.end[axis]
+
+		if is_zero_approx(step):
+			# Paralelo a este eje: o está dentro de la franja, o no cruza nunca.
+			if origin < low or origin > high:
+				return -1.0
+			continue
+
+		var t_low := (low - origin) / step
+		var t_high := (high - origin) / step
+		if t_low > t_high:
+			var swap := t_low
+			t_low = t_high
+			t_high = swap
+
+		t_enter = maxf(t_enter, t_low)
+		t_exit = minf(t_exit, t_high)
+		if t_enter > t_exit:
+			return -1.0
+
+	return t_enter
+
+
+## El aviso va por el contenedor y no por la bala: en el peer que recibe, esa
+## bala puede haber expirado ya, y un RPC a un nodo que no existe es un error.
+func _despawn_everywhere() -> void:
+	get_tree().current_scene.despawn_projectile.rpc(name)

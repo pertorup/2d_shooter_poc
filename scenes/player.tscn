@@ -1,0 +1,61 @@
+[gd_scene format=3 uid="uid://bj3dfj8lkujyj"]
+
+[ext_resource type="Script" uid="uid://cxrq36lennusa" path="res://scripts/player.gd" id="1_3vyb7"]
+[ext_resource type="Script" uid="uid://b1xbg4y0gehfu" path="res://scripts/player_input.gd" id="2_dqkch"]
+[ext_resource type="Script" uid="uid://d350u8evihs1u" path="res://addons/netfox/rollback/rollback-synchronizer.gd" id="3_qlg0r"]
+[ext_resource type="Script" uid="uid://dour8fehaaugp" path="res://addons/netfox/tick-interpolator.gd" id="4_tuyoq"]
+[ext_resource type="Script" uid="uid://bdohym8la7jxw" path="res://scripts/weapon.gd" id="5_qlg0r"]
+[ext_resource type="Script" uid="uid://3lbngqcexe0l" path="res://addons/netfox/state-synchronizer.gd" id="6_tuyoq"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_g2els"]
+size = Vector2(32, 48)
+
+[node name="Player" type="CharacterBody2D" unique_id=117689356]
+collision_layer = 2
+script = ExtResource("1_3vyb7")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=204567814]
+shape = SubResource("RectangleShape2D_g2els")
+
+[node name="Visuals" type="Node2D" parent="." unique_id=1408228809]
+
+[node name="Body" type="ColorRect" parent="Visuals" unique_id=1408228808]
+offset_left = -16.0
+offset_top = -24.0
+offset_right = 16.0
+offset_bottom = 24.0
+color = Color(0.30588236, 0.6313726, 1, 1)
+
+[node name="Input" type="Node" parent="." unique_id=783523578]
+script = ExtResource("2_dqkch")
+
+[node name="RollbackSynchronizer" type="Node" parent="." unique_id=1544575917 node_paths=PackedStringArray("root")]
+script = ExtResource("3_qlg0r")
+root = NodePath("..")
+
+[node name="TickInterpolator" type="Node" parent="." unique_id=1227469216 node_paths=PackedStringArray("root")]
+script = ExtResource("4_tuyoq")
+root = NodePath("..")
+
+[node name="Weapon" type="Node2D" parent="." unique_id=982353209]
+script = ExtResource("5_qlg0r")
+
+[node name="HealthBar" type="ColorRect" parent="Visuals" unique_id=1893113460]
+offset_left = -16.0
+offset_top = -36.0
+offset_right = 16.0
+offset_bottom = -32.0
+color = Color(0.48235294, 0.84705883, 0.56078434, 1)
+
+[node name="Camera2D" type="Camera2D" parent="Visuals" unique_id=1688431311]
+enabled = false
+limit_left = 0
+limit_top = 0
+limit_right = 2560
+limit_bottom = 1200
+position_smoothing_enabled = true
+position_smoothing_speed = 12.0
+
+[node name="StateSynchronizer" type="Node" parent="." unique_id=1688431310 node_paths=PackedStringArray("root")]
+script = ExtResource("6_tuyoq")
+root = NodePath("..")

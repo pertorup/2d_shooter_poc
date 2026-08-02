@@ -1,0 +1,436 @@
+extends CharacterBody2D
+class_name Player
+## Personaje con movimiento y daño autoritativos del servidor.
+##
+## La simulación vive en _rollback_tick(), que netfox llama tanto para el tick
+## actual como para re-simular ticks pasados cuando llega una corrección del
+## servidor. Todo lo que esté acá adentro tiene que ser determinístico: mismo
+## estado + mismo input debe dar siempre el mismo resultado, o el cliente y el
+## servidor se van a desincronizar.
+
+const MAX_HEALTH: int = 100
+
+## Estado que manda el servidor y el cliente predice localmente.
+const STATE_PROPERTIES: Array[String] = [":position", ":velocity"]
+
+## Estado que manda el servidor sin predicción. La vida y las bajas no pueden ir
+## por rollback: ocurren fuera de la simulación del tick, y el rollback
+## restauraría el valor grabado, borrando el impacto.
+const SYNCED_PROPERTIES: Array[String] = [":health", ":kills"]
+
+## Input que manda el cliente dueño del personaje.
+const INPUT_PROPERTIES: Array[String] = [
+	"Input:movement", "Input:jump", "Input:aim", "Input:shoot",
+]
+
+## Se interpola entre ticks para que el movimiento no se vea a 60 pasos por
+## segundo cuando la pantalla va más rápido.
+const INTERPOLATED_PROPERTIES: Array[String] = [":position"]
+
+const HEALTH_BAR_WIDTH: float = 32.0
+
+## Cuánto se sondea hacia abajo para decidir si hay piso. Suficiente para tolerar
+## el margen que deja move_and_slide, chico para no detectar suelo en el aire.
+const GROUND_PROBE: float = 2.0
+
+## Velocidad con la que se reabsorbe una corrección, en unidades de 1/segundo.
+## 14 disuelve el desfasaje en unos 200 ms: suficiente para que el ojo no vea un
+## salto, y lo bastante rápido como para que el dibujo no mienta sobre dónde
+## está realmente el personaje.
+const SMOOTH_RATE: float = 14.0
+
+## Arriba de esto no se disimula nada. El límite existe para no arrastrar el
+## dibujo medio mapa en un respawn, que son saltos de más de 1000 px. Medido
+## sobre WiFi real, las correcciones por ráfaga de pérdida llegan a ~200 px, así
+## que el corte tiene que quedar por encima de eso o justo las más visibles se
+## quedan sin disimular, que era el caso con 140.
+const SNAP_LIMIT: float = 320.0
+
+## Ticks de historial de posición que guarda el servidor. A 60 Hz son algo más
+## de un segundo, de sobra para cualquier ping jugable.
+const HISTORY_TICKS: int = 64
+
+@export var speed: float = 420.0
+@export var jump_velocity: float = -700.0
+@export var acceleration: float = 3600.0
+@export var friction: float = 4200.0
+
+## Explícita en vez de leer el default del proyecto: es un número de diseño que
+## se toca junto con jump_velocity. Con estos dos, el salto sube 188 px y dura
+## 1,08 s — las plataformas están separadas 150 px como mucho.
+@export var gravity: float = 1300.0
+
+## Vida actual. Va en el estado sincronizado, así que la baja solo el servidor
+## y los clientes la reciben ya resuelta.
+var health: int = MAX_HEALTH
+
+## Punto donde reaparecer, o null si no hay respawn pendiente. Lo agenda el
+## servidor y lo aplica la simulación.
+var _respawn_to: Variant = null
+
+## Impactos recibidos. Solo lo lleva el servidor, por ahora para medir.
+var hits_taken: int = 0
+
+## Bajas conseguidas. Va en el estado sincronizado: la acredita el servidor y
+## todos los peers la reciben ya resuelta.
+var kills: int = 0
+
+## Buffer circular tick -> posición, la materia prima de la compensación de lag.
+var _history_positions: PackedVector2Array
+var _history_ticks: PackedInt32Array
+
+## Lo mismo para la dirección de apuntado. El servidor resuelve el disparo de un
+## cliente varios ticks después de que ocurrió, y para entonces el aim replicado
+## ya avanzó: sin este historial la bala sale hacia donde el tirador apunta
+## ahora, no hacia donde apuntaba cuando apretó.
+var _history_aims: PackedVector2Array
+var _history_aim_ticks: PackedInt32Array
+
+## Posición con la que quedó cada tick la última vez que se simuló. Comparar
+## contra esto al re-simular es lo que revela una corrección.
+var _sim_positions: PackedVector2Array
+var _sim_ticks: PackedInt32Array
+
+## Corrección detectada en el rollback en curso, pendiente de absorber.
+var _pending_correction: Vector2 = Vector2.ZERO
+
+## Desfasaje visual que se está disimulando. El cuerpo simulado ya está en la
+## posición corregida; esto es lo que se le resta al dibujo para que llegue
+## deslizándose en vez de saltando.
+var _visual_error: Vector2 = Vector2.ZERO
+
+## Media caja de colisión, para armar el hitbox histórico sin repetir medidas.
+var _half_extents: Vector2 = Vector2(16, 24)
+
+
+@onready var input: PlayerInput = $Input
+@onready var weapon: Weapon = $Weapon
+@onready var _rollback: RollbackSynchronizer = $RollbackSynchronizer
+@onready var _state_sync: StateSynchronizer = $StateSynchronizer
+@onready var _interpolator: TickInterpolator = $TickInterpolator
+@onready var _visuals: Node2D = $Visuals
+@onready var _body: ColorRect = $Visuals/Body
+@onready var _health_bar: ColorRect = $Visuals/HealthBar
+
+## Mide el tamaño y la frecuencia de las correcciones (flag --diag).
+var _diag: bool = OS.get_cmdline_user_args().has("--diag")
+var _diag_count: int = 0
+var _diag_total: float = 0.0
+var _diag_max: float = 0.0
+var _diag_since: int = 0
+
+## Mayor desplazamiento del dibujo entre dos cuadros: es literalmente el tirón
+## que percibe el ojo. A 420 px/s y 60 fps, lo normal son ~7 px.
+var _diag_render_max: float = 0.0
+
+## Mayor desfasaje que llegó a aplicarse. Si queda en 0 mientras hay
+## correcciones, el disimulo no se está aplicando.
+var _diag_offset_max: float = 0.0
+var _last_rendered: Vector2 = Vector2.ZERO
+var _has_rendered: bool = false
+
+## Apaga el disimulo de correcciones (flag --no-smoothing), para medir el antes.
+var _no_smoothing: bool = OS.get_cmdline_user_args().has("--no-smoothing")
+
+
+func _ready() -> void:
+	# El nodo se llama igual que el id de su dueño. El estado (posición,
+	# velocidad, vida) lo sigue mandando el servidor; lo único que aporta el
+	# cliente es su input.
+	var peer_id := name.to_int()
+	input.set_multiplayer_authority(peer_id)
+
+	# Se configura por código y no en la escena porque root es una referencia a
+	# un nodo, que el .tscn solo puede guardar como ruta relativa frágil.
+	_rollback.root = self
+	_rollback.state_properties = STATE_PROPERTIES
+	_rollback.input_properties = INPUT_PROPERTIES
+
+	# Sin esto el servidor deja de simular al personaje en cualquier tick cuyo
+	# input todavía no llegó — y como el input siempre viaja una latencia de ida,
+	# eso es casi todos. El resultado es que el servidor va un RTT atrasado y
+	# corrige al cliente sin parar. Con prediction activada repite el último
+	# input conocido, que es lo que el jugador venía haciendo.
+	_rollback.enable_prediction = true
+	_rollback.process_settings()
+
+	_state_sync.root = self
+	_state_sync.properties = SYNCED_PROPERTIES
+	_state_sync.process_settings()
+
+	_interpolator.root = self
+	_interpolator.properties = INTERPOLATED_PROPERTIES
+	_interpolator.process_settings()
+
+	_body.color = color_for_peer(peer_id)
+
+	# La cámara solo se enciende en la máquina del dueño; los demás personajes
+	# traen la suya apagada. En un servidor dedicado no se enciende ninguna.
+	if peer_id == multiplayer.get_unique_id():
+		var camera: Camera2D = $Visuals/Camera2D
+		camera.enabled = true
+		camera.make_current()
+
+	var shape := $CollisionShape2D.shape as RectangleShape2D
+	if shape != null:
+		_half_extents = shape.size * 0.5
+
+	_history_positions.resize(HISTORY_TICKS)
+	_history_ticks.resize(HISTORY_TICKS)
+	_history_ticks.fill(-1)
+
+	_history_aims.resize(HISTORY_TICKS)
+	_history_aim_ticks.resize(HISTORY_TICKS)
+	_history_aim_ticks.fill(-1)
+
+	_sim_positions.resize(HISTORY_TICKS)
+	_sim_ticks.resize(HISTORY_TICKS)
+	_sim_ticks.fill(-1)
+
+	NetworkRollback.after_loop.connect(_on_rollback_after_loop)
+
+	# Que _process corra después del TickInterpolator (prioridad 0): él escribe
+	# la posición interpolada del cuadro, y el desfasaje visual tiene que
+	# aplicarse sobre ese valor, no sobre el del cuadro anterior.
+	process_priority = 100
+
+	# El arma se maneja por tick de red y no dentro del rollback: un disparo es
+	# un evento único, re-simularlo dispararía varias veces la misma bala.
+	NetworkTime.on_tick.connect(_on_network_tick)
+	NetworkTime.after_tick.connect(_record_position)
+
+
+func _process(delta: float) -> void:
+	_health_bar.size.x = HEALTH_BAR_WIDTH * clampf(float(health) / MAX_HEALTH, 0.0, 1.0)
+
+	# Decaimiento exponencial, independiente de los FPS.
+	_visual_error *= exp(-SMOOTH_RATE * delta)
+	if _visual_error.length_squared() < 0.01:
+		_visual_error = Vector2.ZERO
+
+	_visuals.position = Vector2.ZERO if _no_smoothing else _visual_error
+
+	if _diag and input.is_multiplayer_authority():
+		var rendered := _visuals.global_position
+		if _has_rendered:
+			_diag_render_max = maxf(_diag_render_max, rendered.distance_to(_last_rendered))
+		_last_rendered = rendered
+		_has_rendered = true
+		_diag_offset_max = maxf(_diag_offset_max, _visual_error.length())
+
+
+## Absorbe la corrección del rollback recién terminado.
+##
+## El cuerpo ya está en la posición autoritativa —eso no se toca, es la que vale
+## para colisiones y disparos—; lo que se hace es arrancar el dibujo desde donde
+## el jugador lo venía viendo y dejarlo alcanzar al cuerpo en un par de cuadros.
+## Es la diferencia entre un tirón y un deslizamiento.
+func _on_rollback_after_loop() -> void:
+	var correction := _pending_correction
+	_pending_correction = Vector2.ZERO
+
+	# Por debajo de un píxel es ruido de punto flotante, no algo que se vea.
+	var size := correction.length()
+	if size < 1.0:
+		return
+
+	if size <= SNAP_LIMIT:
+		_visual_error -= correction
+
+	_report_correction(size)
+
+
+func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
+	# El sincronizador escribe position directamente al re-simular, así que el
+	# servidor de física puede tener una transform vieja.
+	force_update_transform()
+
+	if _respawn_to != null:
+		position = _respawn_to
+		velocity = Vector2.ZERO
+		_respawn_to = null
+		force_update_transform()
+		return
+
+	_apply_gravity(delta)
+	_apply_movement(delta)
+
+	# move_and_slide() usa el delta de física del motor, que no tiene por qué
+	# coincidir con el tick de red. physics_factor compensa la diferencia.
+	velocity *= NetworkTime.physics_factor
+	move_and_slide()
+	velocity /= NetworkTime.physics_factor
+
+	_note_resimulation(tick)
+
+
+## Si este tick ya se había simulado antes, netfox lo está rehaciendo porque
+## llegó una corrección del servidor. La diferencia contra el valor anterior es
+## exactamente el salto que el jugador ve en pantalla.
+##
+## Se guarda el del tick más alto y no se acumulan todos: dentro de un mismo
+## rollback se rehacen varios ticks seguidos, pero lo que se muestra es el
+## último, así que sumarlos multiplicaría la corrección.
+func _note_resimulation(tick: int) -> void:
+	var slot := posmod(tick, HISTORY_TICKS)
+	if _sim_ticks[slot] == tick:
+		_pending_correction = position - _sim_positions[slot]
+
+	_sim_positions[slot] = position
+	_sim_ticks[slot] = tick
+
+
+func _on_network_tick(_delta: float, tick: int) -> void:
+	# Se graba antes de disparar: fire() resuelve en este mismo tick y necesita
+	# poder consultarlo.
+	var slot := posmod(tick, HISTORY_TICKS)
+	_history_aims[slot] = input.aim
+	_history_aim_ticks[slot] = tick
+
+	# El aim está replicado, así que todos los peers giran el arma igual y el
+	# servidor puede comparar de dónde dice cada cliente que salió la bala.
+	weapon.rotation = input.aim.angle()
+
+	if input.is_multiplayer_authority() and input.shoot:
+		weapon.fire()
+
+
+## Hacia dónde apuntaba en un tick dado. Si ya se perdió del historial cae en el
+## aim actual, que es lo que hacía antes de tener historial.
+func aim_at_tick(tick: int) -> Vector2:
+	var slot := posmod(tick, HISTORY_TICKS)
+	if _history_aim_ticks[slot] == tick:
+		return _history_aims[slot]
+
+	return input.aim
+
+
+## Vuelca cada 600 ticks (10 s) cuántas correcciones hubo y de qué tamaño. Es la
+## medida directa de lo que se ve como rubber-banding.
+func _report_correction(size: float) -> void:
+	if not _diag or not input.is_multiplayer_authority():
+		return
+
+	_diag_count += 1
+	_diag_total += size
+	_diag_max = maxf(_diag_max, size)
+
+
+func _flush_diagnostics(tick: int) -> void:
+	if not _diag or not input.is_multiplayer_authority():
+		return
+
+	_diag_since += 1
+	if _diag_since < 600:
+		return
+
+	print("[diag] %d corr · media %.1f · max %.1f | TIRON %.1f | OFFSET aplicado max %.1f" % [
+		_diag_count,
+		_diag_total / maxf(_diag_count, 1),
+		_diag_max,
+		_diag_render_max,
+		_diag_offset_max,
+	])
+	_diag_since = 0
+	_diag_count = 0
+	_diag_total = 0.0
+	_diag_max = 0.0
+	_diag_render_max = 0.0
+	_diag_offset_max = 0.0
+
+
+## Guarda dónde estuvo el jugador en cada tick. Es lo que le permite al servidor
+## rebobinar el mundo al instante que el tirador tenía en pantalla.
+func _record_position(_delta: float, tick: int) -> void:
+	var slot := posmod(tick, HISTORY_TICKS)
+	_history_positions[slot] = position
+	_history_ticks[slot] = tick
+
+	_flush_diagnostics(tick)
+
+
+## Posición en un tick pasado. Si ese tick ya se perdió del historial, devuelve
+## la actual: preferimos resolver sin compensar antes que no resolver.
+func position_at_tick(tick: int) -> Vector2:
+	var slot := posmod(tick, HISTORY_TICKS)
+	if _history_ticks[slot] == tick:
+		return _history_positions[slot]
+
+	return position
+
+
+## Caja de colisión tal como estaba en ese tick.
+func hitbox_at_tick(tick: int) -> Rect2:
+	return Rect2(position_at_tick(tick) - _half_extents, _half_extents * 2.0)
+
+
+## Solo tiene efecto en el servidor: la vida es estado autoritativo.
+func take_damage(amount: int, attacker: Node2D = null) -> void:
+	if not multiplayer.is_server():
+		return
+
+	hits_taken += 1
+	health -= amount
+	if health > 0:
+		return
+
+	# La baja se acredita antes del respawn: respawn() resetea la vida y sin
+	# este orden el mismo golpe podría contarse dos veces.
+	var killer := attacker as Player
+	if killer != null and killer != self:
+		killer.kills += 1
+
+	respawn()
+
+
+## La vida se puede escribir de una porque va por StateSynchronizer, pero la
+## posición no: es estado de rollback, y escribirla desde afuera de la
+## simulación termina revertida por la próxima corrección. Por eso el teleport
+## se agenda y lo aplica _rollback_tick().
+func respawn() -> void:
+	if not multiplayer.is_server():
+		return
+
+	health = MAX_HEALTH
+	_respawn_to = get_tree().current_scene.pick_spawn_point()
+
+
+## Contacto con el piso derivado únicamente de la posición.
+##
+## No se usa is_on_floor() a propósito: es estado interno que CharacterBody2D
+## deja escrito el último move_and_slide(), y el rollback no lo restaura. Al
+## re-simular un tick pasado seguiría contestando con el resultado de otro tick,
+## así que el salto se aplica o se pierde según cuándo llegó la corrección del
+## servidor. El cliente y el servidor terminan calculando trayectorias distintas
+## para el mismo input, que es exactamente lo que el rollback no puede arreglar.
+##
+## test_move() en cambio depende solo de la transform y del mundo estático, así
+## que da lo mismo en ambas puntas y en cualquier re-simulación.
+func _is_grounded() -> bool:
+	return test_move(global_transform, Vector2(0.0, GROUND_PROBE))
+
+
+func _apply_gravity(delta: float) -> void:
+	if _is_grounded() and input.jump:
+		velocity.y = jump_velocity
+		return
+
+	# Apoyado en el piso la gravedad se acumula un tick y move_and_slide la
+	# cancela contra el suelo, que es lo que mantiene el contacto estable.
+	velocity.y += gravity * delta
+
+
+func _apply_movement(delta: float) -> void:
+	# El input llega por red: nunca se usa sin acotar, o un cliente modificado
+	# se mueve a la velocidad que quiera.
+	var direction := clampf(input.movement, -1.0, 1.0)
+
+	if is_zero_approx(direction):
+		velocity.x = move_toward(velocity.x, 0.0, friction * delta)
+	else:
+		velocity.x = move_toward(velocity.x, direction * speed, acceleration * delta)
+
+
+## Color estable por peer, para distinguir jugadores sin arte todavía.
+static func color_for_peer(peer_id: int) -> Color:
+	return Color.from_hsv(fmod(peer_id * 0.381966, 1.0), 0.6, 0.95)
