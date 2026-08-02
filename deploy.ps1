@@ -71,12 +71,33 @@ Write-Host "Servidor corriendo $($log.Trim())" -ForegroundColor Green
 # --- empaquetar cliente ------------------------------------------------------
 if (-not $SoloServidor) {
     Paso "Empaquetando cliente"
-    # Se reescribe en cada deploy para que la IP del .bat nunca quede vieja.
+
+    # Los --tune salen leidos de tuning.gd, no escritos a mano: asi el .bat
+    # siempre arranca con los defaults de verdad y sirve como lista editable de
+    # los parametros disponibles.
+    $tuningFile = Join-Path $proj "scripts\tuning.gd"
+    $defaults = Select-String -Path $tuningFile -Pattern '^var (\w+): float = ([\d.]+)'
+    $tuneArgs = ($defaults | ForEach-Object {
+        $n = $_.Matches[0].Groups[1].Value
+        $v = [double]$_.Matches[0].Groups[2].Value
+        "--tune $n=$([math]::Round($v))"
+    }) -join " "
+    Write-Host "  parametros en el .bat: $($defaults.Count)"
+
+    # Se reescribe en cada deploy para que la IP y los defaults nunca queden viejos.
     $bat = Join-Path $proj "builds\windows-cliente\JUGAR.bat"
     @"
 @echo off
-rem Conecta directo al servidor dedicado. Version $version
-start "" "%~dp0PlatformerTest.exe" -- --client $Ip
+rem Conecta al servidor dedicado. Version $version
+rem
+rem Los valores de abajo son los que trae el juego de fabrica. Editalos y volve
+rem a abrir para probar otra configuracion; los cambios se aplican a TODOS los
+rem jugadores de la partida, igual que el panel de F1.
+rem
+rem Para jugar con los valores que ya esten en curso en el servidor, borra todo
+rem lo que va despues de la IP.
+
+start "" "%~dp0PlatformerTest.exe" -- --client $Ip $tuneArgs
 "@ | Set-Content -Path $bat -Encoding ASCII
 
     $zip = Join-Path $proj "builds\PlatformerTest-cliente-v$version.zip"

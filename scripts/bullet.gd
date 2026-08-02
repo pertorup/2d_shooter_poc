@@ -8,13 +8,8 @@ class_name Bullet
 ## compensado: es la única forma de resolver el impacto contra dónde estaban
 ## entonces y no dónde están ahora.
 
-const SPEED: float = 900.0
-const DAMAGE: int = 20
-
-## Alcance máximo en píxeles. Con un mapa de 2560 de ancho, una bala sin límite
-## cruza media pantalla larga y castiga a quien no ve venir el tiro; esto la
-## corta bastante antes de un ancho de viewport.
-const MAX_RANGE: float = 900.0
+## Velocidad, daño y alcance viven en el autoload Tuning: son de los valores que
+## más hay que probar para que el juego se sienta bien.
 
 ## Red de seguridad por si algo dejara la bala quieta: sin esto no se liberaría
 ## nunca, porque la distancia recorrida dejaría de crecer.
@@ -57,7 +52,7 @@ func simulate_tick(delta: float, _tick: int) -> void:
 	# La dirección es el eje X propio, así que alcanza con sincronizar la
 	# transform para que todos los peers la manden al mismo lado.
 	var from := global_position
-	var to := from + global_transform.x * SPEED * delta
+	var to := from + global_transform.x * Tuning.bullet_speed * delta
 
 	if multiplayer.is_server() and _resolve_hit(from, to):
 		return
@@ -70,7 +65,7 @@ func simulate_tick(delta: float, _tick: int) -> void:
 	_traveled += from.distance_to(to)
 
 	_age_ticks += 1
-	if _traveled >= MAX_RANGE or _age_ticks >= LIFETIME_TICKS:
+	if _traveled >= Tuning.bullet_range or _age_ticks >= LIFETIME_TICKS:
 		queue_free()
 
 
@@ -86,7 +81,7 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 
 	var victim := _first_player_hit(from, to, reach)
 	if victim != null:
-		victim.take_damage(DAMAGE, shooter)
+		victim.take_damage(roundi(Tuning.damage), shooter)
 		_despawn_everywhere()
 		return true
 

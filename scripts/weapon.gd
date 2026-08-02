@@ -9,8 +9,8 @@ class_name Weapon
 
 const BULLET_SCENE: PackedScene = preload("res://scenes/bullet.tscn")
 
-## Ticks entre disparos. A 60 Hz, 12 ticks son 5 balas por segundo.
-@export var cooldown_ticks: int = 12
+## La cadencia vive en el autoload Tuning (ticks entre disparos; a 60 Hz, 12
+## ticks son 5 balas por segundo).
 
 ## Distancia desde el centro del jugador a la que nace la bala, para que no
 ## salga adentro de su propio cuerpo.
@@ -46,7 +46,7 @@ func _can_peer_use(peer_id: int) -> bool:
 
 
 func _can_fire() -> bool:
-	return NetworkTime.tick - _last_fire_tick >= cooldown_ticks
+	return NetworkTime.tick - _last_fire_tick >= roundi(Tuning.cooldown_ticks)
 
 
 func _spawn() -> Node2D:

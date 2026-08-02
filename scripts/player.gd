@@ -50,15 +50,10 @@ const SNAP_LIMIT: float = 320.0
 ## de un segundo, de sobra para cualquier ping jugable.
 const HISTORY_TICKS: int = 64
 
-@export var speed: float = 420.0
-@export var jump_velocity: float = -700.0
-@export var acceleration: float = 3600.0
-@export var friction: float = 4200.0
-
-## Explícita en vez de leer el default del proyecto: es un número de diseño que
-## se toca junto con jump_velocity. Con estos dos, el salto sube 188 px y dura
-## 1,08 s — las plataformas están separadas 150 px como mucho.
-@export var gravity: float = 1300.0
+## Movimiento, gravedad, vida y daño viven en el autoload Tuning para poder
+## ajustarlos en vivo desde el panel de debug (F1). No son @export porque un
+## valor guardado en la escena pisaría al ajustado y volvería confuso de dónde
+## sale cada número.
 
 ## Vida actual. Va en el estado sincronizado, así que la baja solo el servidor
 ## y los clientes la reciben ya resuelta.
@@ -201,7 +196,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	_health_bar.size.x = HEALTH_BAR_WIDTH * clampf(float(health) / MAX_HEALTH, 0.0, 1.0)
+	_health_bar.size.x = HEALTH_BAR_WIDTH * clampf(float(health) / Tuning.max_health, 0.0, 1.0)
 
 	# Decaimiento exponencial, independiente de los FPS.
 	_visual_error *= exp(-SMOOTH_RATE * delta)
@@ -370,7 +365,9 @@ func take_damage(amount: int, attacker: Node2D = null) -> void:
 		return
 
 	hits_taken += 1
-	health -= amount
+	# Recorte por si bajaron la vida máxima desde el panel mientras este jugador
+	# estaba en pie con más vida de la que ahora es posible.
+	health = mini(health, roundi(Tuning.max_health)) - amount
 	if health > 0:
 		return
 
@@ -391,7 +388,7 @@ func respawn() -> void:
 	if not multiplayer.is_server():
 		return
 
-	health = MAX_HEALTH
+	health = roundi(Tuning.max_health)
 	_respawn_to = get_tree().current_scene.pick_spawn_point()
 
 
@@ -412,12 +409,13 @@ func _is_grounded() -> bool:
 
 func _apply_gravity(delta: float) -> void:
 	if _is_grounded() and input.jump:
-		velocity.y = jump_velocity
+		# Tuning lo guarda positivo para que el slider sea intuitivo.
+		velocity.y = -Tuning.jump_velocity
 		return
 
 	# Apoyado en el piso la gravedad se acumula un tick y move_and_slide la
 	# cancela contra el suelo, que es lo que mantiene el contacto estable.
-	velocity.y += gravity * delta
+	velocity.y += Tuning.gravity * delta
 
 
 func _apply_movement(delta: float) -> void:
@@ -426,9 +424,9 @@ func _apply_movement(delta: float) -> void:
 	var direction := clampf(input.movement, -1.0, 1.0)
 
 	if is_zero_approx(direction):
-		velocity.x = move_toward(velocity.x, 0.0, friction * delta)
+		velocity.x = move_toward(velocity.x, 0.0, Tuning.friction * delta)
 	else:
-		velocity.x = move_toward(velocity.x, direction * speed, acceleration * delta)
+		velocity.x = move_toward(velocity.x, direction * Tuning.speed, Tuning.acceleration * delta)
 
 
 ## Color estable por peer, para distinguir jugadores sin arte todavía.

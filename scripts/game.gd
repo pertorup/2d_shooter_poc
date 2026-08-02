@@ -31,6 +31,7 @@ const SPAWN_POINTS: Array[Vector2] = [
 @onready var _status: Label = $UI/Status
 @onready var _scoreboard: RichTextLabel = $UI/Scoreboard
 @onready var _crosshair: Control = $UI/Crosshair
+@onready var _debug_panel: Control = $UI/DebugPanel
 
 var _spawn_index: int = 0
 
@@ -154,6 +155,8 @@ func _spawn_player(data: Dictionary) -> Node:
 
 
 func _on_server_start() -> void:
+	Tuning.apply_cmdline()
+
 	# El host también juega, salvo que sea un servidor dedicado.
 	if not _dedicated:
 		_request_spawn(multiplayer.get_unique_id())
@@ -204,6 +207,9 @@ func _submit_version(client_version: String) -> void:
 	# el historial de estados desalineado contra el del cliente, y el arma empieza
 	# a reconciliar mal.
 	_request_spawn.call_deferred(id)
+	# Al recién llegado hay que pasarle los ajustes en curso, o jugaría con los
+	# valores por defecto mientras el resto usa los que veníamos probando.
+	Tuning.push_to_peer(id)
 	_report("Entró el peer %d" % id)
 
 
@@ -285,7 +291,9 @@ func pick_spawn_point() -> Vector2:
 ## al volver al menú, donde hacen falta los botones. Solo se toca cuando cambia:
 ## fijar el modo del mouse en cada frame es trabajo al pedo.
 func _update_crosshair() -> void:
-	var jugando := not _menu.visible
+	# Con el panel de ajustes abierto hace falta el cursor real para arrastrar
+	# los sliders, así que ahí no se juega ni se dibuja la mira.
+	var jugando := not _menu.visible and not _debug_panel.visible
 	if _crosshair.visible == jugando:
 		return
 
@@ -383,6 +391,8 @@ func _log_positions_on_tick(_delta: float, tick: int) -> void:
 			player.name, player.position.x, player.position.y,
 			player.health, player.hits_taken, player.kills,
 		])
-	print("[netcheck] tick=%d %s | balas=%d | %s" % [
+	var ajustes := Tuning.describe_changes()
+	print("[netcheck] tick=%d %s | balas=%d | %s%s" % [
 		tick, _describe_session(), $Projectiles.get_child_count(), " ".join(report),
+		"" if ajustes.is_empty() else " | tuning: " + ajustes,
 	])
