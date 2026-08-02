@@ -1,0 +1,179 @@
+# Contexto de trabajo
+
+Estado del proyecto para retomar la conversación en otra sesión. La explicación
+técnica del netcode está aparte, en [ARQUITECTURA.md](ARQUITECTURA.md).
+
+**Última versión desplegada: v0.4.2**
+
+---
+
+## Qué es esto
+
+Shooter plataformero 2D multijugador en Godot 4.7.1 con netfox. Es un banco de
+pruebas de netcode antes que un juego: la prioridad hasta ahora fue que la capa
+de red esté sólida, no el contenido.
+
+El proyecto **no es un repositorio git**.
+
+---
+
+## Infraestructura
+
+| | |
+|---|---|
+| Servidor | Oracle Cloud Free Tier, `163.176.123.113`, UDP 9000 |
+| Instancia | VM.Standard.E2.1.Micro, x86_64, Ubuntu 24.04, 2 vCPU / 954 MB |
+| Clave SSH | `d:\Bajados\ssh-key-2026-08-01.key` (usuario `ubuntu`) |
+| Servicio | systemd `platformer`, `enabled`, sobrevive reinicios |
+| Godot | `D:\Godot\Godot_v4.7.1-stable_win64_console.exe` |
+
+Ver logs en vivo:
+
+```bash
+ssh -i d:\Bajados\ssh-key-2026-08-01.key ubuntu@163.176.123.113 "journalctl -u platformer -f"
+```
+
+Reiniciar el servicio:
+
+```bash
+ssh -i d:\Bajados\ssh-key-2026-08-01.key ubuntu@163.176.123.113 "sudo systemctl restart platformer"
+```
+
+### Dos capas de firewall
+
+Oracle filtra en dos lugares independientes y **ambos están ya abiertos** para
+UDP 9000. Si alguna vez deja de conectar, revisar en este orden:
+
+1. `sudo iptables -L INPUT -v -n` en la instancia — las imágenes de Oracle traen
+   un `REJECT` final que descarta todo lo no permitido explícitamente. Es la que
+   más se olvida.
+2. Security List de la VCN `vcn-pertorup` en la consola web.
+
+Diagnóstico previo: `sudo ss -ulnp | grep 9000` tiene que mostrar `0.0.0.0:9000`.
+Si eso está, el problema es de firewall y no del juego.
+
+ICMP está cerrado, así que **`ping` a la instancia no funciona** — no es señal
+de que esté caída.
+
+---
+
+## Deploy
+
+```bash
+.\deploy.ps1
+```
+
+Exporta servidor Linux y cliente Windows, sube el binario, reinicia el servicio,
+**verifica que la versión que reporta el servidor sea la esperada** (aborta si
+no), y arma el zip versionado con un `JUGAR.bat` que ya trae la IP.
+
+`-SoloServidor` omite el cliente para iterar rápido.
+
+Antes de correrlo hay que subir `CURRENT` en `scripts/version.gd`. El servidor
+rechaza clientes con versión distinta, así que **todo cambio obliga a reenviarle
+el zip nuevo al otro jugador**. Es a propósito: una desincronización silenciosa
+es imposible de diagnosticar desde adentro de una partida.
+
+El zip queda en `builds\PlatformerTest-cliente-vX.Y.Z.zip` (~38 MB).
+
+**Aviso para quien reciba el ejecutable:** Windows SmartScreen lo bloquea por no
+estar firmado. Hay que ir a "Más información" → "Ejecutar de todas formas".
+
+---
+
+## Cómo correrlo
+
+| Modo | Comando |
+|---|---|
+| Cliente normal | doble click en `JUGAR.bat` |
+| Cliente manual | `PlatformerTest.exe -- --client 163.176.123.113` |
+| Servidor dedicado | `--headless -- --dedicated --port 9000` |
+| Host que además juega | `-- --server` |
+
+### Flags de prueba
+
+| Flag | Qué hace |
+|---|---|
+| `--bot` | input sintético, persigue al rival y dispara |
+| `--erratic` | bot con input **irregular en el tiempo**, tipo humano |
+| `--peaceful` | el bot no dispara (sin muertes ni respawns) |
+| `--diag` | vuelca correcciones de posición cada 600 ticks |
+| `--no-smoothing` | apaga el disimulo de correcciones, para comparar a ojo |
+| `--no-lag-comp` | apaga la compensación de lag |
+| `--sim` | conecta por el NetworkSimulator de netfox |
+
+**`--erratic` importa más de lo que parece.** El bot normal deriva su input del
+número de tick, o sea que es perfectamente predecible: cuando al servidor no le
+llega un input y repite el último, acierta. Eso hace que el banco de pruebas
+**no pueda reproducir** los problemas que aparecen con un humano al teclado. Ya
+me pasó de medir 0 error con bots normales mientras el juego real tironeaba.
+
+### Simulador de red
+
+Se activa por ajustes del proyecto (`netfox/autoconnect/*`): `enabled`,
+`simulated_latency_ms`, `simulated_packet_loss_chance`. Después se lanzan dos
+instancias con `-- --sim --bot`.
+
+**Limitación importante:** simula latencia **fija** más pérdida aleatoria. No
+simula *jitter*, que es el problema real de la red del usuario. Ya me llevó a
+conclusiones equivocadas.
+
+**Dejar siempre estos ajustes en 0 / false al terminar de medir.**
+
+---
+
+## Estado actual
+
+Funciona y está verificado punta a punta:
+
+- Servidor dedicado en Oracle bajo systemd, 60 ticks/s exactos, load 0.00
+- Dos clientes exportados conectando por internet, RTT ~50 ms
+- Predicción del cliente, reconciliación, compensación de lag
+- Chequeo de versión con rechazo explícito
+- Marcador de bajas, cámara por jugador, mira, WASD
+- Mapa 2560×1200 con nueve plataformas
+
+### Lo que quedó abierto
+
+**Rubber-banding ocasional.** Medido sobre el WiFi real del usuario: 11 de 17
+ventanas de 10 s sin ninguna corrección, y 6 con ráfagas de hasta 193 px. El
+suavizado visual lo disimula pero no lo elimina.
+
+La causa es la red: jitter de 40 ms de base con picos de 365 ms, medido con
+handshakes TCP contra la instancia. **El siguiente paso es que el usuario pruebe
+con cable**, no tocar más código. Si con cable sigue, la idea es corrección por
+umbral (ignorar diferencias chicas en vez de corregir siempre).
+
+### Ideas mencionadas y no hechas
+
+- Nombres de jugador (hoy el marcador se identifica solo por color)
+- Indicador en el borde de pantalla apuntando al rival, que con la cámara
+  siguiendo a cada uno se pierde de vista
+- Munición y recarga
+- Separar versión de protocolo de versión de build, para no tener que reenviar
+  el cliente por cambios cosméticos
+
+---
+
+## Cómo trabajar acá
+
+Lo que aprendí a los golpes en esta sesión, en orden de importancia:
+
+**Medir antes y después, siempre.** Varias hipótesis mías que sonaban sólidas
+resultaron falsas al medirlas. Las conclusiones sin número no valen.
+
+**Repetir las corridas antes de concluir.** La medición de `input_delay` dio
+"69% de mejora" en una corrida y desapareció al repetirla tres veces: la
+varianza entre corridas idénticas era mayor que la diferencia entre
+configuraciones. Casi documento un resultado inexistente.
+
+**Verificar que la prueba ejercita lo que dice ejercitar.** Al agrandar el mapa
+los bots dejaron de cruzarse y las pruebas seguían "pasando" sin combate. Un 0
+en una métrica puede significar que todo anda o que nada se está ejecutando.
+
+**Decir cuando algo no se pudo comprobar.** `input_redundancy` está en 10 sin
+evidencia de que ayude; queda documentado como tal, no como mejora.
+
+Los comentarios del código explican **por qué**, no qué. Hay varios que
+documentan callejones sin salida —por ejemplo por qué el origen de la bala no
+sale del historial de posiciones— justamente para que nadie los reintente.
