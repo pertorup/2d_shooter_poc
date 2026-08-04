@@ -29,6 +29,20 @@ $version = $match.Matches[0].Groups[1].Value
 Write-Host "Desplegando version $version" -ForegroundColor Green
 
 # --- exportar ----------------------------------------------------------------
+# --- huella del build ---------------------------------------------------------
+# Se escribe ANTES de exportar, asi servidor y cliente de este deploy comparten
+# la misma y cualquier binario de otro deploy queda detectado. Sin esto, en alfa
+# —donde no se sube el numero de version en cada cambio— un cliente viejo pasa
+# el control de version y despues falla de formas indescifrables.
+# Va en un .gd y no en un archivo suelto: los sueltos no entran en el paquete
+# exportado salvo que se los incluya a mano, y un script se compila siempre.
+$buildId = (Get-Date).ToUniversalTime().ToString("yyyyMMdd-HHmmss")
+$buildFile = Join-Path $proj "scripts\build_id.gd"
+$original = Get-Content $buildFile -Raw
+($original -replace 'const ID := "[^"]*"', "const ID := `"$buildId`"") |
+    Set-Content -Path $buildFile -Encoding UTF8 -NoNewline
+Write-Host "Build $version+$buildId" -ForegroundColor Green
+
 Paso "Exportando servidor Linux"
 & $Godot --path $proj --headless --export-release "Linux Servidor" 2>&1 | Select-String "^ERROR"
 $server = Join-Path $proj "builds\linux-servidor\platformer-server.x86_64"
@@ -56,25 +70,41 @@ if (-not (Test-Path $config)) { Morir "no encontre $config" }
 scp -i $KeyPath $config "${User}@${Ip}:/home/$User/game_config.json"
 if ($LASTEXITCODE -ne 0) { Morir "fallo el scp de la configuracion" }
 
-Paso "Reiniciando servicio"
+# Una instancia por partida, cada una en su puerto. La lista sale del mismo JSON
+# que usa el juego, asi no puede quedar desincronizada.
+$puertos = (Get-Content $config -Raw | ConvertFrom-Json).server.match_ports
+if (-not $puertos) { Morir "no encontre server.match_ports en la configuracion" }
+$unidades = ($puertos | ForEach-Object { "platformer@$_" }) -join " "
+Write-Host "  partidas: $($puertos -join ', ')"
+
+Paso "Reiniciando servicios"
 $remoto = @"
-sudo systemctl stop platformer
+sudo systemctl stop $unidades
 mv /home/$User/platformer-server.new /home/$User/platformer-server.x86_64
 chmod +x /home/$User/platformer-server.x86_64
-sudo systemctl start platformer
-sleep 6
-systemctl is-active platformer
+sudo systemctl start $unidades
+sleep 7
+systemctl is-active $unidades
 "@
 $estado = ssh -i $KeyPath "${User}@${Ip}" $remoto
-if ($LASTEXITCODE -ne 0 -or $estado -notmatch "active") { Morir "el servicio no volvio a levantar" }
+$activas = @($estado | Where-Object { $_ -match "^active" }).Count
+if ($activas -ne $puertos.Count) {
+    Morir "levantaron $activas de $($puertos.Count) partidas"
+}
+Write-Host "  $activas partidas activas"
 
 # --- verificar ---------------------------------------------------------------
 Paso "Verificando version en el servidor"
-$log = ssh -i $KeyPath "${User}@${Ip}" "journalctl -u platformer --no-pager -n 5 | grep -o 'v[0-9][^ ]*' | tail -1"
-if ($log.Trim() -ne "v$version") {
-    Morir "el servidor reporta '$($log.Trim())' pero esperabamos 'v$version'"
+# Se filtra por linea de netcheck y con el patron estricto vX.Y.Z. Con una
+# partida llena el log trae muchas mas lineas (y las de netcheck incluyen ids de
+# balas), asi que ni mirar solo las ultimas ni un patron flojo alcanzan.
+$log = ssh -i $KeyPath "${User}@${Ip}" "journalctl -u platformer --no-pager -n 60 | grep netcheck | grep -o 'v[0-9]\+\.[0-9]\+\.[0-9]\+' | tail -1"
+$reportada = if ($null -eq $log) { "" } else { "$log".Trim() }
+if ($reportada -ne "v$version") {
+    $detalle = if ($reportada -eq "") { "(no reporto version)" } else { "'$reportada'" }
+    Morir "el servidor reporta $detalle pero esperabamos 'v$version'"
 }
-Write-Host "Servidor corriendo $($log.Trim())" -ForegroundColor Green
+Write-Host "Servidor corriendo $reportada" -ForegroundColor Green
 
 # --- empaquetar cliente ------------------------------------------------------
 if (-not $SoloServidor) {

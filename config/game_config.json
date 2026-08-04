@@ -2,10 +2,14 @@
   "_leeme": [
     "Valores parametrizables del juego. Se pueden editar sin recompilar.",
     "",
-    "QUIEN MANDA: estos valores entran en la simulacion, asi que el que vale es",
-    "el del SERVIDOR. Al entrar a una partida, cada cliente recibe los del",
-    "servidor y los suyos quedan pisados. Tu archivo gobierna cuando vos hosteas.",
-    "Para cambiarlos en el servidor de Oracle, edita este archivo y corre",
+    "QUIEN MANDA: estos valores entran en la simulacion, asi que en una partida",
+    "tienen que ser iguales en todas las maquinas. Al entrar, el servidor te pone",
+    "al dia con los suyos, y despues vos le pedis SOLO lo que cambiaste respecto",
+    "de los valores de fabrica. Asi editar este archivo funciona, y alguien que no",
+    "toco nada no le pisa los ajustes al resto.",
+    "",
+    "Consecuencia: si dos jugadores cambian el mismo valor, gana el ultimo que",
+    "entra. Para dejarlo fijo en el servidor, edita este archivo y corre",
     "deploy.ps1, que lo sube junto con el binario.",
     "",
     "EN VIVO: F1 abre el panel y los cambios se aplican a todos al instante.",
@@ -25,8 +29,39 @@
     "max_health": 100
   },
 
+  "server": {
+    "_nota": [
+      "Cada partida es un proceso propio escuchando en su puerto. Se hace asi y",
+      "no con varias partidas adentro de un mismo servidor porque el loop de",
+      "Godot corre en un solo hilo: dos partidas en un proceso comparten un",
+      "nucleo, y una partida de 10 ya usa el 45%. En procesos separados, cada una",
+      "se lleva un nucleo distinto.",
+      "",
+      "Todas las instancias comparten esta lista. Si a un cliente le toca una",
+      "llena, el servidor le pasa las hermanas y el cliente salta a la siguiente.",
+      "",
+      "MEDIDO: una partida de 10 usa ~42% de un nucleo y mantiene los 60 ticks/s.",
+      "DOS partidas de 10 en esta Micro llegan al 92% cada una y saturan los 2",
+      "nucleos: el servidor deja de alcanzar los 60 ticks/s, se atrasa del reloj",
+      "compartido y los clientes ya no pueden ni sincronizar. Por eso aca corre",
+      "una sola. Agregar puertos a esta lista requiere una maquina mas grande."
+    ],
+    "match_ports": [9000]
+  },
+
   "game": {
-    "headshot_multiplier": 2.5
+    "headshot_multiplier": 2.5,
+    "_nota_cupo": [
+      "Este es el cupo que se INTENTA. El servidor vigila su propio ritmo y si no",
+      "sostiene los 60 ticks/s va sacando bots de a uno, recuperandolos cuando",
+      "puede. Hace falta porque la E2.1.Micro es burstable: bajo carga sostenida",
+      "el hipervisor le llega a quitar el 75% de la CPU, y con el servidor",
+      "atrasado los clientes no pueden ni sincronizar el reloj (se ve como",
+      "'no puedo conectar').",
+      "Los lugares que ocupan personas nunca se sacan: solo se ajustan los bots."
+    ],
+    "match_size": 10,
+    "fill_with_bots": 1
   },
 
   "weapons": [

@@ -25,6 +25,8 @@ const PARAMS: Array[Dictionary] = [
 	{"name": "friction", "label": "Frenado", "min": 400.0, "max": 9000.0, "step": 100.0},
 	{"name": "max_health", "label": "Vida máxima", "min": 20.0, "max": 400.0, "step": 10.0},
 	{"name": "headshot_multiplier", "label": "Multip. headshot", "min": 1.0, "max": 6.0, "step": 0.1},
+	{"name": "match_size", "label": "Jugadores/partida", "min": 2.0, "max": 16.0, "step": 1.0},
+	{"name": "fill_with_bots", "label": "Rellenar con bots", "min": 0.0, "max": 1.0, "step": 1.0},
 ]
 
 ## El salto se guarda positivo para que el slider sea intuitivo; el jugador lo
@@ -41,7 +43,23 @@ var max_health: float = 100.0
 ## duele un tiro a la cabeza.
 var headshot_multiplier: float = 2.5
 
+## Cupo total de la partida. Los lugares que no ocupan personas los llenan bots,
+## y cuando entra alguien real se va un bot para hacerle sitio.
+var match_size: float = 10.0
+
+## Si está en 0, la partida corre con la gente que haya y no se completa. Es un
+## interruptor porque hay pruebas —medir tráfico real, por ejemplo— donde meter
+## bots ensucia lo que se quiere medir.
+var fill_with_bots: float = 1.0
+
 var _defaults: Dictionary = {}
+
+## Lo que el archivo local cambió respecto de los valores de fábrica.
+##
+## Es lo único que se le pide al servidor al entrar. Mandar el archivo entero
+## haría que el último en conectarse le pisara los ajustes a todos; mandando
+## solo lo cambiado, el que no tocó nada no molesta a nadie.
+var _overrides: Dictionary = {}
 
 
 func _ready() -> void:
@@ -73,6 +91,11 @@ func load_from_file() -> void:
 
 		var wanted := float(values[name])
 		_assign(name, wanted)
+
+		if is_equal_approx(get(name), _defaults[name]):
+			_overrides.erase(name)
+		else:
+			_overrides[name] = get(name)
 
 		# Avisar cuando el archivo pide algo fuera de rango. Sin esto el valor se
 		# recorta callado y uno queda mirando un número que no puso.
@@ -126,6 +149,11 @@ func apply_cmdline() -> void:
 				request_change(pair[0], pair[1].to_float())
 		idx = args.find("--tune", idx + 1)
 
+	# Atajo para lo que más se toca al probar: --bots 10
+	var bots := args.find("--bots")
+	if bots != -1 and bots + 1 < args.size() and args[bots + 1].is_valid_int():
+		request_change("bot_count", args[bots + 1].to_float())
+
 
 ## Solo lo que se apartó del default, para que el log no se llene de ruido.
 func describe_changes() -> String:
@@ -170,9 +198,29 @@ func _broadcast_weapons(entries: Array) -> void:
 	changed.emit()
 
 
+## El servidor ya nos puso al día; recién ahora pedimos lo nuestro. Al revés, la
+## puesta al día pisaría lo que trajimos.
 @rpc("authority", "reliable")
 func _ready_for_overrides() -> void:
 	apply_cmdline()
+	_push_local_overrides()
+
+
+func _push_local_overrides() -> void:
+	if multiplayer.is_server():
+		return
+
+	for name in _overrides:
+		_request.rpc_id(1, name, _overrides[name])
+
+	if Weapons.differs_from_defaults():
+		_request_weapons.rpc_id(1, Weapons.to_data())
+
+
+@rpc("any_peer", "reliable")
+func _request_weapons(entries: Array) -> void:
+	if multiplayer.is_server():
+		_broadcast_weapons.rpc(entries)
 
 
 @rpc("any_peer", "reliable")

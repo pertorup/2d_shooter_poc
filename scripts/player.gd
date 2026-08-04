@@ -72,6 +72,9 @@ var headshots_taken: int = 0
 ## todos los peers la reciben ya resuelta.
 var kills: int = 0
 
+## Vacío si lo maneja una persona. Lo fija el spawn y viaja a todos los peers.
+var bot_profile: String = ""
+
 ## Índice del arma equipada en el catálogo. Va sincronizado porque define daño,
 ## cadencia y alcance: si dos peers no coincidieran, resolverían el mismo tiro
 ## distinto. Viaja el índice y no el arma entera.
@@ -146,7 +149,11 @@ func _ready() -> void:
 	# velocidad, vida) lo sigue mandando el servidor; lo único que aporta el
 	# cliente es su input.
 	var peer_id := name.to_int()
-	input.set_multiplayer_authority(peer_id)
+	# Los bots tienen id negativo: no hay peer detrás, así que su input lo genera
+	# y lo manda el servidor como el de cualquier otra cosa que le pertenece.
+	input.set_multiplayer_authority(1 if peer_id < 0 else peer_id)
+	if not bot_profile.is_empty():
+		input.profile = bot_profile
 
 	# Se configura por código y no en la escena porque root es una referencia a
 	# un nodo, que el .tscn solo puede guardar como ruta relativa frágil.
@@ -170,7 +177,11 @@ func _ready() -> void:
 	_interpolator.properties = INTERPOLATED_PROPERTIES
 	_interpolator.process_settings()
 
-	_rig.set_player_color(color_for_peer(peer_id))
+	var tint := color_for_peer(peer_id)
+	_rig.set_player_color(tint)
+	# El aura lleva el color del jugador: con el mapa a oscuras es lo que hace
+	# que un personaje se distinga del fondo y de los demás.
+	$Visuals/Aura.color = tint.lightened(0.35)
 	_refresh_weapon()
 	_request_cmdline_weapon.call_deferred()
 
@@ -280,6 +291,14 @@ func _on_rollback_after_loop() -> void:
 
 
 func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
+	# Un personaje que se está yendo puede seguir recibiendo ticks: netfox lo
+	# tiene registrado hasta el final del frame, pero su cuerpo ya perdió el
+	# espacio de física. Consultar física en ese estado no es un error
+	# recuperable — se manifiesta como "body->get_space() is null" y llegó a
+	# cerrar el cliente de golpe al reconectarse.
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
+
 	# El sincronizador escribe position directamente al re-simular, así que el
 	# servidor de física puede tener una transform vieja.
 	force_update_transform()
@@ -325,6 +344,12 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 	var slot := posmod(tick, HISTORY_TICKS)
 	_history_aims[slot] = input.aim
 	_history_aim_ticks[slot] = tick
+
+	# Los callbacks de NetworkTime siguen llegando hasta que el nodo se libera de
+	# verdad, al final del frame. Tocar hijos que ya no están es un cierre
+	# inesperado esperando a pasar.
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
 
 	# El aim está replicado, así que todos los peers giran el arma igual y el
 	# servidor puede comparar de dónde dice cada cliente que salió la bala.
@@ -475,6 +500,9 @@ func take_damage(amount: int, attacker: Node2D = null, headshot: bool = false) -
 	hits_taken += 1
 	if headshot:
 		headshots_taken += 1
+		var shooter := attacker as Player
+		if shooter != null:
+			_game().notify_headshot(shooter.input.get_multiplayer_authority())
 	# Recorte por si bajaron la vida máxima desde el panel mientras este jugador
 	# estaba en pie con más vida de la que ahora es posible.
 	health = mini(health, roundi(Tuning.max_health)) - amount
@@ -487,7 +515,15 @@ func take_damage(amount: int, attacker: Node2D = null, headshot: bool = false) -
 	if killer != null and killer != self:
 		killer.kills += 1
 
+	# El estallido va antes del respawn, con la posición donde murió: después de
+	# respawnear el personaje ya está en la otra punta del mapa.
+	_game().play_death_burst.rpc(global_position, color_for_peer(name.to_int()))
+
 	respawn()
+
+
+func _game() -> Node:
+	return get_tree().current_scene
 
 
 ## La vida se puede escribir de una porque va por StateSynchronizer, pero la
@@ -514,6 +550,11 @@ func respawn() -> void:
 ## test_move() en cambio depende solo de la transform y del mundo estático, así
 ## que da lo mismo en ambas puntas y en cualquier re-simulación.
 func _is_grounded() -> bool:
+	# Misma razón que la guarda de _rollback_tick: sin espacio de física esto es
+	# un error nativo, no un false.
+	if not is_inside_tree():
+		return false
+
 	return test_move(global_transform, Vector2(0.0, GROUND_PROBE))
 
 
@@ -541,4 +582,6 @@ func _apply_movement(delta: float) -> void:
 
 ## Color estable por peer, para distinguir jugadores sin arte todavía.
 static func color_for_peer(peer_id: int) -> Color:
-	return Color.from_hsv(fmod(peer_id * 0.381966, 1.0), 0.6, 0.95)
+	# fposmod y no fmod: los bots tienen id negativo y fmod devolvería un tono
+	# negativo, que no es un color válido.
+	return Color.from_hsv(fposmod(peer_id * 0.381966, 1.0), 0.6, 0.95)

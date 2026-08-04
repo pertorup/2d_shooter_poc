@@ -129,6 +129,20 @@ func _normalize(entry: Dictionary) -> Dictionary:
 	return def
 
 
+## Si el catálogo en uso se apartó del de fábrica. Sirve para que un cliente que
+## no tocó las armas no se las pise al resto al entrar.
+func differs_from_defaults() -> bool:
+	if catalog.size() != DEFAULTS.size():
+		return true
+
+	for i in catalog.size():
+		for key in catalog[i]:
+			if not DEFAULTS[i].has(key) or catalog[i][key] != DEFAULTS[i][key]:
+				return true
+
+	return false
+
+
 ## Para mandarlo por red: los Vector2 y Color viajan bien, pero se serializa a
 ## la misma forma del archivo para que sea un solo formato en todo el sistema.
 func to_data() -> Array:

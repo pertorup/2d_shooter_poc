@@ -24,6 +24,25 @@ var shoot: bool = false
 ## Un salto apretado entre dos ticks se guarda acá para no perderse.
 var _jump_buffer: bool = false
 
+## Quién genera el input de este personaje.
+##
+##   "humano"    teclado y mouse
+##   "guionado"  patrón derivado del tick (--bot). Predecible **a propósito**:
+##               sirve para comparar corridas, no para simular a alguien.
+##   "erratico"  irregular en el tiempo (--erratic). Rompe la predicción del
+##               servidor, que es justo lo que hace falta para probar netcode.
+##   "simulado"  imita a una persona: persigue, apunta con error y demora,
+##               dispara cuando cree tener el tiro.
+##
+## Es por personaje y no por proceso porque el servidor corre bots y humanos en
+## la misma partida.
+var profile: String = HUMAN
+
+const HUMAN := "humano"
+const SCRIPTED := "guionado"
+const ERRATIC := "erratico"
+const SIMULATED := "simulado"
+
 ## Input sintético para las pruebas automatizadas (flag --bot).
 var _is_bot: bool = false
 
@@ -46,6 +65,18 @@ func _ready() -> void:
 	_is_peaceful = args.has("--peaceful")
 	_is_erratic = args.has("--erratic")
 
+	# El perfil que ya haya puesto el spawn (un bot del servidor) manda sobre los
+	# flags de linea de comandos, que valen para todo el proceso.
+	if profile == HUMAN:
+		if _is_erratic:
+			profile = ERRATIC
+		elif _is_bot:
+			profile = SCRIPTED
+
+	# Cada bot decide distinto: sin esto diez bots harían exactamente lo mismo al
+	# mismo tiempo y se moverían como un banco de peces.
+	_seed = absi(hash(_player.name)) % 100000
+
 
 func _process(_delta: float) -> void:
 	if not is_multiplayer_authority():
@@ -56,6 +87,10 @@ func _process(_delta: float) -> void:
 
 
 func _gather() -> void:
+	if profile == SIMULATED:
+		_gather_simulated()
+		return
+
 	if _is_bot:
 		_gather_bot()
 		return
@@ -74,6 +109,34 @@ func _gather() -> void:
 
 ## Recorrido ida y vuelta, saltos y disparos al rival más cercano, para
 ## verificar la red sin un humano al teclado.
+## Cada cuántos ticks se replantea a quién apuntar (~0,4 s).
+const RETARGET_TICKS: int = 25
+
+var _target: Node2D = null
+var _next_retarget: int = 0
+
+
+## Objetivo actual, revisado cada tanto en vez de cada tick.
+##
+## Buscar el más cercano recorre a todos los jugadores, así que hacerlo en cada
+## tick para cada bot es cuadrático: con diez bots son cien comparaciones por
+## tick, sesenta veces por segundo. Y tampoco es realista — nadie replantea a
+## quién le apunta sesenta veces por segundo.
+func _current_target() -> Node2D:
+	var stale: bool = (
+		_target == null
+		or not is_instance_valid(_target)
+		or _target.is_queued_for_deletion()
+		or NetworkTime.tick >= _next_retarget
+	)
+
+	if stale:
+		_target = _closest_opponent()
+		_next_retarget = NetworkTime.tick + RETARGET_TICKS
+
+	return _target
+
+
 ## Ruido entero determinístico. Sirve para que el bot sea irregular en el tiempo
 ## pero reproducible entre corridas, que es lo que hace comparables las medidas.
 static func _noise(n: int) -> int:
@@ -125,6 +188,155 @@ func _gather_bot() -> void:
 	aim = to_target.normalized()
 	# Se frena cerca para no quedar encimado y girar en el lugar.
 	movement = signf(to_target.x) if absf(to_target.x) > 80.0 else 0.0
+
+
+## Distancia que trata de mantener con el rival, y cuánto la deja variar antes
+## de corregir. Sin la tolerancia quedaría oscilando adelante y atrás.
+const PREFERRED_RANGE: float = 380.0
+const RANGE_SLACK: float = 130.0
+
+## Cuánto puede girar el apuntado por tick. Una persona no clava el ángulo de un
+## cuadro al otro, y sin este techo el bot es imposible de esquivar.
+const MAX_TURN_PER_TICK: float = 0.11
+
+## Error de puntería que se va cerrando mientras sostiene el objetivo.
+const AIM_ERROR_MAX: float = 0.22
+const AIM_SETTLE_TICKS: float = 45.0
+
+## Cuánto tarda en reaccionar al ver un rival nuevo, en ticks (~0,25 s).
+const REACTION_TICKS: int = 15
+
+## Qué tan alineado tiene que estar para apretar el gatillo.
+const FIRE_CONE: float = 0.16
+
+var _seed: int = 0
+var _aim_angle: float = 0.0
+var _tracking_ticks: int = 0
+var _last_target: Node2D = null
+var _stuck_ticks: int = 0
+
+## Cuánto camina en sentido contrario después de trabarse (~0,75 s). Suficiente
+## para despegarse de una pared sin que se note como un tic nervioso.
+const REVERSE_TICKS: int = 45
+var _reverse_until: int = -1
+
+
+## Bot que imita a una persona.
+##
+## No busca ser bueno: busca ser **plausible**. Apunta con inercia y con error,
+## tarda en reaccionar, mantiene distancia y falla. Un bot que clava el ángulo al
+## instante genera un tráfico de red que ningún humano genera, y las pruebas de
+## carga darían números que no se parecen a una partida real.
+func _gather_simulated() -> void:
+	var target := _current_target()
+	if target == null:
+		_wander()
+		return
+
+	if target != _last_target:
+		_last_target = target
+		_tracking_ticks = 0
+
+	_tracking_ticks += 1
+
+	var to_target: Vector2 = target.global_position - _player.global_position
+	var distance := to_target.length()
+
+	_aim_at(to_target)
+	_move_around(target, distance)
+
+	# Dispara solo si cree tener el tiro: alineado, dentro del alcance del arma y
+	# ya pasada la reacción.
+	var reach: float = _player.weapon_def()["bullet_range"] * 0.85
+	var aligned := absf(angle_difference(_aim_angle, to_target.angle())) < FIRE_CONE
+	shoot = (
+		not _is_peaceful
+		and aligned
+		and distance < reach
+		and _tracking_ticks > REACTION_TICKS
+		and _in_burst()
+	)
+
+
+## Ráfagas con pausa en vez de gatillo permanente.
+##
+## Además de ser lo que hace una persona, baja mucho la carga: cada bala en
+## vuelo es un raycast por tick, y diez bots disparando sin parar llenan el mapa
+## de proyectiles. Con esto el servidor deja de atrasarse.
+func _in_burst() -> bool:
+	# Ciclo de 60 a 100 ticks, distinto para cada bot, disparando el primer
+	# tercio. Sin la variación por bot, diez bots dispararían todos al unísono.
+	var cycle := 60 + _noise(_seed) % 40
+	return (NetworkTime.tick + _seed) % cycle < cycle / 3
+
+
+func _aim_at(to_target: Vector2) -> void:
+	# El error arranca grande y se cierra: es el equivalente a acomodar el mouse.
+	var settle := clampf(_tracking_ticks / AIM_SETTLE_TICKS, 0.0, 1.0)
+	var error := AIM_ERROR_MAX * (1.0 - settle)
+	var wobble := (float(_noise(_seed + NetworkTime.tick / 6) % 200) / 100.0 - 1.0) * error
+
+	var wanted := to_target.angle() + wobble
+	# Girar de a poco en vez de saltar al ángulo nuevo.
+	var step := clampf(angle_difference(_aim_angle, wanted), -MAX_TURN_PER_TICK, MAX_TURN_PER_TICK)
+	_aim_angle += step
+	aim = Vector2.RIGHT.rotated(_aim_angle)
+
+
+func _move_around(target: Node2D, distance: float) -> void:
+	var side := signf(target.global_position.x - _player.global_position.x)
+	if is_zero_approx(side):
+		side = 1.0
+
+	if distance > PREFERRED_RANGE + RANGE_SLACK:
+		movement = side
+	elif distance < PREFERRED_RANGE - RANGE_SLACK:
+		movement = -side
+	else:
+		# En rango se mueve de costado en tramos, que es lo que hace alguien
+		# tratando de no ser un blanco quieto.
+		movement = 1.0 if _noise(_seed + NetworkTime.tick / 40) % 2 == 0 else -1.0
+
+	# Si venimos trabados, ir al revés un rato. Sin esto, un bot que huye hacia
+	# una pared se queda empujándola indefinidamente: la huida no sabe que el
+	# mapa se termina, y con varios bots juntos terminan todos amontonados en la
+	# misma esquina.
+	if NetworkTime.tick < _reverse_until:
+		movement = -movement
+
+	jump = _wants_jump(target)
+
+
+func _wants_jump(target: Node2D) -> bool:
+	# Contra una pared la velocidad se cae aunque el input pida avanzar. Es la
+	# señal de que hay que saltar algo.
+	if not is_zero_approx(movement) and absf(_player.velocity.x) < 30.0:
+		_stuck_ticks += 1
+	else:
+		_stuck_ticks = 0
+
+	if _stuck_ticks > 8:
+		_stuck_ticks = 0
+		# Saltar por si es un escalón, y además darse vuelta por si es una pared.
+		# Saltar solo no alcanza: contra una pared el bot cae en el mismo lugar y
+		# vuelve a trabarse.
+		_reverse_until = NetworkTime.tick + REVERSE_TICKS
+		return true
+
+	# Si el rival está bastante más arriba, buscar plataforma.
+	var height_gap: float = _player.global_position.y - target.global_position.y
+	if height_gap > 70.0 and _noise(_seed + NetworkTime.tick / 30) % 3 == 0:
+		return true
+
+	return false
+
+
+## Sin nadie a quien perseguir, patrulla.
+func _wander() -> void:
+	movement = 1.0 if _noise(_seed + NetworkTime.tick / 90) % 2 == 0 else -1.0
+	jump = _noise(_seed + NetworkTime.tick) % 150 == 0
+	shoot = false
+	aim = Vector2(movement, 0.0)
 
 
 func _closest_opponent() -> Node2D:

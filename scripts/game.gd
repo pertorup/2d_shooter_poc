@@ -10,8 +10,10 @@ const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
 ## Vía preload y no por class_name: así no depende del caché de clases globales,
 ## que las corridas headless y los binarios exportados no siempre tienen al día.
 const GameVersion := preload("res://scripts/version.gd")
+const Config := preload("res://scripts/game_config.gd")
 const DEFAULT_PORT: int = 9000
-const MAX_CLIENTS: int = 8
+## Conexiones reales. Los bots no ocupan lugar acá: los corre el servidor.
+const MAX_CLIENTS: int = 16
 
 ## Se reparten en orden de llegada, alternando entre extremos del mapa para que
 ## dos jugadores que entran juntos no aparezcan uno encima del otro.
@@ -24,6 +26,36 @@ const SPAWN_POINTS: Array[Vector2] = [
 	Vector2(900, 690),
 ]
 
+## Ids de los bots vivos. Son negativos para no poder chocar nunca con un peer.
+var _bot_ids: Array[int] = []
+var _next_bot_id: int = 0
+
+## Vigilancia del ritmo, solo en el servidor.
+##
+## La instancia donde corre esto es *burstable*: bajo carga sostenida el
+## hipervisor le quita hasta tres cuartos de la CPU. Cuando eso pasa el servidor
+## no llega a los 60 ticks/s, se atrasa del reloj compartido de netfox y los
+## clientes no pueden ni sincronizar — se ve exactamente como "no puedo
+## conectar", sin ningún mensaje que lo explique.
+##
+## Antes que eso, es mejor jugar con menos bots. El presupuesto baja en cuanto se
+## detecta atraso y sube de a uno cuando el ritmo se sostiene, así se acomoda
+## solo a la CPU que la máquina tenga en cada momento.
+const HEALTH_WINDOW_MSEC: int = 2000
+const TICKRATE_FLOOR: float = 54.0
+const TICKRATE_HEALTHY: float = 58.5
+const HEALTHY_WINDOWS_TO_GROW: int = 5
+
+var _bot_budget: int = -1
+var _health_msec: int = 0
+var _health_tick: int = 0
+var _healthy_windows: int = 0
+
+## Búsqueda de partida: a qué máquina y qué puertos ya se probaron en este
+## intento, para no rebotar entre dos que están llenas.
+var _last_host: String = ""
+var _tried_ports: Array[int] = []
+
 @onready var _players: Node2D = $Players
 @onready var _spawner: MultiplayerSpawner = $MultiplayerSpawner
 @onready var _menu: Control = $UI/Menu
@@ -32,6 +64,7 @@ const SPAWN_POINTS: Array[Vector2] = [
 @onready var _scoreboard: RichTextLabel = $UI/Scoreboard
 @onready var _crosshair: Control = $UI/Crosshair
 @onready var _debug_panel: Control = $UI/DebugPanel
+@onready var _headshot: Label = $UI/Headshot
 
 var _spawn_index: int = 0
 
@@ -51,8 +84,27 @@ const VERSION_TIMEOUT: float = 5.0
 ## ocupando un lugar sin personaje.
 var _pending_version: Dictionary = {}
 
+## Lo mismo pero visto desde el cliente: cuánto espera a que el servidor lo meta
+## en la partida.
+##
+## Existe porque cuando los métodos RPC no coinciden entre las dos puntas, Godot
+## bloquea **todos** los mensajes por checksum. Ni el control de versión llega a
+## contestar, así que sin este plazo la pantalla se queda en "Conectando..."
+## indefinidamente y sin una sola pista de qué pasó. Pasó exactamente eso.
+const JOIN_TIMEOUT: float = 8.0
+var _join_deadline: float = 0.0
+
+## Entramos a la partida pero el reloj de simulación no avanza. Es lo que se ve
+## cuando el servidor está sobrecargado y no sostiene el tickrate.
+const STALL_TIMEOUT: float = 6.0
+var _stall_deadline: float = 0.0
+var _stall_tick: int = 0
+
 
 func _ready() -> void:
+	# Se fija la identidad del build al arrancar, antes de que haya red.
+	print("[net] build ", GameVersion.full())
+
 	_spawner.spawn_function = _spawn_player
 	$UI/Menu/HostButton.pressed.connect(func(): host())
 	$UI/Menu/JoinButton.pressed.connect(func(): join(_address.text))
@@ -73,6 +125,14 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if multiplayer.is_server() and not _pending_version.is_empty():
 		_tick_version_timeouts(delta)
+
+	if _join_deadline > 0.0:
+		_tick_join_timeout(delta)
+	elif _stall_deadline > 0.0:
+		_tick_stall_timeout(delta)
+
+	if _is_networked() and multiplayer.is_server():
+		_watch_tickrate()
 
 	# Va antes del corte por aviso: el marcador es información permanente y no
 	# tiene por qué congelarse mientras se muestra un mensaje pasajero.
@@ -110,7 +170,10 @@ func host(dedicated: bool = false) -> bool:
 
 
 ## Acepta "ip" o "ip:puerto"; el puerto explícito pisa al configurado.
-func join(address: String) -> bool:
+##
+## [param fresh] distingue un intento nuevo del jugador de un salto automático a
+## otra partida: en el primero se olvida qué puertos ya se probaron.
+func join(address: String, fresh: bool = true) -> bool:
 	address = address.strip_edges()
 	if address.is_empty():
 		address = "127.0.0.1"
@@ -122,6 +185,12 @@ func join(address: String) -> bool:
 		if parts[1].is_valid_int():
 			address = parts[0]
 			port = parts[1].to_int()
+
+	if fresh:
+		_tried_ports.clear()
+
+	_last_host = address
+	_tried_ports.append(port)
 
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(address, port)
@@ -151,6 +220,9 @@ func _spawn_player(data: Dictionary) -> Node:
 	var player := PLAYER_SCENE.instantiate()
 	player.name = str(data["peer_id"])
 	player.position = data["position"]
+	# Viaja en el spawn para que todos los peers sepan que ese personaje es un
+	# bot; el input igual lo genera solo el servidor, que es su autoridad.
+	player.bot_profile = data.get("bot", "")
 	return player
 
 
@@ -160,6 +232,9 @@ func _on_server_start() -> void:
 	# El host también juega, salvo que sea un servidor dedicado.
 	if not _dedicated:
 		_request_spawn(multiplayer.get_unique_id())
+
+	Tuning.changed.connect(sync_bots)
+	sync_bots.call_deferred()
 
 
 ## Todavía no le damos personaje: primero tiene que declarar su versión.
@@ -179,11 +254,60 @@ func _on_peer_leave(id: int) -> void:
 	if player != null:
 		player.queue_free()
 	_report("Salió el peer %d" % id)
+	# Se liberó un lugar: si el relleno está activo, entra un bot a ocuparlo.
+	# Con la misma separación que al entrar, y por el mismo motivo.
+	_sync_bots_soon()
 
 
 ## Apenas conectamos declaramos quiénes somos; el servidor decide si entramos.
 func _on_connected_to_server() -> void:
-	_submit_version.rpc_id(1, GameVersion.CURRENT)
+	_join_deadline = JOIN_TIMEOUT
+	_submit_version.rpc_id(1, GameVersion.full())
+
+
+## Si el servidor nunca nos dio personaje, algo del saludo no funcionó y hay que
+## decirlo. El caso abrumadoramente más común es un cliente desactualizado.
+func _tick_join_timeout(delta: float) -> void:
+	if _players.has_node(NodePath(str(multiplayer.get_unique_id()))):
+		_join_deadline = 0.0
+		# Ya tenemos personaje, pero si el reloj no arranca la partida no corre.
+		# Pasa cuando el servidor no sostiene el tickrate: se atrasa del reloj
+		# compartido y el cliente nunca logra alinearse. Sin este aviso se ve
+		# igual que un problema de conexión.
+		_stall_deadline = STALL_TIMEOUT
+		_stall_tick = NetworkTime.tick
+		return
+
+	_join_deadline -= delta
+	if _join_deadline > 0.0:
+		return
+
+	_report(
+		"Conectó pero el servidor nunca lo hizo entrar a la partida. " +
+		"Casi siempre es un cliente desactualizado: pedí el build nuevo.",
+		25.0
+	)
+	_leave_session.call_deferred()
+
+
+## El reloj de simulación tiene que avanzar. Si no lo hace, el servidor no está
+## dando el tickrate y la partida no corre para nadie.
+func _tick_stall_timeout(delta: float) -> void:
+	if NetworkTime.tick > _stall_tick:
+		# Arrancó: no hace falta seguir vigilando.
+		_stall_deadline = 0.0
+		return
+
+	_stall_deadline -= delta
+	if _stall_deadline > 0.0:
+		return
+
+	_stall_deadline = 0.0
+	_report(
+		"Entraste a la partida pero la simulación no arranca: el servidor no " +
+		"está dando el ritmo. Probá de nuevo en unos minutos.",
+		25.0
+	)
 
 
 @rpc("any_peer", "reliable")
@@ -194,11 +318,21 @@ func _submit_version(client_version: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	_pending_version.erase(id)
 
-	if client_version != GameVersion.CURRENT:
+	if client_version != GameVersion.full():
 		_report("Rechazado el peer %d: cliente %s, servidor %s" % [
-			id, client_version, GameVersion.CURRENT,
+			id, client_version, GameVersion.full(),
 		])
-		_version_rejected.rpc_id(id, GameVersion.CURRENT)
+		_version_rejected.rpc_id(id, GameVersion.full())
+		_disconnect_soon(id)
+		return
+
+	# Los bots no ocupan cupo: se van solos para hacerle lugar a una persona. Lo
+	# que no entra es gente de más.
+	if human_count() >= int(Tuning.match_size):
+		_report("Rechazado el peer %d: partida llena (%d)" % [id, int(Tuning.match_size)])
+		# Se le pasan las partidas hermanas para que siga buscando solo, en vez de
+		# quedarse afuera sin saber que hay lugar al lado.
+		_match_full.rpc_id(id, int(Tuning.match_size), _sibling_ports())
 		_disconnect_soon(id)
 		return
 
@@ -207,16 +341,60 @@ func _submit_version(client_version: String) -> void:
 	# el historial de estados desalineado contra el del cliente, y el arma empieza
 	# a reconciliar mal.
 	_request_spawn.call_deferred(id)
+	# El ajuste de bots va separado en el tiempo, no en el mismo frame.
+	#
+	# Al entrar alguien hay que sacar un bot, y si el cliente recibe la creación
+	# de su personaje junto con la baja del bot, alcanza a crear el nodo del bot y
+	# liberarlo antes de que netfox termine de inicializarlo. Los sincronizadores
+	# intentan desconectar señales que nunca llegaron a conectar y el cliente se
+	# cierra de golpe. Medido: 2 de cada 4 conexiones caían así.
+	_sync_bots_soon()
 	# Al recién llegado hay que pasarle los ajustes en curso, o jugaría con los
 	# valores por defecto mientras el resto usa los que veníamos probando.
 	Tuning.push_to_peer(id)
 	_report("Entró el peer %d" % id)
 
 
+## Las otras partidas que corren en esta misma máquina, cada una en su puerto.
+func _sibling_ports() -> Array:
+	var others: Array = []
+	for entry in Config.section("server").get("match_ports", []):
+		var port := int(entry)
+		if port != _port:
+			others.append(port)
+
+	return others
+
+
+@rpc("authority", "reliable")
+func _match_full(size: int, alternates: Array) -> void:
+	# Diferido: hay que soltar el peer actual antes de abrir otro, y estamos
+	# adentro del procesamiento de un paquete de ese mismo peer.
+	_hop_to_sibling.call_deferred(size, alternates)
+
+
+## Salta a la próxima partida con lugar. Va guardando las que ya probó para no
+## quedar rebotando entre dos llenas.
+func _hop_to_sibling(size: int, alternates: Array) -> void:
+	multiplayer.multiplayer_peer = null
+
+	for entry in alternates:
+		var port := int(entry)
+		if _tried_ports.has(port):
+			continue
+
+		_report("Partida completa (%d). Buscando otra..." % size)
+		join("%s:%d" % [_last_host, port], false)
+		return
+
+	_report("Todas las partidas están completas (%d jugadores cada una)." % size, 20.0)
+	_menu.show()
+
+
 @rpc("authority", "reliable")
 func _version_rejected(server_version: String) -> void:
 	_report("Tu cliente es la versión %s y el servidor corre la %s. Necesitás el cliente actualizado." % [
-		GameVersion.CURRENT, server_version,
+		GameVersion.full(), server_version,
 	], 20.0)
 	# Diferido: estamos adentro del procesamiento del paquete y soltar el peer
 	# acá mismo deja a la capa de red manipulando algo que ya no existe.
@@ -224,6 +402,7 @@ func _version_rejected(server_version: String) -> void:
 
 
 func _leave_session() -> void:
+	_join_deadline = 0.0
 	multiplayer.multiplayer_peer = null
 	_menu.show()
 
@@ -263,11 +442,186 @@ func _on_client_stop() -> void:
 	for projectile in $Projectiles.get_children():
 		projectile.queue_free()
 	_menu.show()
+
+	# Si seguíamos esperando entrar, no es una caída cualquiera: nunca llegamos a
+	# tener personaje. El caso típico es un cliente desactualizado, al que Godot
+	# le bloquea los RPC por checksum y por eso ni el control de versión le
+	# contesta; el servidor lo expulsa por plazo vencido y esto es lo único que
+	# el jugador llega a ver.
+	if _join_deadline > 0.0:
+		_join_deadline = 0.0
+		_report(
+			"Se cortó la conexión sin llegar a entrar a la partida. " +
+			"Casi siempre es un cliente desactualizado: pedí el build nuevo.",
+			25.0
+		)
+		return
+
 	_report("Se cortó la conexión con el servidor")
 
 
 func _request_spawn(peer_id: int) -> void:
 	_spawner.spawn({"peer_id": peer_id, "position": pick_spawn_point()})
+
+
+func _is_networked() -> bool:
+	var peer := multiplayer.multiplayer_peer
+	return peer != null and not (peer is OfflineMultiplayerPeer)
+
+
+## Mide cada dos segundos cuántos ticks logró simular el servidor contra cuánto
+## tiempo real pasó, y ajusta el presupuesto de bots.
+##
+## Se compara contra el reloj de pared y no contra otra medida interna: el
+## problema es justamente que el reloj real avanza y la simulación no.
+func _watch_tickrate() -> void:
+	var now := Time.get_ticks_msec()
+	if _health_msec == 0:
+		_health_msec = now
+		_health_tick = NetworkTime.tick
+		return
+
+	var elapsed := now - _health_msec
+	if elapsed < HEALTH_WINDOW_MSEC:
+		return
+
+	var rate := float(NetworkTime.tick - _health_tick) * 1000.0 / float(elapsed)
+	_health_msec = now
+	_health_tick = NetworkTime.tick
+
+	if rate < TICKRATE_FLOOR:
+		_healthy_windows = 0
+		var budget := maxi(0, _bot_ids.size() - 1)
+		if _bot_budget < 0 or budget < _bot_budget:
+			_bot_budget = budget
+			_report("Ritmo bajo (%.0f ticks/s): bajo a %d bots" % [rate, _bot_budget])
+			sync_bots()
+		return
+
+	if rate < TICKRATE_HEALTHY:
+		_healthy_windows = 0
+		return
+
+	# Sostenido: recuperar de a un bot, sin volar de vuelta al tope.
+	_healthy_windows += 1
+	if _healthy_windows < HEALTHY_WINDOWS_TO_GROW:
+		return
+
+	_healthy_windows = 0
+	if _bot_budget >= 0 and _bot_budget < int(Tuning.match_size):
+		_bot_budget += 1
+		_report("Ritmo estable: subo a %d bots" % _bot_budget)
+		sync_bots()
+
+
+## Personas en la partida. Los bots tienen id negativo, así que alcanza el signo
+## para distinguirlos.
+## Separación entre un alta/baja de jugador y el reajuste de bots. Lo bastante
+## para que cada cambio de la escena le llegue al cliente por su cuenta.
+const BOT_SYNC_DELAY: float = 0.75
+
+
+func _sync_bots_soon() -> void:
+	await get_tree().create_timer(BOT_SYNC_DELAY).timeout
+	sync_bots()
+
+
+func human_count() -> int:
+	var humans := 0
+	for player in _players.get_children():
+		# queue_free() saca el nodo recién al final del frame, y el recuento
+		# corre antes: sin este filtro, al irse alguien se sigue contando su
+		# lugar y el bot que debería reemplazarlo nunca entra.
+		if player.is_queued_for_deletion():
+			continue
+
+		if player.name.to_int() > 0:
+			humans += 1
+
+	return humans
+
+
+## Completa la partida hasta el cupo con bots, o los saca si sobran.
+##
+## Se llama al arrancar, al entrar o salir alguien, y al tocar los parámetros.
+## Como el cupo se calcula siempre contra la cantidad de personas del momento,
+## que entre alguien real echa a un bot sin necesidad de lógica aparte.
+func sync_bots() -> void:
+	if not multiplayer.is_server():
+		return
+
+	var wanted := 0
+	if Tuning.fill_with_bots >= 0.5:
+		wanted = maxi(0, int(Tuning.match_size) - human_count())
+		# El presupuesto lo fija la vigilancia de ritmo: si la máquina no da,
+		# la partida corre con menos bots antes que volverse injugable.
+		if _bot_budget >= 0:
+			wanted = mini(wanted, _bot_budget)
+
+	var current := _bot_ids.size()
+
+	while _bot_ids.size() < wanted:
+		# Ids negativos: no pueden chocar con un peer real, y sirven de marca de
+		# "esto no es de nadie" en todo el resto del código.
+		_next_bot_id -= 1
+		_bot_ids.append(_next_bot_id)
+		_spawner.spawn({
+			"peer_id": _next_bot_id,
+			"position": pick_spawn_point(),
+			"bot": "simulado",
+		})
+
+	while _bot_ids.size() > wanted:
+		var id: int = _bot_ids.pop_back()
+		var bot := _players.get_node_or_null(NodePath(str(id)))
+		if bot != null:
+			bot.queue_free()
+
+	if _bot_ids.size() != current:
+		_report("Partida %d/%d (%d personas, %d bots)" % [
+			human_count() + _bot_ids.size(), int(Tuning.match_size),
+			human_count(), _bot_ids.size(),
+		])
+
+
+## Efectos visuales. Los anuncia el servidor y los dibuja cada cliente por su
+## cuenta: si algo de esto fallara, la partida sigue igual.
+const DEATH_BURST: PackedScene = preload("res://scenes/death_burst.tscn")
+
+
+@rpc("authority", "call_local", "reliable")
+func play_death_burst(at: Vector2, tint: Color) -> void:
+	# Un servidor dedicado no dibuja: instanciar partículas ahí sería gastar CPU
+	# de la que justamente anda escasa.
+	if DisplayServer.get_name() == "headless":
+		return
+
+	var burst := DEATH_BURST.instantiate()
+	$Projectiles.add_child(burst)
+	burst.global_position = at
+	burst.set_tint(tint)
+
+
+## Va solo al que consiguió el tiro. Con diez bots disparando, mostrarla a todos
+## sería un cartel permanente en pantalla.
+@rpc("authority", "reliable")
+func show_headshot() -> void:
+	_headshot.show_headshot()
+
+
+## Le avisa al tirador, sea un cliente o el propio host.
+func notify_headshot(shooter_peer: int) -> void:
+	if not multiplayer.is_server():
+		return
+
+	# Un RPC a uno mismo no está permitido: si el tirador es el host, se llama
+	# directo. Y si es un bot en un servidor dedicado, no hay a quién avisarle.
+	if shooter_peer == multiplayer.get_unique_id():
+		if not _dedicated:
+			show_headshot()
+		return
+
+	show_headshot.rpc_id(shooter_peer)
 
 
 ## El servidor avisa que un proyectil impactó y hay que sacarlo de todas las
@@ -377,6 +731,28 @@ func _handle_cmdline() -> void:
 		return
 
 	NetworkTime.after_tick.connect(_log_positions_on_tick)
+
+	# "--shot archivo.png" saca una foto del viewport y cierra. Es para poder
+	# revisar lo visual sin depender de que alguien mire la pantalla, y captura
+	# lo que el juego dibuja y no el escritorio.
+	var shot := args.find("--shot")
+	if shot != -1 and shot + 1 < args.size():
+		_capture_to(args[shot + 1])
+
+
+const SHOT_DELAY: float = 12.0
+
+func _capture_to(path: String) -> void:
+	await get_tree().create_timer(SHOT_DELAY).timeout
+	# Al final del cuadro: antes, la textura del viewport es la del anterior.
+	await RenderingServer.frame_post_draw
+
+	var image := get_viewport().get_texture().get_image()
+	if image != null:
+		image.save_png(path)
+		print("[net] captura guardada en ", path)
+
+	get_tree().quit()
 
 
 ## Vuelca posiciones por stdout en ticks fijos, iguales en todos los peers, para
