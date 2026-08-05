@@ -21,6 +21,28 @@ const PARTS: Array[Dictionary] = [
 	{"name": "Head", "offset": Vector2(0, -18), "size": Vector2(14, 12), "shade": 0.3},
 ]
 
+## Alto del cuerpo agachado. El personaje se achata **contra el piso**: los pies
+## se quedan donde estaban y lo que baja es la cabeza. Es lo que hace que
+## agacharse sirva para esquivar un tiro alto sin moverse.
+const CROUCH_HEIGHT: float = 30.0
+
+## Cuánto se comprime en vertical y cuánto hay que bajar el centro para que la
+## planta de los pies no se mueva. Derivados de las dos medidas de arriba: el 48
+## es BODY_SIZE.y, que no se puede leer en una constante.
+const CROUCH_SQUASH: float = CROUCH_HEIGHT / 48.0
+const CROUCH_DROP: float = (48.0 - CROUCH_HEIGHT) * 0.5
+
+
+## Dónde queda un punto del cuerpo al agacharse.
+##
+## Es la única definición de la deformación: la usan el dibujo (para bajar el
+## hombro y el brazo) y los hitboxes (para bajar la cabeza). Si cada uno la
+## calculara por su lado, agachado se vería la cabeza en un lugar y se golpearía
+## en otro.
+static func crouched_point(point: Vector2) -> Vector2:
+	return Vector2(point.x, point.y * CROUCH_SQUASH + CROUCH_DROP)
+
+
 ## Zona de headshot. Es deliberadamente angosta —14 de ancho contra 32 del
 ## cuerpo— para que acertarla cueste: son unos 170 px² sobre 1536 del total,
 ## alrededor del 11% de la silueta.

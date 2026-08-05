@@ -130,7 +130,9 @@ Funciona y está verificado punta a punta:
 - Dos clientes exportados conectando por internet, RTT ~50 ms
 - Predicción del cliente, reconciliación, compensación de lag
 - Chequeo de versión con rechazo explícito
-- Marcador de bajas, cámara por jugador, mira, WASD
+- Marcador de bajas, cámara por jugador, mira
+- Controles sin mouse: flechas para moverse (arriba salta, abajo se agacha),
+  WASD para apuntar en 8 direcciones, espacio para disparar
 - Mapa 2560×1200 con nueve plataformas
 
 ### Lo que quedó abierto

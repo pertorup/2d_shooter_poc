@@ -154,7 +154,7 @@ en la 1. Efecto secundario buscado: **los jugadores no colisionan entre sí**.
 
 Sale de un historial de apuntado indexado por tick, no del aim actual. El
 servidor resuelve el disparo varios ticks después de que ocurrió, y para
-entonces el tirador ya movió el mouse.
+entonces el tirador ya cambió de dirección.
 
 > El **origen** de la bala, en cambio, sigue saliendo de la posición actual del
 > arma. Se probó sacarlo también del historial y los rechazos de reconciliación

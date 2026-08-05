@@ -2,12 +2,17 @@ extends Control
 ## Mira del jugador local.
 ##
 ## Es puramente visual y local: no se replica, no entra en la simulación y no
-## afecta al disparo. La dirección del tiro la sigue calculando player_input a
-## partir de la posición del mouse en el mundo; esto solo la dibuja.
+## afecta al disparo. La dirección la decide [AimComponent] y la mira solo la
+## dibuja, a una distancia fija del personaje sobre esa dirección. Con apuntado
+## discreto la mira no marca un punto elegido por el jugador —no hay tal punto—
+## sino cuál de las ocho direcciones está activa.
 ##
 ## Va en espacio de pantalla y no como nodo del mundo a propósito: con la cámara
-## suavizada, un nodo en el mundo quedaría rezagado respecto del mouse mientras
-## la cámara alcanza al jugador.
+## suavizada, un nodo colgado del personaje quedaría rezagado un cuadro respecto
+## de la transform de la cámara.
+
+## A qué distancia del personaje se dibuja, en píxeles de mundo.
+const DISTANCE: float = 96.0
 
 const RADIUS: float = 7.0
 const THICKNESS: float = 2.0
@@ -15,6 +20,10 @@ const CENTER_DOT: float = 1.5
 
 @export var color: Color = Color(1, 1, 1, 0.9)
 @export var shadow: Color = Color(0, 0, 0, 0.5)
+
+## Personaje propio, buscado una vez y recordado. El nodo aparece cuando el
+## servidor lo spawnea, que es después de que esta mira ya existe.
+var _player: Player = null
 
 
 func _ready() -> void:
@@ -28,8 +37,32 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
+## El personaje propio, o null si todavía no hay. Se re-busca cada vez que se
+## perdió: al morir se respawnea el mismo nodo, pero al reconectar es otro.
+func _local_player() -> Player:
+	if _player != null and is_instance_valid(_player) and not _player.is_queued_for_deletion():
+		return _player
+
+	var players := get_tree().current_scene.get_node_or_null("Players")
+	if players == null:
+		return null
+
+	_player = players.get_node_or_null(NodePath(str(multiplayer.get_unique_id()))) as Player
+	return _player
+
+
 func _draw() -> void:
-	var p := get_local_mouse_position()
+	var player := _local_player()
+	if player == null:
+		return
+
+	# Se cuelga del dibujo y no del cuerpo simulado: Visuals es lo que absorbe las
+	# correcciones de red, y la mira tiene que acompañar lo que el jugador ve.
+	var origin: Node2D = player.get_node_or_null("Visuals")
+	var from: Vector2 = origin.global_position if origin != null else player.global_position
+
+	var target := from + player.input.aim * DISTANCE
+	var p := get_viewport().get_canvas_transform() * target - global_position
 
 	# El contorno oscuro es lo que la hace visible tanto sobre el fondo como
 	# sobre una plataforma clara.

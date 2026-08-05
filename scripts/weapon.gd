@@ -95,7 +95,7 @@ func _spawn() -> Node2D:
 
 	# La dirección sale del historial del tick en que se apretó, no del aim
 	# actual: el servidor resuelve este disparo varios ticks más tarde, y para
-	# entonces el tirador ya movió el mouse. Sin esto, un giro rápido justo al
+	# entonces el tirador ya cambió de dirección. Sin esto, un giro rápido justo al
 	# disparar hace que servidor y cliente manden la bala a lados distintos, y
 	# la reconciliación la rechaza.
 	var angle := _player.aim_at_tick(get_fired_tick()).angle()

@@ -13,9 +13,18 @@ var movement: float = 0.0
 ## Pedido de salto para este tick.
 var jump: bool = false
 
+## Pedido de agacharse, sostenido mientras la tecla esté apretada. Es un pedido,
+## no un estado: si el personaje termina agachado o no lo decide la simulación,
+## que es la que sabe si está en el piso y si tiene lugar para volver a pararse.
+var crouch: bool = false
+
 ## Hacia dónde apunta, normalizado. Se replica a todos los peers para que el
 ## arma se vea girada igual en todas las pantallas y el servidor pueda validar
 ## desde dónde sale cada disparo.
+##
+## Para una persona lo produce [AimComponent] y solo puede valer una de ocho
+## direcciones; los bots lo escriben libre, que es lo que les permite seguir a un
+## rival con ángulo continuo.
 var aim: Vector2 = Vector2.RIGHT
 
 ## Pedido de disparo para este tick.
@@ -26,7 +35,7 @@ var _jump_buffer: bool = false
 
 ## Quién genera el input de este personaje.
 ##
-##   "humano"    teclado y mouse
+##   "humano"    teclado: flechas para moverse, WASD para apuntar
 ##   "guionado"  patrón derivado del tick (--bot). Predecible **a propósito**:
 ##               sirve para comparar corridas, no para simular a alguien.
 ##   "erratico"  irregular en el tiempo (--erratic). Rompe la predicción del
@@ -54,6 +63,10 @@ var _is_peaceful: bool = false
 var _is_erratic: bool = false
 
 @onready var _player: Node2D = get_parent()
+
+## Apuntado del jugador humano. Nodo aparte a propósito: acá adentro solo se lo
+## muestrea, y de qué dispositivo sale es asunto suyo.
+@onready var _aim: AimComponent = $Aim
 
 
 func _ready() -> void:
@@ -100,9 +113,13 @@ func _gather() -> void:
 	jump = _jump_buffer
 	_jump_buffer = false
 
-	var to_mouse := _player.get_global_mouse_position() - _player.global_position
-	if not to_mouse.is_zero_approx():
-		aim = to_mouse.normalized()
+	crouch = Input.is_action_pressed("crouch")
+
+	# Se muestrea acá y no en _process: el aim se replica y se guarda en un
+	# historial por tick, así que tiene que quedar fijado en el mismo instante que
+	# el resto del input. Leyéndolo por cuadro, dos peers con distinto framerate
+	# grabarían apuntados distintos para el mismo tick.
+	aim = _aim.poll()
 
 	shoot = Input.is_action_pressed("shoot")
 
@@ -159,6 +176,9 @@ func _gather_erratic() -> void:
 
 	jump = _noise(t * 3) % 41 == 0
 	shoot = _noise(t * 7) % 19 == 0 and not _is_peaceful
+	# Agacharse a tramos irregulares. Además de ser lo que hace una persona, es lo
+	# que hace que el banco de pruebas ejercite el hitbox agachado por red.
+	crouch = _noise(t / 13) % 5 == 0
 
 	var target := _closest_opponent()
 	if target != null:
@@ -175,6 +195,8 @@ func _gather_bot() -> void:
 	var phase := NetworkTime.tick % 240
 	jump = phase % 60 == 0
 	shoot = phase % 30 == 0 and not _is_peaceful
+	# Tramo agachado dentro del ciclo, para que el patrón cubra las dos posturas.
+	crouch = phase >= 200
 
 	# Con el mapa grande, dos bots patrullando su propia zona no se cruzan nunca
 	# y las pruebas dejan de ejercitar el combate. Así se buscan.
@@ -245,6 +267,10 @@ func _gather_simulated() -> void:
 	_aim_at(to_target)
 	_move_around(target, distance)
 
+	# Se agacha de a tramos cuando ya está a distancia de pelea, que es cuando una
+	# persona se cubre. Nunca lejos: agachado camina lento y no llegaría nunca.
+	crouch = distance < PREFERRED_RANGE and _noise(_seed + NetworkTime.tick / 70) % 3 == 0
+
 	# Dispara solo si cree tener el tiro: alineado, dentro del alcance del arma y
 	# ya pasada la reacción.
 	var reach: float = _player.weapon_def()["bullet_range"] * 0.85
@@ -271,7 +297,7 @@ func _in_burst() -> bool:
 
 
 func _aim_at(to_target: Vector2) -> void:
-	# El error arranca grande y se cierra: es el equivalente a acomodar el mouse.
+	# El error arranca grande y se cierra: es el equivalente a acomodar la puntería.
 	var settle := clampf(_tracking_ticks / AIM_SETTLE_TICKS, 0.0, 1.0)
 	var error := AIM_ERROR_MAX * (1.0 - settle)
 	var wobble := (float(_noise(_seed + NetworkTime.tick / 6) % 200) / 100.0 - 1.0) * error
@@ -336,6 +362,7 @@ func _wander() -> void:
 	movement = 1.0 if _noise(_seed + NetworkTime.tick / 90) % 2 == 0 else -1.0
 	jump = _noise(_seed + NetworkTime.tick) % 150 == 0
 	shoot = false
+	crouch = false
 	aim = Vector2(movement, 0.0)
 
 

@@ -21,6 +21,7 @@ const PARAMS: Array[Dictionary] = [
 	{"name": "gravity", "label": "Gravedad", "min": 200.0, "max": 3000.0, "step": 25.0},
 	{"name": "speed", "label": "Velocidad", "min": 100.0, "max": 900.0, "step": 10.0},
 	{"name": "jump_velocity", "label": "Fuerza salto", "min": 200.0, "max": 1400.0, "step": 20.0},
+	{"name": "crouch_speed_scale", "label": "Velocidad agachado", "min": 0.1, "max": 1.0, "step": 0.1},
 	{"name": "acceleration", "label": "Aceleración", "min": 400.0, "max": 9000.0, "step": 100.0},
 	{"name": "friction", "label": "Frenado", "min": 400.0, "max": 9000.0, "step": 100.0},
 	{"name": "max_health", "label": "Vida máxima", "min": 20.0, "max": 400.0, "step": 10.0},
@@ -34,6 +35,12 @@ const PARAMS: Array[Dictionary] = [
 var gravity: float = 1300.0
 var speed: float = 420.0
 var jump_velocity: float = 700.0
+
+## Fracción de la velocidad normal a la que camina agachado. Es un factor y no
+## una velocidad aparte para que ajustar "speed" siga valiendo para las dos
+## posturas.
+var crouch_speed_scale: float = 0.4
+
 var acceleration: float = 3600.0
 var friction: float = 4200.0
 var max_health: float = 100.0

@@ -21,7 +21,7 @@ const SYNCED_PROPERTIES: Array[String] = [":health", ":kills", ":weapon_index"]
 
 ## Input que manda el cliente dueño del personaje.
 const INPUT_PROPERTIES: Array[String] = [
-	"Input:movement", "Input:jump", "Input:aim", "Input:shoot",
+	"Input:movement", "Input:jump", "Input:crouch", "Input:aim", "Input:shoot",
 ]
 
 ## Se interpola entre ticks para que el movimiento no se vea a 60 pasos por
@@ -110,8 +110,22 @@ var _pending_correction: Vector2 = Vector2.ZERO
 ## deslizándose en vez de saltando.
 var _visual_error: Vector2 = Vector2.ZERO
 
-## Media caja de colisión, para armar el hitbox histórico sin repetir medidas.
+## Media caja de colisión de pie, para armar el hitbox histórico sin repetir
+## medidas. Agachado se usa la de Parts.CROUCH_HEIGHT.
 var _half_extents: Vector2 = Vector2(16, 24)
+
+## Si este tick está agachado. Es un valor **derivado**: se recalcula en cada
+## tick a partir del input y de la posición, así que no va por red ni por
+## rollback. Lo que viaja es el pedido (Input:crouch), y cada máquina llega a la
+## misma conclusión.
+var _crouched: bool = false
+
+## Historial de la postura, indexado igual que el de posiciones. Sin esto la
+## compensación de lag rebobinaría un hitbox de pie sobre un jugador que estaba
+## agachado, y un tiro que pasó por arriba de su cabeza contaría como impacto.
+var _history_crouched: PackedByteArray
+
+@onready var _collider: CollisionShape2D = $CollisionShape2D
 
 
 @onready var input: PlayerInput = $Input
@@ -192,13 +206,18 @@ func _ready() -> void:
 		camera.enabled = true
 		camera.make_current()
 
-	var shape := $CollisionShape2D.shape as RectangleShape2D
+	var shape := _collider.shape as RectangleShape2D
 	if shape != null:
 		_half_extents = shape.size * 0.5
+		# El .tscn guarda una sola RectangleShape2D y Godot la comparte entre todas
+		# las instancias de la escena: agacharse achataría a todos los jugadores a
+		# la vez. Cada personaje necesita la suya para poder cambiarla.
+		_collider.shape = shape.duplicate()
 
 	_history_positions.resize(HISTORY_TICKS)
 	_history_ticks.resize(HISTORY_TICKS)
 	_history_ticks.fill(-1)
+	_history_crouched.resize(HISTORY_TICKS)
 
 	_history_aims.resize(HISTORY_TICKS)
 	_history_aim_ticks.resize(HISTORY_TICKS)
@@ -310,6 +329,10 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 		force_update_transform()
 		return
 
+	# Antes de la gravedad y del movimiento: cambia la caja de colisión, y todo lo
+	# que sigue en este tick tiene que usar la nueva.
+	_resolve_crouch()
+
 	_apply_gravity(delta)
 	_apply_movement(delta)
 
@@ -354,7 +377,13 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 	# El aim está replicado, así que todos los peers giran el arma igual y el
 	# servidor puede comparar de dónde dice cada cliente que salió la bala.
 	weapon.rotation = input.aim.angle()
+	# El arma baja con el cuerpo: si no, agachado las balas saldrían de la altura
+	# de un personaje de pie y el tiro no coincidiría con lo que se ve. El
+	# desplazamiento es chiquito y entra de sobra en distance_threshold.
+	weapon.position.y = Parts.CROUCH_DROP if _crouched else 0.0
+
 	_rig.set_aim(input.aim)
+	_rig.set_crouched(_crouched)
 
 	if input.is_multiplayer_authority() and input.shoot:
 		weapon.fire()
@@ -410,6 +439,9 @@ func _record_position(_delta: float, tick: int) -> void:
 	var slot := posmod(tick, HISTORY_TICKS)
 	_history_positions[slot] = position
 	_history_ticks[slot] = tick
+	# La postura va en el mismo slot y con la misma validez que la posición: quien
+	# rebobina el cuerpo necesita las dos cosas del mismo tick.
+	_history_crouched[slot] = 1 if _crouched else 0
 
 	_flush_diagnostics(tick)
 
@@ -424,9 +456,24 @@ func position_at_tick(tick: int) -> Vector2:
 	return position
 
 
-## Caja de colisión tal como estaba en ese tick.
+## Postura en un tick pasado. Mismo criterio que la posición: si ese tick ya se
+## perdió del historial, vale la actual.
+func crouched_at_tick(tick: int) -> bool:
+	var slot := posmod(tick, HISTORY_TICKS)
+	if _history_ticks[slot] == tick:
+		return _history_crouched[slot] == 1
+
+	return _crouched
+
+
+## Caja de colisión tal como estaba en ese tick, postura incluida.
 func hitbox_at_tick(tick: int) -> Rect2:
-	return Rect2(position_at_tick(tick) - _half_extents, _half_extents * 2.0)
+	var center := position_at_tick(tick)
+	if not crouched_at_tick(tick):
+		return Rect2(center - _half_extents, _half_extents * 2.0)
+
+	var half := Vector2(_half_extents.x, Parts.CROUCH_HEIGHT * 0.5)
+	return Rect2(center + Vector2(0.0, Parts.CROUCH_DROP) - half, half * 2.0)
 
 
 ## Zona de headshot, rebobinada igual que el cuerpo.
@@ -439,8 +486,15 @@ func hitbox_at_tick(tick: int) -> Rect2:
 ## respecto de la posición histórica. El día que el personaje se anime habrá que
 ## guardar el historial de cada parte, no solo el del cuerpo.
 func head_hitbox_at_tick(tick: int) -> Rect2:
-	var center := position_at_tick(tick) + Parts.HEAD_OFFSET
-	return Rect2(center - Parts.HEAD_SIZE * 0.5, Parts.HEAD_SIZE)
+	if not crouched_at_tick(tick):
+		var center := position_at_tick(tick) + Parts.HEAD_OFFSET
+		return Rect2(center - Parts.HEAD_SIZE * 0.5, Parts.HEAD_SIZE)
+
+	# Agachado la cabeza baja y se achata igual que el dibujo, con la misma
+	# transformación: es lo que hace que agacharse esquive de verdad un tiro alto.
+	var size := Vector2(Parts.HEAD_SIZE.x, Parts.HEAD_SIZE.y * Parts.CROUCH_SQUASH)
+	var crouched_center := position_at_tick(tick) + Parts.crouched_point(Parts.HEAD_OFFSET)
+	return Rect2(crouched_center - size * 0.5, size)
 
 
 ## Estadísticas del arma equipada: daño, cadencia, alcance y de dónde sale la
@@ -558,6 +612,66 @@ func _is_grounded() -> bool:
 	return test_move(global_transform, Vector2(0.0, GROUND_PROBE))
 
 
+## Postura de este tick, derivada del input y de la posición.
+##
+## Igual que el resto de la simulación, no puede depender de nada que el rollback
+## no restaure: input.crouch viaja por red y _is_grounded() sale de la transform,
+## así que el cliente y el servidor llegan a la misma postura para el mismo tick.
+func _resolve_crouch() -> void:
+	var wanted: bool = input.crouch and _is_grounded()
+
+	# El salto gana: con las dos teclas apretadas el personaje salta parado, que es
+	# lo que uno espera al apretar W.
+	if input.jump:
+		wanted = false
+
+	# Bajo un techo bajo no se puede volver a parar. Sin este chequeo el cuerpo
+	# crecería dentro de la geometría y move_and_slide lo expulsaría de golpe.
+	#
+	# El chequeo se hace con la caja agachada puesta, así que solo vale mientras lo
+	# estemos: es la única postura desde la que la pregunta tiene sentido. Como
+	# _crouched es derivado y no lo restaura el rollback, re-simular un tick viejo
+	# justo bajo un techo puede resolverlo con la postura de otro tick; se
+	# autocorrige al tick siguiente y no afecta a la posición.
+	if _crouched and not wanted and not _can_stand_up():
+		wanted = true
+
+	_set_crouched(wanted)
+
+
+## Si hay lugar libre arriba para volver a la caja de pie.
+##
+## Se prueba moviendo la caja agachada hacia arriba la diferencia de alto: la
+## franja que barre es exactamente la que ocuparía el cuerpo al pararse.
+func _can_stand_up() -> bool:
+	if not is_inside_tree():
+		return false
+
+	var grow := _half_extents.y * 2.0 - Parts.CROUCH_HEIGHT
+	return not test_move(global_transform, Vector2(0.0, -grow))
+
+
+func _set_crouched(value: bool) -> void:
+	if value == _crouched:
+		return
+
+	_crouched = value
+
+	var shape := _collider.shape as RectangleShape2D
+	if shape == null:
+		return
+
+	# La caja se achata y se baja el mismo tanto, así que la planta de los pies
+	# queda donde estaba. Si el centro no se corriera, agacharse levantaría al
+	# personaje del piso.
+	if _crouched:
+		shape.size = Vector2(_half_extents.x * 2.0, Parts.CROUCH_HEIGHT)
+		_collider.position.y = Parts.CROUCH_DROP
+	else:
+		shape.size = _half_extents * 2.0
+		_collider.position.y = 0.0
+
+
 func _apply_gravity(delta: float) -> void:
 	if _is_grounded() and input.jump:
 		# Tuning lo guarda positivo para que el slider sea intuitivo.
@@ -576,8 +690,12 @@ func _apply_movement(delta: float) -> void:
 
 	if is_zero_approx(direction):
 		velocity.x = move_toward(velocity.x, 0.0, Tuning.friction * delta)
-	else:
-		velocity.x = move_toward(velocity.x, direction * Tuning.speed, Tuning.acceleration * delta)
+		return
+
+	# Agachado se camina más lento: es lo que le da un costo a la postura y hace
+	# que sea una decisión y no algo que uno deja apretado todo el tiempo.
+	var top_speed := Tuning.speed * (Tuning.crouch_speed_scale if _crouched else 1.0)
+	velocity.x = move_toward(velocity.x, direction * top_speed, Tuning.acceleration * delta)
 
 
 ## Color estable por peer, para distinguir jugadores sin arte todavía.

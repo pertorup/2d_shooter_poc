@@ -7,13 +7,25 @@ extends Node2D
 ## sacar el `scale`. La jerarquía de nodos, que es lo que cuesta cambiar
 ## después, ya queda armada.
 ##
-## El brazo cuelga de un pivote propio que apunta al mouse, y el arma cuelga del
-## brazo. Por eso cambiar de arma no toca al personaje.
+## El brazo cuelga de un pivote propio que sigue al apuntado, y el arma cuelga
+## del brazo. Por eso cambiar de arma no toca al personaje.
 ##
 ## Esto es solo presentación: vive bajo Visuals, que absorbe las correcciones de
 ## red. La simulación (colisión, origen de las balas) no pasa por acá.
 
 const Parts := preload("res://scripts/body_parts.gd")
+
+## Última orientación horizontal. Se guarda porque apuntando recto arriba o
+## abajo el aim no dice para qué lado mirar, y hay que conservar la anterior.
+##
+## No se replica: todos los peers reciben la misma secuencia de aim y derivan la
+## misma orientación. Un peer que entra justo mientras otro apunta a la vertical
+## puede arrancar mirando al lado contrario hasta el siguiente cambio, y eso es
+## aceptable — es un espejado del dibujo, no afecta la simulación.
+var _facing: int = AimDirections.FACING_RIGHT
+
+## Postura actual. La decide la simulación; acá solo se dibuja.
+var _crouched: bool = false
 
 var _body_flip: Node2D
 var _arm_pivot: Node2D
@@ -46,7 +58,7 @@ func _ready() -> void:
 		_parts.append(sprite)
 
 	# El brazo va aparte del cuerpo: el cuerpo mira a izquierda o derecha, el
-	# brazo apunta exactamente a donde está el mouse.
+	# brazo apunta exactamente a la dirección elegida.
 	_arm_pivot = Node2D.new()
 	_arm_pivot.name = "ArmPivot"
 	_arm_pivot.position = Parts.SHOULDER
@@ -101,12 +113,41 @@ func set_aim(aim: Vector2) -> void:
 
 	_arm_pivot.rotation = aim.angle()
 
-	# El brazo ya apunta solo; esto da vuelta al resto del cuerpo para que no
-	# quede caminando de espaldas.
-	var facing := -1.0 if aim.x < 0.0 else 1.0
+	# El brazo ya apunta solo; el resto del cuerpo solo elige lado para no quedar
+	# caminando de espaldas. La regla vive en AimDirections para que el dibujo y la
+	# lógica no puedan discrepar sobre para dónde mira el personaje.
+	_facing = AimDirections.facing_for(aim, _facing)
+	_apply_pose()
+
+
+## Achata el dibujo contra el piso. La postura la resuelve la simulación: acá
+## llega ya decidida, igual que el apuntado.
+func set_crouched(crouched: bool) -> void:
+	if crouched == _crouched:
+		return
+
+	_crouched = crouched
+	_apply_pose()
+
+
+## Orientación y postura se escriben juntas porque las dos tocan los mismos dos
+## nodos. Separadas, la última en correr le pisaba a la otra el hombro.
+func _apply_pose() -> void:
+	if _arm_pivot == null:
+		return
+
+	var facing := float(_facing)
+
 	_body_flip.scale.x = facing
-	# Sin esto el arma quedaría espejada y saliendo del lado equivocado.
+	# Achatar hacia el piso, no hacia el centro: sin bajar el nodo el mismo tanto,
+	# el personaje se encogería levantando los pies.
+	_body_flip.scale.y = Parts.CROUCH_SQUASH if _crouched else 1.0
+	_body_flip.position.y = Parts.CROUCH_DROP if _crouched else 0.0
+
+	# El hombro vive fuera de BodyFlip, así que no le llega ni el espejado ni el
+	# achatado: hay que aplicarle los dos a mano. Sin el espejado el brazo nacería
+	# del lado equivocado del torso; sin el achatado, agachado quedaría flotando.
+	var shoulder: Vector2 = Parts.crouched_point(Parts.SHOULDER) if _crouched else Parts.SHOULDER
+	_arm_pivot.position = Vector2(Parts.SHOULDER.x * facing, shoulder.y)
+	# El brazo no se achata: el arma no cambia de tamaño al agacharse.
 	_arm_pivot.scale.y = facing
-	# El hombro también se espeja: vive fuera de BodyFlip, así que sin esto el
-	# brazo nacería del lado equivocado del torso al mirar hacia la izquierda.
-	_arm_pivot.position.x = Parts.SHOULDER.x * facing

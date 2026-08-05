@@ -24,6 +24,7 @@
     "gravity": 1300,
     "speed": 420,
     "jump_velocity": 700,
+    "crouch_speed_scale": 0.4,
     "acceleration": 3600,
     "friction": 4200,
     "max_health": 100
