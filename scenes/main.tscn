@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://cq4rtlmn46t26" path="res://scripts/game.gd" id="1_o5qli"]
 [ext_resource type="Script" uid="uid://gy1ublwrdho1" path="res://scripts/crosshair.gd" id="2_cross"]
 [ext_resource type="Script" uid="uid://b6hucoqoc1aw2" path="res://scripts/debug_panel.gd" id="3_debug"]
-[ext_resource type="Script" path="res://scripts/headshot_label.gd" id="4_hs"]
+[ext_resource type="Script" uid="uid://cujmx2dnf5ssn" path="res://scripts/headshot_label.gd" id="4_hs"]
 
 [sub_resource type="Gradient" id="Gradient_light"]
 offsets = PackedFloat32Array(0, 0.45, 1)
@@ -308,6 +308,7 @@ layout_mode = 2
 text = "Unirse"
 
 [node name="Status" type="Label" parent="UI" unique_id=170424816]
+anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 20.0
@@ -351,10 +352,11 @@ visible = false
 offset_left = 20.0
 offset_top = 70.0
 offset_right = 380.0
-offset_bottom = 460.0
+offset_bottom = 690.0
 script = ExtResource("3_debug")
 
 [node name="Headshot" type="Label" parent="UI" unique_id=170424820]
+anchors_preset = -1
 anchor_left = 0.5
 anchor_top = 0.28
 anchor_right = 0.5
@@ -363,7 +365,6 @@ offset_left = -200.0
 offset_top = -30.0
 offset_right = 200.0
 offset_bottom = 30.0
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.83137256, 0.34901962, 1)
 theme_override_colors/font_outline_color = Color(0.15686275, 0.09803922, 0.02745098, 1)
 theme_override_constants/outline_size = 8

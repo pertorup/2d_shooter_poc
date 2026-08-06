@@ -22,9 +22,9 @@ var crouch: bool = false
 ## arma se vea girada igual en todas las pantallas y el servidor pueda validar
 ## desde dónde sale cada disparo.
 ##
-## Para una persona lo produce [AimComponent] y solo puede valer una de ocho
-## direcciones; los bots lo escriben libre, que es lo que les permite seguir a un
-## rival con ángulo continuo.
+## Para una persona lo produce [AimComponent], que lo mantiene por delante del
+## personaje entre el recto arriba y el recto abajo; los bots lo escriben libre,
+## que es lo que les permite apuntarle a un rival que tienen atrás.
 var aim: Vector2 = Vector2.RIGHT
 
 ## Pedido de disparo para este tick.
@@ -35,7 +35,9 @@ var _jump_buffer: bool = false
 
 ## Quién genera el input de este personaje.
 ##
-##   "humano"    teclado: flechas para moverse, WASD para apuntar
+##   "humano"    teclado. Qué tecla hace qué lo decide [Controls], que se
+##               cambia en vivo desde el panel (F1); por defecto flechas para
+##               caminar y saltar, A y D para la mira, espacio para disparar.
 ##   "guionado"  patrón derivado del tick (--bot). Predecible **a propósito**:
 ##               sirve para comparar corridas, no para simular a alguien.
 ##   "erratico"  irregular en el tiempo (--erratic). Rompe la predicción del
@@ -115,13 +117,78 @@ func _gather() -> void:
 
 	crouch = Input.is_action_pressed("crouch")
 
+	_sync_aim_settings()
+
 	# Se muestrea acá y no en _process: el aim se replica y se guarda en un
 	# historial por tick, así que tiene que quedar fijado en el mismo instante que
-	# el resto del input. Leyéndolo por cuadro, dos peers con distinto framerate
-	# grabarían apuntados distintos para el mismo tick.
-	aim = _aim.poll()
+	# el resto del input. Y se integra con el paso del tick de red, no con el del
+	# cuadro: si no, la mira barrería más rápido en la máquina con más FPS.
+	aim = _aim.poll(NetworkTime.ticktime)
 
 	shoot = Input.is_action_pressed("shoot")
+
+
+## Pone el componente de apuntado al día con lo elegido en el panel.
+##
+## Se hace en cada muestreo y no una vez al arrancar: la velocidad y el
+## dispositivo se cambian en vivo desde F1 y tienen que valer desde el tick
+## siguiente. El componente no conoce ni Tuning ni Controls a propósito — lo que
+## lo hace reusable es que los parámetros se le escriban desde afuera.
+func _sync_aim_settings() -> void:
+	# El origen se crea solo cuando cambia el modo: uno nuevo por tick perdería el
+	# desplazamiento de mouse acumulado que todavía no se leyó.
+	var wanted := _wanted_kind()
+	if wanted != _source_kind:
+		_source_kind = wanted
+		_aim.source = _make_source(wanted)
+
+	var mouse := _aim.source as MouseAimSource
+	if mouse != null:
+		mouse.degrees_per_100px = Tuning.aim_mouse_sensitivity
+		# El cursor capturado es exactamente "estamos jugando" para el barrido: el
+		# juego lo libera para el menú y para el panel. El componente no conoce esa
+		# política, así que se la escribimos.
+		mouse.enabled = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+	_aim.speed_degrees = Tuning.aim_speed
+
+	# Con el mouse en barrido, arriba es arriba y punto: el criterio de giro fijo en
+	# pantalla invertiría el mouse al darse vuelta el personaje, que no es algo que
+	# nadie espere de un mouse. Es una decisión del dispositivo, no del jugador.
+	# En apuntado libre no se usa, porque no hay giro que orientar.
+	_aim.screen_rotation = (
+		Tuning.aim_screen_rotation > 0.5 if Controls.aim_device == Controls.DEVICE_KEYBOARD else false
+	)
+
+
+## Formas de apuntar disponibles. Son tres y no dos: el mouse tiene dos, y la de
+## barrido se mantiene porque no está dicho cuál de las dos se siente mejor.
+enum AimKind {
+	KEYBOARD,
+	MOUSE_SWEEP,
+	MOUSE_FREE,
+}
+
+## Con cuál está armado el origen actual. Se guarda en vez de preguntarle al origen
+## de qué clase es: comparar dos enteros no necesita saber qué clases existen.
+var _source_kind: AimKind = AimKind.KEYBOARD
+
+
+func _wanted_kind() -> AimKind:
+	if Controls.aim_device != Controls.DEVICE_MOUSE:
+		return AimKind.KEYBOARD
+
+	return AimKind.MOUSE_FREE if Tuning.aim_mouse_free > 0.5 else AimKind.MOUSE_SWEEP
+
+
+func _make_source(kind: AimKind) -> AimSource:
+	match kind:
+		# El puntero es el único que necesita al personaje: la dirección se mide
+		# desde él.
+		AimKind.MOUSE_FREE: return MousePointerAimSource.new(_player)
+		AimKind.MOUSE_SWEEP: return MouseAimSource.new()
+
+	return KeyboardAimSource.new()
 
 
 ## Recorrido ida y vuelta, saltos y disparos al rival más cercano, para

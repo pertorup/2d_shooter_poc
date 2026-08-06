@@ -22,7 +22,7 @@ const Parts := preload("res://scripts/body_parts.gd")
 ## misma orientación. Un peer que entra justo mientras otro apunta a la vertical
 ## puede arrancar mirando al lado contrario hasta el siguiente cambio, y eso es
 ## aceptable — es un espejado del dibujo, no afecta la simulación.
-var _facing: int = AimDirections.FACING_RIGHT
+var _facing: int = AimFacing.RIGHT
 
 ## Postura actual. La decide la simulación; acá solo se dibuja.
 var _crouched: bool = false
@@ -114,9 +114,12 @@ func set_aim(aim: Vector2) -> void:
 	_arm_pivot.rotation = aim.angle()
 
 	# El brazo ya apunta solo; el resto del cuerpo solo elige lado para no quedar
-	# caminando de espaldas. La regla vive en AimDirections para que el dibujo y la
+	# caminando de espaldas. La regla vive en AimFacing para que el dibujo y la
 	# lógica no puedan discrepar sobre para dónde mira el personaje.
-	_facing = AimDirections.facing_for(aim, _facing)
+	#
+	# Se deriva del aim y no del movimiento porque esto corre también para los
+	# personajes de los demás, de los que solo llega el aim replicado.
+	_facing = AimFacing.from_aim(aim, _facing)
 	_apply_pose()
 
 

@@ -25,6 +25,10 @@
     "speed": 420,
     "jump_velocity": 700,
     "crouch_speed_scale": 0.4,
+    "aim_speed": 180,
+    "aim_screen_rotation": 1,
+    "aim_mouse_free": 1,
+    "aim_mouse_sensitivity": 45,
     "acceleration": 3600,
     "friction": 4200,
     "max_health": 100

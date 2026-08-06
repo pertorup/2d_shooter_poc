@@ -122,6 +122,33 @@ func _ready() -> void:
 	_handle_cmdline()
 
 
+## Las teclas se resuelven en _enter_tree y no en _ready porque los hijos hacen su
+## _ready antes que el padre: el panel de ajustes se arma leyendo qué tecla tiene
+## cada acción, y desde _ready llegaríamos tarde y mostraría las de fábrica.
+##
+## Primero lo guardado y después la línea de comandos, para que "--scheme" pise el
+## archivo y no al revés.
+func _enter_tree() -> void:
+	Controls.load_saved()
+	Controls.apply_cmdline()
+	_apply_window_mode()
+
+
+## El juego arranca en pantalla completa (lo fija project.godot) porque apuntando
+## con el mouse el cursor confinado a una ventana chica limita el alcance de la
+## mira: el borde de la ventana es el borde del apuntado.
+##
+## "--windowed" lo vuelve a ventana. Hace falta para poder correr dos instancias en
+## la misma máquina, que es como se prueba el netcode: dos pantallas completas
+## superpuestas no se pueden mirar juntas.
+func _apply_window_mode() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+
+	if OS.get_cmdline_user_args().has("--windowed"):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+
+
 func _process(delta: float) -> void:
 	if multiplayer.is_server() and not _pending_version.is_empty():
 		_tick_version_timeouts(delta)
@@ -642,20 +669,41 @@ func pick_spawn_point() -> Vector2:
 
 
 ## La mira reemplaza al cursor del sistema mientras se juega, y se lo devuelve
-## al volver al menú, donde hacen falta los botones. Solo se toca cuando cambia:
-## fijar el modo del mouse en cada frame es trabajo al pedo.
+## al volver al menú, donde hacen falta los botones.
+##
+## Cada forma de apuntar necesita el cursor de una manera distinta:
+##
+##   apuntado libre    el cursor **es** la mira, así que su posición importa: va
+##                     escondido pero confinado a la ventana. Sin confinarlo se
+##                     puede ir a otro monitor y la mira se queda pegada al borde.
+##   mouse por barrido  el apuntado sale del desplazamiento, no de la posición: va
+##                     **capturado**, porque un cursor libre deja de generar
+##                     desplazamiento cuando llega al borde de la pantalla y la mira
+##                     se trabaría sola mirando para el mismo lado.
+##   teclado           el cursor no hace nada: escondido y libre.
 func _update_crosshair() -> void:
 	# Con el panel de ajustes abierto hace falta el cursor real para arrastrar
 	# los sliders, así que ahí no se juega ni se dibuja la mira.
 	var jugando := not _menu.visible and not _debug_panel.visible
-	if _crosshair.visible == jugando:
-		return
-
 	_crosshair.visible = jugando
+
 	if DisplayServer.get_name() == "headless":
 		return
 
-	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if jugando else Input.MOUSE_MODE_VISIBLE
+	var wanted := Input.MOUSE_MODE_VISIBLE
+	if jugando:
+		wanted = Input.MOUSE_MODE_HIDDEN
+		if Controls.aim_device == Controls.DEVICE_MOUSE:
+			wanted = (
+				Input.MOUSE_MODE_CONFINED_HIDDEN
+				if Tuning.aim_mouse_free > 0.5
+				else Input.MOUSE_MODE_CAPTURED
+			)
+
+	# Solo cuando cambia: fijar el modo del mouse en cada frame es trabajo al pedo,
+	# y además reposiciona el cursor.
+	if Input.mouse_mode != wanted:
+		Input.mouse_mode = wanted
 
 
 ## Marcador de bajas. Cada jugador se identifica por su color, que es el mismo

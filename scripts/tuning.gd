@@ -22,6 +22,10 @@ const PARAMS: Array[Dictionary] = [
 	{"name": "speed", "label": "Velocidad", "min": 100.0, "max": 900.0, "step": 10.0},
 	{"name": "jump_velocity", "label": "Fuerza salto", "min": 200.0, "max": 1400.0, "step": 20.0},
 	{"name": "crouch_speed_scale", "label": "Velocidad agachado", "min": 0.1, "max": 1.0, "step": 0.1},
+	{"name": "aim_speed", "label": "Velocidad de mira", "min": 45.0, "max": 720.0, "step": 15.0},
+	{"name": "aim_screen_rotation", "label": "Mira: giro fijo", "min": 0.0, "max": 1.0, "step": 1.0},
+	{"name": "aim_mouse_free", "label": "Mouse: mira libre", "min": 0.0, "max": 1.0, "step": 1.0},
+	{"name": "aim_mouse_sensitivity", "label": "Sensib. mouse", "min": 5.0, "max": 200.0, "step": 5.0},
 	{"name": "acceleration", "label": "Aceleración", "min": 400.0, "max": 9000.0, "step": 100.0},
 	{"name": "friction", "label": "Frenado", "min": 400.0, "max": 9000.0, "step": 100.0},
 	{"name": "max_health", "label": "Vida máxima", "min": 20.0, "max": 400.0, "step": 10.0},
@@ -40,6 +44,42 @@ var jump_velocity: float = 700.0
 ## una velocidad aparte para que ajustar "speed" siga valiendo para las dos
 ## posturas.
 var crouch_speed_scale: float = 0.4
+
+## Velocidad de barrido de la mira, en grados por segundo. Con 180, ir de la
+## horizontal al recto arriba lleva medio segundo.
+##
+## Es el número que decide cómo se siente apuntar: bajo, la mira se arrastra y no
+## se llega a un rival que salta; alto, es difícil parar en un ángulo intermedio.
+## Por eso está acá y no fijo en el código.
+var aim_speed: float = 180.0
+
+## Qué significa cada tecla de mira. En 1, una gira siempre en sentido antihorario
+## en pantalla y la otra en horario; en 0, una sube siempre y la otra baja
+## siempre, para los dos lados. Los dos criterios coinciden mirando a la derecha
+## y se separan al darse vuelta.
+##
+## Está acá y no en los esquemas de control porque es independiente de las teclas:
+## la pregunta es qué se siente natural al girar, no cuál tecla se aprieta.
+var aim_screen_rotation: float = 1.0
+
+## Cómo apunta el mouse. En 1, el puntero es la mira: se apunta libremente a donde
+## está el cursor, sin topes, y la velocidad es la de la mano. En 0, el mouse barre
+## la mira como lo hacen las teclas, con el tope de 90 grados.
+##
+## Las dos conviven porque no está dicho cuál se siente mejor para este juego: la
+## libre es lo que espera cualquiera que jugó un shooter con mouse, y la de barrido
+## es la que hace que el apuntado tenga peso y que un gamepad pueda competir.
+var aim_mouse_free: float = 1.0
+
+## Grados que gira la mira por cada 100 px de mouse. Solo cuenta con la mira de
+## barrido: en apuntado libre no hay sensibilidad, el cursor está donde está. Con 45, el recorrido completo
+## de tope a tope (180 grados) son 400 px de mouse.
+##
+## Es el equivalente de la velocidad de mira para el otro dispositivo, y por eso
+## está al lado. Ojo con una diferencia: esto viaja por red como todo lo de Tuning,
+## así que los dos jugadores comparten sensibilidad. Es cómodo para ajustarla de a
+## dos y sería incorrecto en un juego de verdad, donde cada uno tiene su mouse.
+var aim_mouse_sensitivity: float = 45.0
 
 var acceleration: float = 3600.0
 var friction: float = 4200.0

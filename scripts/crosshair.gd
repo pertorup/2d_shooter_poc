@@ -2,10 +2,15 @@ extends Control
 ## Mira del jugador local.
 ##
 ## Es puramente visual y local: no se replica, no entra en la simulación y no
-## afecta al disparo. La dirección la decide [AimComponent] y la mira solo la
-## dibuja, a una distancia fija del personaje sobre esa dirección. Con apuntado
-## discreto la mira no marca un punto elegido por el jugador —no hay tal punto—
-## sino cuál de las ocho direcciones está activa.
+## afecta al disparo. Se dibuja de dos formas distintas, según cómo se apunte:
+##
+##   [b]en el puntero[/b]  apuntando libremente con el mouse. El cursor **es** la
+##                         mira, así que la mira va donde está el cursor y el
+##                         cursor del sistema se esconde.
+##   [b]en órbita[/b]      apuntando por barrido, con teclas o con el mouse. No hay
+##                         ningún punto elegido por el jugador —solo una dirección—
+##                         así que se dibuja a una distancia fija del personaje
+##                         sobre esa dirección.
 ##
 ## Va en espacio de pantalla y no como nodo del mundo a propósito: con la cámara
 ## suavizada, un nodo colgado del personaje quedaría rezagado un cuadro respecto
@@ -51,18 +56,27 @@ func _local_player() -> Player:
 	return _player
 
 
+## Si la mira es el cursor. Se pregunta por cuadro porque se puede cambiar en vivo
+## desde el panel.
+func _follows_pointer() -> bool:
+	return Controls.aim_device == Controls.DEVICE_MOUSE and Tuning.aim_mouse_free > 0.5
+
+
 func _draw() -> void:
-	var player := _local_player()
-	if player == null:
-		return
+	var p := get_local_mouse_position()
 
-	# Se cuelga del dibujo y no del cuerpo simulado: Visuals es lo que absorbe las
-	# correcciones de red, y la mira tiene que acompañar lo que el jugador ve.
-	var origin: Node2D = player.get_node_or_null("Visuals")
-	var from: Vector2 = origin.global_position if origin != null else player.global_position
+	if not _follows_pointer():
+		var player := _local_player()
+		if player == null:
+			return
 
-	var target := from + player.input.aim * DISTANCE
-	var p := get_viewport().get_canvas_transform() * target - global_position
+		# Se cuelga del dibujo y no del cuerpo simulado: Visuals es lo que absorbe las
+		# correcciones de red, y la mira tiene que acompañar lo que el jugador ve.
+		var origin: Node2D = player.get_node_or_null("Visuals")
+		var from: Vector2 = origin.global_position if origin != null else player.global_position
+
+		var target := from + player.input.aim * DISTANCE
+		p = get_viewport().get_canvas_transform() * target - global_position
 
 	# El contorno oscuro es lo que la hace visible tanto sobre el fondo como
 	# sobre una plataforma clara.
