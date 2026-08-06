@@ -6,7 +6,7 @@
 [ext_resource type="Script" uid="uid://dour8fehaaugp" path="res://addons/netfox/tick-interpolator.gd" id="4_tuyoq"]
 [ext_resource type="Script" uid="uid://bdohym8la7jxw" path="res://scripts/weapon.gd" id="5_qlg0r"]
 [ext_resource type="Script" uid="uid://3lbngqcexe0l" path="res://addons/netfox/state-synchronizer.gd" id="6_tuyoq"]
-[ext_resource type="Script" path="res://scripts/player_rig.gd" id="7_rig"]
+[ext_resource type="PackedScene" path="res://scenes/player_rig.tscn" id="7_rig"]
 [ext_resource type="Script" path="res://scripts/aim/aim_component.gd" id="8_aim"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_g2els"]
@@ -33,8 +33,7 @@ shape = SubResource("RectangleShape2D_g2els")
 
 [node name="Visuals" type="Node2D" parent="." unique_id=1408228809]
 
-[node name="Rig" type="Node2D" parent="Visuals" unique_id=1408228808]
-script = ExtResource("7_rig")
+[node name="Rig" parent="Visuals" instance=ExtResource("7_rig")]
 
 [node name="Input" type="Node" parent="." unique_id=783523578]
 script = ExtResource("2_dqkch")

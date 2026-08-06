@@ -134,6 +134,22 @@ Funciona y está verificado punta a punta:
 - Controles sin mouse: flechas para moverse (arriba salta, abajo se agacha),
   WASD para apuntar en 8 direcciones, espacio para disparar
 - Mapa 2560×1200 con nueve plataformas
+- Personaje armado como rig por partes (`scenes/player_rig.tscn`), preparado
+  para sprites y skins. Todavía son rectángulos: no hay arte ni animaciones.
+
+Dos comprobaciones del personaje, además de la geometría:
+
+```bash
+godot --headless --script res://scripts/check_rig.gd
+```
+
+```bash
+godot --script res://scripts/preview_rig.gd
+```
+
+La segunda va **sin** `--headless` y guarda un PNG con el personaje en cinco
+poses. Hacen falta las dos: el `z_index` que dejaba el brazo de atrás detrás del
+escenario pasaba todas las cuentas y solo apareció mirando la imagen.
 
 ### Lo que quedó abierto
 
