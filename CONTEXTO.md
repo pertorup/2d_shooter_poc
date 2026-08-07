@@ -3,7 +3,7 @@
 Estado del proyecto para retomar la conversación en otra sesión. La explicación
 técnica del netcode está aparte, en [ARQUITECTURA.md](ARQUITECTURA.md).
 
-**Última versión desplegada: v0.4.2**
+**Última versión desplegada: v0.4.3**
 
 ---
 
@@ -24,19 +24,19 @@ El proyecto **no es un repositorio git**.
 | Servidor | Oracle Cloud Free Tier, `163.176.123.113`, UDP 9000 |
 | Instancia | VM.Standard.E2.1.Micro, x86_64, Ubuntu 24.04, 2 vCPU / 954 MB |
 | Clave SSH | `d:\Bajados\ssh-key-2026-08-01.key` (usuario `ubuntu`) |
-| Servicio | systemd `platformer`, `enabled`, sobrevive reinicios |
+| Servicio | systemd `platformer@<puerto>` (hoy `platformer@9000`), `enabled`, sobrevive reinicios |
 | Godot | `D:\Godot\Godot_v4.7.1-stable_win64_console.exe` |
 
 Ver logs en vivo:
 
 ```bash
-ssh -i d:\Bajados\ssh-key-2026-08-01.key ubuntu@163.176.123.113 "journalctl -u platformer -f"
+ssh -i d:\Bajados\ssh-key-2026-08-01.key ubuntu@163.176.123.113 "journalctl -u platformer@9000 -f"
 ```
 
 Reiniciar el servicio:
 
 ```bash
-ssh -i d:\Bajados\ssh-key-2026-08-01.key ubuntu@163.176.123.113 "sudo systemctl restart platformer"
+ssh -i d:\Bajados\ssh-key-2026-08-01.key ubuntu@163.176.123.113 "sudo systemctl restart platformer@9000"
 ```
 
 ### Dos capas de firewall

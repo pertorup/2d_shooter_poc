@@ -79,6 +79,7 @@ Write-Host "  partidas: $($puertos -join ', ')"
 
 Paso "Reiniciando servicios"
 $remoto = @"
+sudo systemctl daemon-reload
 sudo systemctl stop $unidades
 mv /home/$User/platformer-server.new /home/$User/platformer-server.x86_64
 chmod +x /home/$User/platformer-server.x86_64
@@ -98,11 +99,35 @@ Paso "Verificando version en el servidor"
 # Se filtra por linea de netcheck y con el patron estricto vX.Y.Z. Con una
 # partida llena el log trae muchas mas lineas (y las de netcheck incluyen ids de
 # balas), asi que ni mirar solo las ultimas ni un patron flojo alcanzan.
-$log = ssh -i $KeyPath "${User}@${Ip}" "journalctl -u platformer --no-pager -n 60 | grep netcheck | grep -o 'v[0-9]\+\.[0-9]\+\.[0-9]\+' | tail -1"
-$reportada = if ($null -eq $log) { "" } else { "$log".Trim() }
-if ($reportada -ne "v$version") {
-    $detalle = if ($reportada -eq "") { "(no reporto version)" } else { "'$reportada'" }
-    Morir "el servidor reporta $detalle pero esperabamos 'v$version'"
+#
+# Dos cosas que hacen falta y que no son obvias:
+#
+# 1. Hay que preguntar por la unidad **instanciada** ("platformer@9000"), no por
+#    "platformer" a secas. Las partidas corren como unidades de plantilla y
+#    journalctl -u platformer no las matchea: devolvia el log del servicio viejo
+#    sin instanciar, que quedo muerto pero con lineas en el journal. El deploy
+#    "verificaba" contra un servidor que ya no existia.
+#
+# 2. Hay que mirar solo lo emitido **despues** del reinicio, y esperar a que
+#    salga. netcheck loguea cada 60 ticks; si se lee el journal antes de la
+#    primera linea nueva, la ultima que hay es la del proceso anterior — o sea
+#    la version vieja, que es exactamente el falso negativo que se busca evitar.
+$reportada = ""
+foreach ($unidad in ($puertos | ForEach-Object { "platformer@$_" })) {
+    $reportada = ""
+    foreach ($intento in 1..12) {
+        $log = ssh -i $KeyPath "${User}@${Ip}" `
+            "journalctl -u $unidad --no-pager --since '-25 seconds' | grep netcheck | grep -o 'v[0-9]\+\.[0-9]\+\.[0-9]\+' | tail -1"
+        $reportada = if ($null -eq $log) { "" } else { "$log".Trim() }
+        if ($reportada -ne "") { break }
+        Start-Sleep -Seconds 2
+    }
+
+    if ($reportada -ne "v$version") {
+        $detalle = if ($reportada -eq "") { "(no reporto version en 25s)" } else { "'$reportada'" }
+        Morir "$unidad reporta $detalle pero esperabamos 'v$version'"
+    }
+    Write-Host "  $unidad corriendo $reportada"
 }
 Write-Host "Servidor corriendo $reportada" -ForegroundColor Green
 

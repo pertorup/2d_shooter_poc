@@ -7,13 +7,12 @@
 [ext_resource type="Script" uid="uid://bdohym8la7jxw" path="res://scripts/weapon.gd" id="5_qlg0r"]
 [ext_resource type="Script" uid="uid://3lbngqcexe0l" path="res://addons/netfox/state-synchronizer.gd" id="6_tuyoq"]
 [ext_resource type="PackedScene" path="res://scenes/player_rig.tscn" id="7_rig"]
-[ext_resource type="Script" path="res://scripts/aim/aim_component.gd" id="8_aim"]
+[ext_resource type="Script" uid="uid://b1pfdxs485t87" path="res://scripts/aim/aim_component.gd" id="8_aim"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_g2els"]
 size = Vector2(32, 48)
 
 [sub_resource type="Gradient" id="Gradient_aura"]
-offsets = PackedFloat32Array(0, 1)
 colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0)
 
 [sub_resource type="GradientTexture2D" id="GradientTexture2D_aura"]
@@ -33,24 +32,7 @@ shape = SubResource("RectangleShape2D_g2els")
 
 [node name="Visuals" type="Node2D" parent="." unique_id=1408228809]
 
-[node name="Rig" parent="Visuals" instance=ExtResource("7_rig")]
-
-[node name="Input" type="Node" parent="." unique_id=783523578]
-script = ExtResource("2_dqkch")
-
-[node name="Aim" type="Node" parent="Input"]
-script = ExtResource("8_aim")
-
-[node name="RollbackSynchronizer" type="Node" parent="." unique_id=1544575917 node_paths=PackedStringArray("root")]
-script = ExtResource("3_qlg0r")
-root = NodePath("..")
-
-[node name="TickInterpolator" type="Node" parent="." unique_id=1227469216 node_paths=PackedStringArray("root")]
-script = ExtResource("4_tuyoq")
-root = NodePath("..")
-
-[node name="Weapon" type="Node2D" parent="." unique_id=982353209]
-script = ExtResource("5_qlg0r")
+[node name="Rig" parent="Visuals" unique_id=1800701343 instance=ExtResource("7_rig")]
 
 [node name="HealthBar" type="ColorRect" parent="Visuals" unique_id=1893113460]
 offset_left = -16.0
@@ -72,6 +54,23 @@ limit_right = 2560
 limit_bottom = 1200
 position_smoothing_enabled = true
 position_smoothing_speed = 12.0
+
+[node name="Input" type="Node" parent="." unique_id=783523578]
+script = ExtResource("2_dqkch")
+
+[node name="Aim" type="Node" parent="Input" unique_id=1855780588]
+script = ExtResource("8_aim")
+
+[node name="RollbackSynchronizer" type="Node" parent="." unique_id=1544575917 node_paths=PackedStringArray("root")]
+script = ExtResource("3_qlg0r")
+root = NodePath("..")
+
+[node name="TickInterpolator" type="Node" parent="." unique_id=1227469216 node_paths=PackedStringArray("root")]
+script = ExtResource("4_tuyoq")
+root = NodePath("..")
+
+[node name="Weapon" type="Node2D" parent="." unique_id=982353209]
+script = ExtResource("5_qlg0r")
 
 [node name="StateSynchronizer" type="Node" parent="." unique_id=1688431310 node_paths=PackedStringArray("root")]
 script = ExtResource("6_tuyoq")
