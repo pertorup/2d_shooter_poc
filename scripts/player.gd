@@ -34,22 +34,28 @@ const HEALTH_BAR_WIDTH: float = 32.0
 ## el margen que deja move_and_slide, chico para no detectar suelo en el aire.
 const GROUND_PROBE: float = 2.0
 
-## Velocidad con la que se reabsorbe una corrección, en unidades de 1/segundo.
-## 14 disuelve el desfasaje en unos 200 ms: suficiente para que el ojo no vea un
-## salto, y lo bastante rápido como para que el dibujo no mienta sobre dónde
-## está realmente el personaje.
-const SMOOTH_RATE: float = 14.0
-
-## Arriba de esto no se disimula nada. El límite existe para no arrastrar el
-## dibujo medio mapa en un respawn, que son saltos de más de 1000 px. Medido
-## sobre WiFi real, las correcciones por ráfaga de pérdida llegan a ~200 px, así
-## que el corte tiene que quedar por encima de eso o justo las más visibles se
-## quedan sin disimular, que era el caso con 140.
-const SNAP_LIMIT: float = 320.0
+## Disimulo de correcciones. Las constantes y la cuenta viven aparte porque son
+## aritmética pura y así check_smoothing.gd puede probarlas de verdad.
+const Smoothing := preload("res://scripts/correction_smoothing.gd")
 
 ## Ticks de historial de posición que guarda el servidor. A 60 Hz son algo más
-## de un segundo, de sobra para cualquier ping jugable.
-const HISTORY_TICKS: int = 64
+## de dos segundos, de sobra para cualquier ping jugable.
+##
+## [b]Tiene que ser estrictamente mayor que el `history_limit` de netfox[/b] (64
+## por defecto), que es lo más atrás que puede ir un rollback. Los índices salen
+## de `posmod(tick, HISTORY_TICKS)`: con los dos en 64, un rollback que llega al
+## límite hace que el tick más viejo caiga **en el mismo slot** que el más nuevo.
+##
+## El efecto era peor que perder un dato. `_note_resimulation` compara el tick
+## contra lo guardado en su slot; al colisionar, ni el tick viejo ni el nuevo
+## encontraban su propio valor, así que **la corrección no se detectaba** y
+## `_visual_error` no la absorbía. Justo en el caso que más falta hace: los
+## rollbacks profundos son los que produce un pico de jitter, y son los que
+## generan las correcciones grandes. Medido contra Oracle, el dibujo saltaba
+## 166-171 px de un cuadro al otro con el disimulo aparentemente activo.
+##
+## 128 deja margen para subir `history_limit` sin volver a pisarse.
+const HISTORY_TICKS: int = 128
 
 ## Movimiento, gravedad, vida y daño viven en el autoload Tuning para poder
 ## ajustarlos en vivo desde el panel de debug (F1). No son @export porque un
@@ -154,6 +160,22 @@ var _diag_offset_max: float = 0.0
 var _last_rendered: Vector2 = Vector2.ZERO
 var _has_rendered: bool = false
 
+## Correcciones que ocurrieron en el aire y tocando una pared. Sirve para saber
+## si el contacto con el escenario tiene algo que ver o no.
+var _diag_air: int = 0
+var _diag_wall: int = 0
+
+## Cuánto se movió el mundo en pantalla por causas que **no** son el jugador
+## moviéndose. Es la medida directa de "se me sacude todo": si la cámara se
+## desplaza más de lo que se desplazó el cuerpo, esa diferencia es escenario
+## deslizándose solo.
+var _diag_world_max: float = 0.0
+var _last_camera: Vector2 = Vector2.ZERO
+var _last_true: Vector2 = Vector2.ZERO
+
+## Profundidad máxima del rollback, en ticks.
+var _diag_depth_max: int = 0
+
 ## Apaga el disimulo de correcciones (flag --no-smoothing), para medir el antes.
 var _no_smoothing: bool = OS.get_cmdline_user_args().has("--no-smoothing")
 
@@ -227,6 +249,15 @@ func _ready() -> void:
 	_sim_ticks.resize(HISTORY_TICKS)
 	_sim_ticks.fill(-1)
 
+	# Si alguien sube history_limit por encima del anillo, los slots vuelven a
+	# colisionar y las correcciones profundas dejan de detectarse en silencio.
+	# Es un fallo que no se ve en ninguna prueba local: hace falta jitter real.
+	if NetworkRollback.history_limit >= HISTORY_TICKS:
+		push_error(
+			"HISTORY_TICKS (%d) tiene que ser mayor que netfox/rollback/history_limit (%d)"
+			% [HISTORY_TICKS, NetworkRollback.history_limit]
+		)
+
 	NetworkRollback.after_loop.connect(_on_rollback_after_loop)
 
 	# Que _process corra después del TickInterpolator (prioridad 0): él escribe
@@ -243,18 +274,25 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_health_bar.size.x = HEALTH_BAR_WIDTH * clampf(float(health) / Tuning.max_health, 0.0, 1.0)
 
-	# Decaimiento exponencial, independiente de los FPS.
-	_visual_error *= exp(-SMOOTH_RATE * delta)
-	if _visual_error.length_squared() < 0.01:
-		_visual_error = Vector2.ZERO
-
+	_visual_error = Smoothing.decay(_visual_error, delta)
 	_visuals.position = Vector2.ZERO if _no_smoothing else _visual_error
 
 	if _diag and input.is_multiplayer_authority():
 		var rendered := _visuals.global_position
+		var camera := $Visuals/Camera2D as Camera2D
+		var center: Vector2 = camera.get_screen_center_position() if camera != null else rendered
+
 		if _has_rendered:
 			_diag_render_max = maxf(_diag_render_max, rendered.distance_to(_last_rendered))
+			# Lo que se movió la cámara menos lo que se movió el cuerpo. Si el
+			# jugador camina, las dos cosas se mueven igual y esto da ~0; lo que
+			# queda es mundo deslizándose por su cuenta.
+			var slide := (center - _last_camera) - (position - _last_true)
+			_diag_world_max = maxf(_diag_world_max, slide.length())
+
 		_last_rendered = rendered
+		_last_camera = center
+		_last_true = position
 		_has_rendered = true
 		_diag_offset_max = maxf(_diag_offset_max, _visual_error.length())
 
@@ -303,8 +341,13 @@ func _on_rollback_after_loop() -> void:
 	if size < 1.0:
 		return
 
-	if size <= SNAP_LIMIT:
-		_visual_error -= correction
+	# El techo lo pone absorb() sobre el desfasaje **acumulado**, no sobre cada
+	# corrección por separado. Sin eso una ráfaga las sumaba y el dibujo quedaba
+	# cientos de píxeles atrás del cuerpo, con la cámara colgando de él: se veía
+	# como el personaje trabado contra una plataforma. Aparecía justo al chocar
+	# de costado saltando porque ahí es donde cliente y servidor más divergen —
+	# unos pocos píxeles deciden si enganchás el borde o resbalás.
+	_visual_error = Smoothing.absorb(_visual_error, correction)
 
 	_report_correction(size)
 
@@ -341,6 +384,12 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 	velocity *= NetworkTime.physics_factor
 	move_and_slide()
 	velocity /= NetworkTime.physics_factor
+
+	# Cuántos ticks atrás está rehaciendo netfox. Es la medida directa de cuánto
+	# pasado hay que reescribir en cada corrección: si esto es grande, el estado
+	# del servidor está llegando viejo, y no hay suavizado que arregle eso.
+	if _diag and input.is_multiplayer_authority():
+		_diag_depth_max = maxi(_diag_depth_max, NetworkTime.tick - tick)
 
 	_note_resimulation(tick)
 
@@ -389,6 +438,15 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 		weapon.fire()
 
 
+## Con cuánto desfasaje se está dibujando este personaje ahora mismo.
+##
+## Lo consulta el arma para nacer sus balas del caño **dibujado** y no del
+## simulado. Son dos puntos distintos cada vez que hay una corrección, y esa
+## diferencia es lo que se ve como balas saliendo de cualquier lado.
+func visual_offset() -> Vector2:
+	return Vector2.ZERO if _no_smoothing else _visual_error
+
+
 ## Hacia dónde apuntaba en un tick dado. Si ya se perdió del historial cae en el
 ## aim actual, que es lo que hacía antes de tener historial.
 func aim_at_tick(tick: int) -> Vector2:
@@ -409,6 +467,27 @@ func _report_correction(size: float) -> void:
 	_diag_total += size
 	_diag_max = maxf(_diag_max, size)
 
+	# Con qué estaba en contacto al corregirse. Un 0 en aire y pared significa
+	# que las correcciones no vienen del contacto con el escenario, y entonces
+	# buscar ahí es perder el tiempo. Es la diferencia entre arreglar la causa y
+	# arreglar la primera hipótesis.
+	var airborne := not _is_grounded()
+	if airborne:
+		_diag_air += 1
+	if _touching_wall():
+		_diag_wall += 1
+
+	# Las grandes se vuelcan una por una. El promedio esconde justo lo que
+	# importa: una corrección de 300 px no es "el promedio de 50 con varianza",
+	# es un evento con causa propia, y sin verlas sueltas no se sabe cuál.
+	if size > 50.0:
+		print("[corr] %.0f px · tick %d · %s · vel (%.0f, %.0f) · pared %s" % [
+			size, NetworkTime.tick,
+			"aire" if airborne else "piso",
+			velocity.x, velocity.y,
+			"si" if _touching_wall() else "no",
+		])
+
 
 func _flush_diagnostics(tick: int) -> void:
 	if not _diag or not input.is_multiplayer_authority():
@@ -418,19 +497,27 @@ func _flush_diagnostics(tick: int) -> void:
 	if _diag_since < 600:
 		return
 
-	print("[diag] %d corr · media %.1f · max %.1f | TIRON %.1f | OFFSET aplicado max %.1f" % [
+	print("[diag] %d corr (%d aire, %d pared) · media %.1f · max %.1f | ROLLBACK %d ticks | TIRON %.1f | OFFSET max %.1f | MUNDO max %.1f" % [
 		_diag_count,
+		_diag_air,
+		_diag_wall,
 		_diag_total / maxf(_diag_count, 1),
 		_diag_max,
+		_diag_depth_max,
 		_diag_render_max,
 		_diag_offset_max,
+		_diag_world_max,
 	])
 	_diag_since = 0
 	_diag_count = 0
+	_diag_air = 0
+	_diag_wall = 0
 	_diag_total = 0.0
 	_diag_max = 0.0
 	_diag_render_max = 0.0
 	_diag_offset_max = 0.0
+	_diag_world_max = 0.0
+	_diag_depth_max = 0
 
 
 ## Guarda dónde estuvo el jugador en cada tick. Es lo que le permite al servidor
@@ -610,6 +697,18 @@ func _is_grounded() -> bool:
 		return false
 
 	return test_move(global_transform, Vector2(0.0, GROUND_PROBE))
+
+
+## Si tiene escenario pegado a alguno de los dos costados. Solo para diagnóstico:
+## la simulación no lo usa, así que no hace falta que sea seguro bajo rollback.
+func _touching_wall() -> bool:
+	if not is_inside_tree() or get_world_2d() == null:
+		return false
+
+	return (
+		test_move(global_transform, Vector2(GROUND_PROBE, 0.0))
+		or test_move(global_transform, Vector2(-GROUND_PROBE, 0.0))
+	)
 
 
 ## Postura de este tick, derivada del input y de la posición.

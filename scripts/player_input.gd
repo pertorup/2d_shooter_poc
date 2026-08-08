@@ -54,6 +54,10 @@ const SCRIPTED := "guionado"
 const ERRATIC := "erratico"
 const SIMULATED := "simulado"
 
+## Maniobra fija para reproducir el caso que peor se porta por red: caerse por
+## el costado de una plataforma yendo y viniendo contra ella. Ver [_gather_ledge].
+const LEDGE := "cornisa"
+
 ## Input sintético para las pruebas automatizadas (flag --bot).
 var _is_bot: bool = false
 
@@ -83,7 +87,9 @@ func _ready() -> void:
 	# El perfil que ya haya puesto el spawn (un bot del servidor) manda sobre los
 	# flags de linea de comandos, que valen para todo el proceso.
 	if profile == HUMAN:
-		if _is_erratic:
+		if args.has("--ledge"):
+			profile = LEDGE
+		elif _is_erratic:
 			profile = ERRATIC
 		elif _is_bot:
 			profile = SCRIPTED
@@ -102,6 +108,10 @@ func _process(_delta: float) -> void:
 
 
 func _gather() -> void:
+	if profile == LEDGE:
+		_gather_ledge()
+		return
+
 	if profile == SIMULATED:
 		_gather_simulated()
 		return
@@ -252,6 +262,46 @@ func _gather_erratic() -> void:
 		aim = (target.global_position - _player.global_position).normalized()
 	else:
 		aim = Vector2(movement if not is_zero_approx(movement) else 1.0, 0.0)
+
+
+## Ciclo de la maniobra, en ticks. Suficiente para caer, tocar el piso y volver
+## a subir a la plataforma.
+const LEDGE_CYCLE: int = 150
+
+## Cada cuántos ticks cambia de sentido mientras cae. 7 ticks son ~120 ms, que es
+## el ritmo al que una persona zapatea una tecla.
+const LEDGE_FLUTTER: int = 7
+
+
+## Reproduce la maniobra que peor se porta por red: caminar hasta el borde de una
+## plataforma, tirarse, y mientras cae ir y venir contra el costado.
+##
+## Es el peor caso a propósito. Ahí unos pocos píxeles deciden si el cuerpo roza
+## la plataforma o pasa de largo, y `move_and_slide` da resultados muy distintos
+## en cada caso: cliente y servidor divergen con la menor diferencia de timing.
+## El bot errático mueve mucho pero rara vez pega justo en esa situación, así que
+## no la ejercita.
+##
+## Determinístico y sin objetivo: sirve para comparar corridas, no para jugar.
+func _gather_ledge() -> void:
+	var t := NetworkTime.tick
+	var phase := t % LEDGE_CYCLE
+
+	shoot = false
+	crouch = false
+	jump = false
+	aim = Vector2.RIGHT
+
+	if phase < 45:
+		# Caminar hasta pasarse del borde.
+		movement = 1.0
+	elif phase < 110:
+		# Cayendo: zapatear contra el costado de la plataforma.
+		movement = -1.0 if (phase / LEDGE_FLUTTER) % 2 == 0 else 1.0
+	else:
+		# Volver y saltar para reengancharse arriba.
+		movement = -1.0
+		jump = phase % 20 == 0
 
 
 func _gather_bot() -> void:

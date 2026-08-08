@@ -130,6 +130,20 @@ declara el cliente. Si no, inflarlo sería la forma más fácil de hacer trampa.
 razón al tirador. Sin ese límite, alguien con ping altísimo podría matar gente
 que ya se movió hace rato — el clásico "me mataron desde atrás de la esquina".
 
+### El caño puede nacer adentro de una pared
+
+El caño mide 34 px (pistola) a 42 (rifle) y el cuerpo 24 de centro a pies, así
+que **disparando hacia abajo parado sobre una plataforma la bala nacía adentro
+de la plataforma** — que son 24 px de espesor.
+
+`intersect_ray` solo detecta superficies que el rayo *entra*, y desde adentro no
+entra a ninguna: la bala salía por el otro lado como si la pared no existiera.
+Se arregla con `hit_from_inside = true` en el raycast, más un recorte del origen
+en `weapon.gd` para que no se dibuje un instante del lado equivocado.
+
+El recorte siempre acerca el origen al tirador, así que no puede violar el
+chequeo antitrampa de `_is_reconcilable`, que es un techo.
+
 ### La bala nace en el pasado
 
 Arranca con `compensation_tick = tick_actual − RTT` y se la adelanta hasta el
@@ -155,6 +169,22 @@ en la 1. Efecto secundario buscado: **los jugadores no colisionan entre sí**.
 Sale de un historial de apuntado indexado por tick, no del aim actual. El
 servidor resuelve el disparo varios ticks después de que ocurrió, y para
 entonces el tirador ya cambió de dirección.
+
+> **Ojo con `get_fired_tick()` adentro de `_spawn()`.** netfox llama a `_spawn()`
+> y *recién después* escribe `_fired_tick`, así que ahí adentro todavía devuelve
+> el tick del disparo **anterior**. Los otros dos caminos que llegan a `_spawn()`
+> —el pedido que recibe el servidor y la aceptación que reciben los demás peers—
+> sí lo dejan puesto antes, así que el desfase lo sufría solo la bala local del
+> que dispara: 12 ticks medidos con la pistola, que es exactamente su cadencia.
+>
+> Se veía como **la bala doblando en el aire**: salía con el ángulo viejo y, un
+> RTT después, el `_reconcile()` de netfox la encimaba sobre la del servidor, que
+> tenía el bueno. Local no se notaba porque ahí ese RTT es cero, y el primer
+> disparo de la partida tampoco porque `_fired_tick` arranca en -1 y cae en el
+> aim actual, que es correcto de casualidad.
+>
+> `weapon.gd` lo arregla pisando `_fired_tick` en su propio `fire()`, antes de
+> delegar en el de netfox.
 
 > El **origen** de la bala, en cambio, sigue saliendo de la posición actual del
 > arma. Se probó sacarlo también del historial y los rechazos de reconciliación
@@ -196,14 +226,82 @@ cuerpo simulado:   no se movió
 
 ### Constantes
 
+En `scripts/correction_smoothing.gd`, aparte de `player.gd` porque es aritmética
+pura y así `check_smoothing.gd` puede probarla en vez de reimplementarla.
+
 | | |
 |---|---|
 | `SMOOTH_RATE = 14.0` | disuelve el desfasaje en ~200 ms |
-| `SNAP_LIMIT = 320.0` | arriba de esto no se disimula |
+| `SNAP_LIMIT = 320.0` | techo, en dos sentidos distintos |
 
 El límite existe para no arrastrar el dibujo medio mapa en un respawn, que son
 saltos de más de 1000 px. Estaba en 140 y **justo las correcciones más visibles
 —las de ~200 px que produce una ráfaga de pérdida— quedaban afuera**.
+
+`SNAP_LIMIT` acota **dos** cosas, y durante un tiempo acotó solo la primera:
+
+1. Una corrección individual más grande no se disimula: se muestra el salto.
+2. El desfasaje **acumulado** tampoco lo pasa.
+
+Sin la segunda, las correcciones se sumaban. Llegan más rápido de lo que decae
+el suavizado —a 60 Hz queda el 79% de un tick al siguiente— así que corrigiendo
+todos los ticks el desfasaje tiende a **4,8 veces** el tamaño de cada una. Con
+las de 193 px medidas sobre el WiFi real eso da **927 px** de dibujo atrasado, y
+la cámara cuelga de `Visuals`, así que se va con él.
+
+El síntoma no se parecía en nada a la causa: el personaje se veía **trabado
+contra una plataforma**. El cuerpo simulado nunca dejó de moverse —las
+colisiones y los tiros usaron siempre la posición buena—, pero lo que se veía
+quedaba clavado. Aparecía al chocar de costado saltando porque ahí es donde
+cliente y servidor más divergen: unos pocos píxeles deciden si enganchás el
+borde o resbalás, y eso dispara la ráfaga.
+
+### El anillo de historial no puede medir lo mismo que el rollback
+
+`HISTORY_TICKS` en `player.gd` **tiene que ser estrictamente mayor** que
+`netfox/rollback/history_limit`. Los dos estuvieron en 64, y eso era un bug.
+
+Los índices salen de `posmod(tick, HISTORY_TICKS)`. Con los dos en 64, un
+rollback que retrocede al límite hace que el tick más viejo caiga en el mismo
+slot que el más nuevo. `_note_resimulation` compara el tick contra lo guardado
+en su slot; al colisionar, ninguno de los dos encuentra su propio valor y **la
+corrección no se detecta**. `_visual_error` no la absorbe y el dibujo pega el
+salto entero, con el disimulo aparentemente encendido.
+
+Lo peor es cuándo pasa: los rollbacks profundos son los que produce un pico de
+jitter, o sea exactamente los que generan las correcciones grandes. Medido
+contra Oracle con la maniobra `--ledge`, el dibujo saltaba **171 px** de un
+cuadro al otro; con el anillo en 128, **11 px**.
+
+Local no se reproduce nunca: sin jitter el rollback no pasa de 3-5 ticks.
+`check_history.gd` lo cubre con aritmética, sin red.
+
+### El dibujo no puede alcanzar al cuerpo a cualquier velocidad
+
+El decaimiento exponencial arranca moviendo el dibujo a `error * SMOOTH_RATE`
+px/s. Con errores chicos es imperceptible; con uno de 300 px —los que produce un
+pico de jitter— son **4200 px/s**, diez veces la velocidad máxima del personaje.
+El ojo no lee eso como "se acomoda", lo lee como un teletransporte.
+
+`MAX_CATCHUP_SPEED = 900` (algo más del doble de la velocidad de caminata) le
+pone techo. Un error de 300 px pasa de saltar a absorberse en 0,75 s.
+
+El costo es real y está elegido a propósito: durante esos 0,75 s el dibujo
+miente sobre dónde está el cuerpo. Se prefiere eso a un salto porque el cuerpo
+simulado —el que resuelve tiros y colisiones— nunca dejó de estar en lo cierto.
+
+### Las balas salen del caño dibujado, no del simulado
+
+La bala nace en la posición simulada, porque es la que vale para resolver
+impactos. Pero el personaje **no se dibuja ahí**: se dibuja corrido por
+`_visual_error`. Sin compensarlo, la bala aparece despegada del caño tanto como
+valga la corrección — hasta 300 px, que es lo que se ve como "las balas salen de
+cualquier lado" y "doblan".
+
+`Bullet.visual_offset` arranca con el mismo desfasaje que el tirador y decae
+igual, así el tiro sale del caño que el jugador ve y converge a su trayectoria
+real en los mismos ~200 ms. Mueve solo el nodo hijo que se dibuja: la simulación
+no se entera.
 
 ### Orden de ejecución
 

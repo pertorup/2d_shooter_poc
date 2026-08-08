@@ -33,7 +33,24 @@ var shooter: Node2D = null
 ## disparar) y avanza un tick por cada tick simulado hasta alcanzar el presente.
 var compensation_tick: int = 0
 
+const Smoothing := preload("res://scripts/correction_smoothing.gd")
+
 var _age_ticks: int = 0
+
+## Desfasaje con el que se **dibuja** la bala, sin tocar dónde está.
+##
+## El personaje que dispara no se dibuja en su posición simulada: se dibuja
+## corrido por el disimulo de correcciones (ver correction_smoothing.gd). La
+## bala, en cambio, nace en la posición simulada, porque es la que vale para
+## resolver impactos. Sin esto las dos cosas no coinciden y la bala aparece
+## despegada del caño — hasta 300 px cuando hay una corrección grande, que es lo
+## que se ve como "las balas salen de cualquier lado".
+##
+## Se arranca con el mismo desfasaje que tiene el tirador y se decae igual, así
+## la bala sale exactamente del caño dibujado y converge a su trayectoria real
+## en los mismos ~200 ms que el personaje. La simulación nunca se entera: esto
+## solo mueve el nodo hijo que se ve.
+var visual_offset: Vector2 = Vector2.ZERO
 
 @onready var _visual: ColorRect = $Visual
 
@@ -51,6 +68,32 @@ func _ready() -> void:
 	interpolator.process_settings()
 
 	NetworkTime.on_tick.connect(simulate_tick)
+
+	# El offset se aplica en coordenadas globales, así que hay que sacarle la
+	# rotación de la bala: el nodo Visual cuelga de una bala que está girada
+	# hacia donde viaja.
+	_visual_origin = _visual.position
+	_apply_visual_offset()
+
+
+func _process(delta: float) -> void:
+	if visual_offset.is_zero_approx():
+		return
+
+	visual_offset = Smoothing.decay(visual_offset, delta)
+	_apply_visual_offset()
+
+
+func _apply_visual_offset() -> void:
+	if _visual == null:
+		return
+
+	_visual.position = _visual_origin + visual_offset.rotated(-global_rotation)
+
+
+## Dónde tiene que quedar el dibujo cuando no hay desfasaje. Se lee de la escena
+## en vez de escribirlo acá para no duplicar el encuadre del rectángulo.
+var _visual_origin: Vector2 = Vector2.ZERO
 
 
 ## Avanza un tick de simulación. Se llama por señal en el tick normal, y a mano
@@ -158,6 +201,15 @@ func _cast_world(from: Vector2, to: Vector2) -> Dictionary:
 	query.collide_with_areas = false
 	query.collide_with_bodies = true
 	query.collision_mask = WORLD_LAYER
+
+	# Sin esto, un rayo que **arranca adentro** de la geometría no reporta nada:
+	# intersect_ray solo ve superficies que entran, y desde adentro no entra a
+	# ninguna. La bala salía por el otro lado como si la pared no existiera.
+	#
+	# Pasaba disparando hacia abajo parado sobre una plataforma: el caño mide 34
+	# px y el cuerpo 24 de centro a pies, así que la bala nacía 10 px por debajo
+	# de la superficie — adentro de una plataforma de 24 px de espesor.
+	query.hit_from_inside = true
 
 	return get_world_2d().direct_space_state.intersect_ray(query)
 

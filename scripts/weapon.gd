@@ -41,6 +41,31 @@ func _ready() -> void:
 		lag_compensation = false
 
 
+## Deja el tick del disparo escrito **antes** de que netfox llame a `_spawn()`.
+##
+## netfox hace `_spawn()` primero y recién después `_fired_tick = tick`, así que
+## adentro de `_spawn()` `get_fired_tick()` todavía devuelve el tick del disparo
+## **anterior**. Los otros dos caminos que llegan a `_spawn()` —el pedido que
+## recibe el servidor y la aceptación que reciben los demás peers— sí lo dejan
+## puesto antes, así que el desfase lo sufría únicamente la bala local del que
+## dispara.
+##
+## Medido con la pistola: 12 ticks de desfase, que es exactamente su cadencia. O
+## sea que cada bala salía con el apuntado de la anterior, 200 ms viejo. El
+## primer disparo de la partida daba -1 y caía en el aim actual, que es correcto
+## de casualidad — por eso un tiro suelto se veía bien y una ráfaga no.
+##
+## El síntoma era la bala doblando en el aire: salía con el ángulo viejo y, un
+## RTT después, `_reconcile()` de netfox la encimaba sobre la del servidor, que
+## sí tenía el ángulo bueno. Local no se notaba porque ahí ese RTT es cero.
+func fire() -> Node2D:
+	if not can_fire():
+		return null
+
+	_weapon._fired_tick = NetworkTime.tick
+	return super()
+
+
 ## Solo el dueño del personaje puede disparar con esta arma.
 func _can_peer_use(peer_id: int) -> bool:
 	return peer_id == _player.input.get_multiplayer_authority()
@@ -105,10 +130,48 @@ func _spawn() -> Node2D:
 	# El origen queda en la posición actual del arma, no en la histórica: se
 	# probó sacarlo de position_at_tick() y los rechazos subieron de 2 a 65 por
 	# corrida. distance_threshold ya está para tolerar esta diferencia.
-	bullet.global_position = global_position + direction * float(def["muzzle_offset"])
+	bullet.global_position = _muzzle_origin(direction, float(def["muzzle_offset"]))
+
+	# La bala nace en la posición simulada —es la que vale para resolver
+	# impactos— pero se **dibuja** con el mismo desfasaje que el tirador, así
+	# sale del caño que el jugador está viendo y no de uno que está en otro lado.
+	# Converge sola a su trayectoria real en los mismos ~200 ms.
+	bullet.visual_offset = _player.visual_offset()
 
 	_projectiles().add_child(bullet)
 	return bullet
+
+
+## Dónde nace la bala, sin dejar que el caño la meta del otro lado de una pared.
+##
+## El caño es largo (34 px la pistola, 42 el rifle) y el cuerpo mide 24 de centro
+## a pies, así que apuntando hacia abajo parado sobre una plataforma la bala
+## nacía **adentro** de la plataforma, o incluso del otro lado. Nacer adentro ya
+## está cubierto por `hit_from_inside` en bullet.gd; esto además evita que se
+## dibuje un instante donde no corresponde y que nazca directamente pasada la
+## pared, que ningún rayo posterior podría corregir.
+##
+## El escenario es estático, así que cliente y servidor recortan igual. Y recorta
+## siempre hacia el tirador, o sea que el origen queda más cerca de él: el
+## chequeo antitrampa de `_is_reconcilable` es un techo, nunca lo puede violar.
+func _muzzle_origin(direction: Vector2, barrel: float) -> Vector2:
+	var from := global_position
+	var to := from + direction * barrel
+
+	var query := PhysicsRayQueryParameters2D.create(from, to)
+	query.collide_with_areas = false
+	query.collide_with_bodies = true
+	# Solo el escenario: el tirador está en la capa 2 y no tiene que frenar su
+	# propio caño.
+	query.collision_mask = Bullet.WORLD_LAYER
+
+	var hit := get_world_2d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return to
+
+	# Un pelo antes de la pared, para que el rayo del tick siguiente la vea
+	# entrar y la resuelva como el impacto que es.
+	return (hit["position"] as Vector2) - direction * 0.5
 
 
 ## Tick del mundo contra el que el servidor va a resolver esta bala.

@@ -3,7 +3,7 @@
 Estado del proyecto para retomar la conversación en otra sesión. La explicación
 técnica del netcode está aparte, en [ARQUITECTURA.md](ARQUITECTURA.md).
 
-**Última versión desplegada: v0.4.2**
+**Última versión desplegada: v0.4.5**
 
 ---
 
@@ -24,19 +24,19 @@ El proyecto **no es un repositorio git**.
 | Servidor | Oracle Cloud Free Tier, `163.176.123.113`, UDP 9000 |
 | Instancia | VM.Standard.E2.1.Micro, x86_64, Ubuntu 24.04, 2 vCPU / 954 MB |
 | Clave SSH | `d:\Bajados\ssh-key-2026-08-01.key` (usuario `ubuntu`) |
-| Servicio | systemd `platformer`, `enabled`, sobrevive reinicios |
+| Servicio | systemd `platformer@<puerto>` (hoy `platformer@9000`), `enabled`, sobrevive reinicios |
 | Godot | `D:\Godot\Godot_v4.7.1-stable_win64_console.exe` |
 
 Ver logs en vivo:
 
 ```bash
-ssh -i d:\Bajados\ssh-key-2026-08-01.key ubuntu@163.176.123.113 "journalctl -u platformer -f"
+ssh -i d:\Bajados\ssh-key-2026-08-01.key ubuntu@163.176.123.113 "journalctl -u platformer@9000 -f"
 ```
 
 Reiniciar el servicio:
 
 ```bash
-ssh -i d:\Bajados\ssh-key-2026-08-01.key ubuntu@163.176.123.113 "sudo systemctl restart platformer"
+ssh -i d:\Bajados\ssh-key-2026-08-01.key ubuntu@163.176.123.113 "sudo systemctl restart platformer@9000"
 ```
 
 ### Dos capas de firewall
@@ -100,7 +100,24 @@ estar firmado. Hay que ir a "Más información" → "Ejecutar de todas formas".
 | `--diag` | vuelca correcciones de posición cada 600 ticks |
 | `--no-smoothing` | apaga el disimulo de correcciones, para comparar a ojo |
 | `--no-lag-comp` | apaga la compensación de lag |
-| `--sim` | conecta por el NetworkSimulator de netfox |
+| `--sim` | conecta por el NetworkSimulator de netfox (solo en editor) |
+| `--ledge` | maniobra fija: tirarse por el borde e ir y venir contra la plataforma |
+
+**`--ledge` es el peor caso del netcode.** Ahí unos pocos píxeles deciden si el
+cuerpo roza la plataforma o pasa de largo, y `move_and_slide` da resultados muy
+distintos en cada caso: cliente y servidor divergen con la menor diferencia de
+timing. El bot errático mueve mucho pero rara vez cae justo en esa situación.
+
+El `--diag` de un cliente reporta, cada 10 s:
+
+```
+[diag] N corr (aire, pared) · media · max | ROLLBACK t | TIRON | OFFSET | MUNDO
+```
+
+`ROLLBACK` es lo más útil: cuántos ticks atrás está rehaciendo netfox. En calma
+son 3-5; un pico de jitter lo lleva a 20-64, y **esos son los que producen las
+correcciones grandes**. `TIRON` es cuánto se movió el dibujo entre dos cuadros,
+o sea el tirón que percibe el ojo.
 
 **`--erratic` importa más de lo que parece.** El bot normal deriva su input del
 número de tick, o sea que es perfectamente predecible: cuando al servidor no le
@@ -134,6 +151,38 @@ Funciona y está verificado punta a punta:
 - Controles sin mouse: flechas para moverse (arriba salta, abajo se agacha),
   WASD para apuntar en 8 direcciones, espacio para disparar
 - Mapa 2560×1200 con nueve plataformas
+- Personaje armado como rig por partes (`scenes/player_rig.tscn`), preparado
+  para sprites y skins. Todavía son rectángulos: no hay arte ni animaciones.
+
+Comprobaciones, todas headless salvo la última:
+
+```bash
+godot --headless --script res://scripts/check_geometry.gd
+```
+
+```bash
+godot --headless --script res://scripts/check_rig.gd
+```
+
+```bash
+godot --headless --script res://scripts/check_bullets.gd
+```
+
+```bash
+godot --headless --script res://scripts/check_smoothing.gd
+```
+
+```bash
+godot --headless --script res://scripts/check_history.gd
+```
+
+```bash
+godot --script res://scripts/preview_rig.gd
+```
+
+La última va **sin** `--headless` y guarda un PNG con el personaje en cinco
+poses. Hace falta además de las otras: el `z_index` que dejaba el brazo de atrás
+detrás del escenario pasaba todas las cuentas y solo apareció mirando la imagen.
 
 ### Lo que quedó abierto
 
@@ -145,6 +194,24 @@ La causa es la red: jitter de 40 ms de base con picos de 365 ms, medido con
 handshakes TCP contra la instancia. **El siguiente paso es que el usuario pruebe
 con cable**, no tocar más código. Si con cable sigue, la idea es corrección por
 umbral (ignorar diferencias chicas en vez de corregir siempre).
+
+Lo que sí se descartó midiendo, para no volver a buscar ahí:
+
+- **No es el servidor.** Oracle con un solo jugador: carga 0,27, 6% de CPU, 10%
+  de RAM. Tiene margen de sobra.
+- **No es determinismo.** La misma maniobra `--ledge` contra un servidor local
+  (RTT ~0) da errores de **6 px**; contra Oracle (RTT 50 ms), de **150-300 px**.
+  Cliente y servidor simulan igual: lo que difiere es cuándo llega la
+  información.
+- **`input_delay` no ayuda de forma medible.** Probado con 0, 2 y 4 contra
+  Oracle con la maniobra `--ledge`: la varianza entre corridas idénticas es
+  mayor que la diferencia entre configuraciones. Es el segundo intento con el
+  mismo resultado; la diferencia es que ahora la prueba **sí** ejercita
+  mispredicción (el bot normal es predecible y el servidor le acierta siempre,
+  así que la medición anterior no probaba nada).
+
+Lo que queda de fondo es el jitter: rollbacks de 20 a 64 ticks (330 ms a 1 s).
+Ningún suavizado los elimina, solo los disimula.
 
 ### Ideas mencionadas y no hechas
 
