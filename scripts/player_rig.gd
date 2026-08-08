@@ -1,17 +1,37 @@
+class_name PlayerRig
 extends Node2D
 ## Armado visual del personaje, por partes.
 ##
-## Cada parte es un Sprite2D desde ahora, aunque todavía no haya arte: con una
-## textura de 1x1 estirada al tamaño de la parte se ve un rectángulo, y el día
-## que llegue el spritesheet alcanza con asignar `texture` y `region_rect` y
-## sacar el `scale`. La jerarquía de nodos, que es lo que cuesta cambiar
-## después, ya queda armada.
+## Este script **ya no construye la jerarquía: la maneja.** Los nodos viven en
+## player_rig.tscn, donde se ven, se editan y se le pueden enganchar
+## AnimationPlayer o AnimationTree sin tocar código. Acá solo queda lo que un
+## animador no puede resolver: qué lado mira el personaje, hacia dónde apunta el
+## brazo y qué arma tiene en la mano.
 ##
-## El brazo cuelga de un pivote propio que sigue al apuntado, y el arma cuelga
-## del brazo. Por eso cambiar de arma no toca al personaje.
+## Es presentación pura: vive bajo Visuals, que absorbe las correcciones de red.
+## La simulación —colisión, hitboxes, origen de las balas— no pasa por acá y no
+## puede depender de nada de este archivo.
 ##
-## Esto es solo presentación: vive bajo Visuals, que absorbe las correcciones de
-## red. La simulación (colisión, origen de las balas) no pasa por acá.
+## [b]Las tres reglas de la jerarquía[/b]
+##
+## 1. [b]Los pivotes rotan; las hojas escalan.[/b] Un [RigPivot] nunca lleva
+##    escala, porque le deformaría el arma a la mano y el casco a la cabeza. El
+##    estiramiento del placeholder es asunto de cada [BodyPart].
+## 2. [b]El espejado es uno solo[/b], en BodyRoot. Antes el brazo colgaba fuera
+##    del cuerpo para no espejarse, y había que re-espejarle el hombro a mano en
+##    cada cambio de pose. Ahora vive adentro y compensa con un ángulo
+##    (ver [method RigPivot.aim_at]).
+## 3. [b]El agachado vive en Posture, no en BodyRoot[/b], porque el brazo del
+##    arma no se achata: el arma no cambia de tamaño al agacharse.
+##
+## [b]Qué se anima desde dónde[/b]
+##
+## Lo que responde al input tick a tick —apuntado, lado, postura— entra por acá,
+## porque tiene que quedar resuelto en el mismo tick en que el input llega y
+## valer igual para el personaje propio y para los replicados. Lo cíclico
+## —caminar, saltar, retroceso, recarga— va en un AnimationPlayer sobre las
+## rotaciones de los pivotes de piernas y del brazo de apoyo, que este script no
+## toca justamente para dejárselos libres.
 
 const Parts := preload("res://scripts/body_parts.gd")
 
@@ -27,91 +47,174 @@ var _facing: int = AimFacing.RIGHT
 ## Postura actual. La decide la simulación; acá solo se dibuja.
 var _crouched: bool = false
 
-var _body_flip: Node2D
-var _arm_pivot: Node2D
-var _weapon_sprite: Sprite2D
-var _parts: Array[Sprite2D] = []
+## Último aim recibido. Se guarda porque la cabeza y el brazo hay que volver a
+## escribirlos cuando cambia la postura, y para entonces el aim ya no llega.
+var _aim: Vector2 = Vector2.RIGHT
 
-## Una sola textura blanca de 1x1 compartida por todas las partes de todos los
-## jugadores. Se tiñe con modulate.
-static var _blank: ImageTexture
+## Color del equipo, para poder reaplicarlo al cambiar de skin.
+var _tint: Color = Color.WHITE
+
+var _skin: PlayerSkin = null
+
+@onready var _body_root: Node2D = $BodyRoot
+@onready var _posture: Node2D = $BodyRoot/Posture
+@onready var _weapon_pivot: RigPivot = $BodyRoot/WeaponPivot
+@onready var _head_pivot: RigPivot = $BodyRoot/Posture/HeadPivot
+@onready var _weapon_holder: RigSlot = $BodyRoot/WeaponPivot/WeaponHolder
+@onready var _muzzle_point: Marker2D = $BodyRoot/WeaponPivot/WeaponHolder/MuzzlePoint
+@onready var _effects: Node2D = $Effects
+
+## Todas las partes dibujables, por nombre de nodo. Se arma recorriendo el árbol
+## en vez de listarlas: agregar una parte a la escena es agregarla al sistema,
+## sin registrarla en ningún lado.
+var _parts: Dictionary = {}
+
+## Todos los enganches, por slot_id. Misma idea.
+var _slots: Dictionary = {}
+
+## Placeholder del arma, mientras no haya escenas de arma con arte propio.
+var _weapon_placeholder: BodyPart = null
 
 
+## Blanco de 1x1 para dibujos provisorios. Sigue acá, y no en [BodyPart], porque
+## lo usa death_burst.gd, que no tiene nada que ver con el rig.
 static func blank_texture() -> ImageTexture:
-	if _blank == null:
-		var image := Image.create(1, 1, false, Image.FORMAT_RGBA8)
-		image.fill(Color.WHITE)
-		_blank = ImageTexture.create_from_image(image)
-
-	return _blank
+	return BodyPart.blank_texture()
 
 
 func _ready() -> void:
-	_body_flip = Node2D.new()
-	_body_flip.name = "BodyFlip"
-	add_child(_body_flip)
+	_collect(self)
+	_apply_geometry()
 
-	for part in Parts.PARTS:
-		var sprite := _make_sprite(part["name"], part["offset"], part["size"])
-		sprite.set_meta("shade", part["shade"])
-		_body_flip.add_child(sprite)
-		_parts.append(sprite)
+	# El arma arranca como un rectángulo colgado del puño. Cuando haya escenas de
+	# arma con arte propio, set_weapon() las instancia en el mismo slot y este
+	# placeholder desaparece sin que cambie nada más.
+	_weapon_placeholder = BodyPart.new()
+	_weapon_placeholder.name = "WeaponPlaceholder"
+	_weapon_placeholder.anchor = Vector2(0.0, 0.5)
+	_weapon_placeholder.tintable = false
+	_weapon_holder.attach_node(_weapon_placeholder)
 
-	# El brazo va aparte del cuerpo: el cuerpo mira a izquierda o derecha, el
-	# brazo apunta exactamente a la dirección elegida.
-	_arm_pivot = Node2D.new()
-	_arm_pivot.name = "ArmPivot"
-	_arm_pivot.position = Parts.SHOULDER
-	add_child(_arm_pivot)
-
-	var arm := _make_sprite("Arm", Parts.ARM_OFFSET, Parts.ARM_SIZE)
-	arm.set_meta("shade", -0.1)
-	_arm_pivot.add_child(arm)
-	_parts.append(arm)
-
-	_weapon_sprite = _make_sprite("Weapon", Parts.GRIP, Vector2.ONE)
-	_arm_pivot.add_child(_weapon_sprite)
+	_apply_pose()
 
 
-func _make_sprite(node_name: String, offset: Vector2, size: Vector2) -> Sprite2D:
-	var sprite := Sprite2D.new()
-	sprite.name = node_name
-	sprite.texture = blank_texture()
-	sprite.position = offset
-	sprite.scale = size
-	return sprite
+## Recorre el árbol una vez y se queda con lo que sabe manejar.
+func _collect(node: Node) -> void:
+	for child in node.get_children():
+		if child is BodyPart:
+			_parts[StringName(child.name)] = child
+		elif child is RigSlot and child.slot_id != &"":
+			_slots[child.slot_id] = child
 
+		_collect(child)
+
+
+## Escribe sobre los nodos la geometría de body_parts.gd.
+##
+## La escena trae los mismos números para que se vea bien en el editor, pero la
+## verdad es el .gd: de ahí salen también los hitboxes y la deformación al
+## agacharse. Sin este paso serían dos fuentes que se pueden desincronizar, y el
+## síntoma —una cabeza que se ve en un lugar y se golpea en otro— es de los que
+## no se notan hasta que alguien se queja de que no le pegó un tiro claro.
+func _apply_geometry() -> void:
+	_place(&"HeadPivot", Parts.NECK)
+	_place(&"Torso", Parts.TORSO_OFFSET)
+	_place(&"FrontLegPivot", Parts.HIP_FRONT)
+	_place(&"BackLegPivot", Parts.HIP_BACK)
+	_place(&"BackArmPivot", Parts.BACK_SHOULDER)
+	_place(&"WeaponPivot", Parts.SHOULDER)
+	_place(&"BackSlot", Parts.BACK_ANCHOR)
+
+	_resize(&"Head", Parts.HEAD_SIZE)
+	_resize(&"Torso", Parts.TORSO_SIZE)
+	_resize(&"FrontLeg", Parts.LEG_SIZE)
+	_resize(&"BackLeg", Parts.LEG_SIZE)
+	_resize(&"FrontArm", Parts.ARM_SIZE)
+	_resize(&"BackArm", Parts.BACK_ARM_SIZE)
+
+	for part_name in _parts:
+		var part: BodyPart = _parts[part_name]
+		if Parts.ANCHORS.has(part_name):
+			part.anchor = Parts.ANCHORS[part_name]
+		if Parts.SHADES.has(part_name):
+			part.shade = Parts.SHADES[part_name]
+
+	var arm: BodyPart = _parts.get(&"FrontArm")
+	if arm != null:
+		arm.position = Parts.ARM_ROOT
+
+	_weapon_holder.position = Parts.GRIP
+
+	var head_slot: RigSlot = _slots.get(&"head")
+	if head_slot != null:
+		# El sombrero se apoya en la coronilla, no en el cuello.
+		head_slot.position = Vector2(0.0, -Parts.HEAD_SIZE.y)
+
+	var feet: Marker2D = _effects.get_node_or_null("FeetPoint")
+	if feet != null:
+		feet.position = Parts.FEET
+
+	# El orden de dibujo también sale de body_parts.gd. La base va en el nodo
+	# raíz porque el z_index de un hijo se suma al del padre: sin ella, el -4 de
+	# la mochila no la pone detrás del torso sino detrás del escenario.
+	z_index = Parts.RIG_Z_BASE
+	for node_name in Parts.Z_ORDER:
+		var node := find_child(String(node_name), true, false) as Node2D
+		if node != null:
+			node.z_index = Parts.Z_ORDER[node_name]
+
+
+func _place(node_name: StringName, where: Vector2) -> void:
+	var node := find_child(String(node_name), true, false) as Node2D
+	if node != null:
+		node.position = where
+
+
+func _resize(part_name: StringName, size: Vector2) -> void:
+	var part: BodyPart = _parts.get(part_name)
+	if part != null:
+		part.part_size = size
+
+
+# ---------------------------------------------------------------------------
+# Lo que llama el personaje. Esta es toda la superficie que ve player.gd, y no
+# cambió al reorganizar la jerarquía: por eso reorganizarla no costó nada.
+# ---------------------------------------------------------------------------
 
 ## Tiñe el personaje con el color del jugador. Cada parte se aclara u oscurece
 ## para que se distingan entre sí sin perder la identidad de color del peer.
 func set_player_color(color: Color) -> void:
-	for sprite in _parts:
-		var shade: float = sprite.get_meta("shade", 0.0)
-		if shade > 0.0:
-			sprite.modulate = color.lightened(shade)
-		elif shade < 0.0:
-			sprite.modulate = color.darkened(-shade)
-		else:
-			sprite.modulate = color
+	_tint = color
+
+	if _skin != null and not _skin.accepts_team_tint:
+		return
+
+	for part in _parts.values():
+		(part as BodyPart).apply_tint(color)
 
 
 ## Cambia el arma que se ve. El personaje no se toca.
+##
+## [param def] es una entrada del catálogo de armas (weapons.gd).
 func set_weapon(def: Dictionary) -> void:
-	if _weapon_sprite == null:
+	if _weapon_placeholder == null:
 		return
 
-	_weapon_sprite.scale = def["sprite_size"]
-	_weapon_sprite.modulate = def["sprite_color"]
-	# El mango se corre para que el arma nazca del puño y no de su centro.
-	_weapon_sprite.position = Parts.GRIP + Vector2(def["sprite_size"].x * 0.5, 0.0)
+	var size: Vector2 = def.get("sprite_size", Vector2(16, 5))
+	_weapon_placeholder.part_size = size
+	_weapon_placeholder.self_modulate = def.get("sprite_color", Color.WHITE)
+
+	# La punta del caño para el fogonazo. No es de donde sale la bala: eso lo
+	# decide el nodo Weapon, que es simulación y vive fuera de Visuals.
+	_muzzle_point.position = Vector2(size.x, 0.0)
 
 
 ## [param aim] apunta a donde mira el jugador, normalizado.
 func set_aim(aim: Vector2) -> void:
-	if _arm_pivot == null or aim.is_zero_approx():
+	if aim.is_zero_approx():
 		return
 
-	_arm_pivot.rotation = aim.angle()
+	_aim = aim
 
 	# El brazo ya apunta solo; el resto del cuerpo solo elige lado para no quedar
 	# caminando de espaldas. La regla vive en AimFacing para que el dibujo y la
@@ -133,24 +236,104 @@ func set_crouched(crouched: bool) -> void:
 	_apply_pose()
 
 
-## Orientación y postura se escriben juntas porque las dos tocan los mismos dos
-## nodos. Separadas, la última en correr le pisaba a la otra el hombro.
+## Reemplaza el arte de las partes que la skin defina, y deja las demás como
+## están. Ver [PlayerSkin].
+func apply_skin(skin: PlayerSkin) -> void:
+	_skin = skin
+
+	for slot in _slots.values():
+		if (slot as RigSlot).slot_id != &"weapon":
+			(slot as RigSlot).clear()
+
+	if skin == null:
+		for part in _parts.values():
+			(part as BodyPart).texture = null
+		set_player_color(_tint)
+		return
+
+	for part_name in _parts:
+		var part: BodyPart = _parts[part_name]
+		var art := skin.part_for(part_name)
+		if art == null:
+			continue
+
+		part.region_enabled = art.region_enabled
+		part.region_rect = art.region_rect
+		part.fit_to_part_size = art.fit_to_part_size
+		part.tintable = art.tintable
+
+		if art.part_size_override != Vector2.ZERO:
+			part.part_size = art.part_size_override
+		if art.anchor_override.x >= 0.0:
+			part.anchor = art.anchor_override
+
+		# Última: dispara el reencuadre con todo lo demás ya escrito.
+		part.texture = art.texture
+
+	for slot_id in skin.attachments:
+		var slot: RigSlot = _slots.get(slot_id)
+		if slot != null:
+			slot.attach(skin.attachments[slot_id])
+
+	set_player_color(_tint)
+
+
+## Cuelga algo de un enganche ("head", "torso", "back", "weapon"). Devuelve lo
+## instanciado, o null si el slot no existe.
+func attach(slot_id: StringName, scene: PackedScene) -> Node:
+	var slot: RigSlot = _slots.get(slot_id)
+	return slot.attach(scene) if slot != null else null
+
+
+## Dónde poner un fogonazo. En coordenadas globales, ya con el arma actual, el
+## apuntado actual y el espejado aplicados.
+func muzzle_position() -> Vector2:
+	return _muzzle_point.global_position
+
+
+## Padre para efectos de una sola vez: polvo, chispas, casquillos. Está fuera de
+## BodyRoot a propósito, para que el espejado del cuerpo no le dé vuelta las
+## partículas.
+func effects_root() -> Node2D:
+	return _effects
+
+
+func facing() -> int:
+	return _facing
+
+
+# ---------------------------------------------------------------------------
+
+## Orientación, postura y apuntado se escriben juntas porque las tres tocan los
+## mismos nodos. Separadas, la última en correr le pisaba a las otras el hombro.
 func _apply_pose() -> void:
-	if _arm_pivot == null:
+	if _body_root == null:
 		return
 
 	var facing := float(_facing)
 
-	_body_flip.scale.x = facing
+	# Un solo espejado para todo el personaje, incluidas las cosas colgadas de
+	# los slots. Es lo que hace que un sombrero no necesite saber para qué lado
+	# mira nadie.
+	_body_root.scale.x = facing
+
 	# Achatar hacia el piso, no hacia el centro: sin bajar el nodo el mismo tanto,
 	# el personaje se encogería levantando los pies.
-	_body_flip.scale.y = Parts.CROUCH_SQUASH if _crouched else 1.0
-	_body_flip.position.y = Parts.CROUCH_DROP if _crouched else 0.0
+	_posture.scale.y = Parts.CROUCH_SQUASH if _crouched else 1.0
+	_posture.position.y = Parts.CROUCH_DROP if _crouched else 0.0
 
-	# El hombro vive fuera de BodyFlip, así que no le llega ni el espejado ni el
-	# achatado: hay que aplicarle los dos a mano. Sin el espejado el brazo nacería
-	# del lado equivocado del torso; sin el achatado, agachado quedaría flotando.
-	var shoulder: Vector2 = Parts.crouched_point(Parts.SHOULDER) if _crouched else Parts.SHOULDER
-	_arm_pivot.position = Vector2(Parts.SHOULDER.x * facing, shoulder.y)
-	# El brazo no se achata: el arma no cambia de tamaño al agacharse.
-	_arm_pivot.scale.y = facing
+	# El brazo del arma cuelga de BodyRoot y no de Posture, así que le llega el
+	# espejado pero no el achatado: agachado hay que bajarlo a mano. Es a
+	# propósito — el arma no cambia de tamaño al agacharse.
+	_weapon_pivot.position = (
+		Parts.crouched_point(Parts.SHOULDER) if _crouched else Parts.SHOULDER
+	)
+	_weapon_pivot.aim_at(_aim, _facing)
+
+	# La cabeza acompaña el apuntado en vertical, recortada por el tope del
+	# pivote. El factor de facing está porque bajo el espejado una rotación
+	# local se dibuja invertida: sin él, mirando a la izquierda la cabeza se
+	# inclinaría al revés que el arma.
+	_head_pivot.set_local_angle(
+		deg_to_rad(Parts.HEAD_MAX_TILT_DEGREES) * clampf(_aim.y, -1.0, 1.0) * facing
+	)

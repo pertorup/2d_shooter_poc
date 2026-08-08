@@ -140,7 +140,7 @@ var _history_crouched: PackedByteArray
 @onready var _state_sync: StateSynchronizer = $StateSynchronizer
 @onready var _interpolator: TickInterpolator = $TickInterpolator
 @onready var _visuals: Node2D = $Visuals
-@onready var _rig: Node2D = $Visuals/Rig
+@onready var _rig: PlayerRig = $Visuals/Rig
 @onready var _health_bar: ColorRect = $Visuals/HealthBar
 
 ## Mide el tamaño y la frecuencia de las correcciones (flag --diag).
