@@ -13,7 +13,9 @@ Shooter plataformero 2D multijugador en Godot 4.7.1 con netfox. Es un banco de
 pruebas de netcode antes que un juego: la prioridad hasta ahora fue que la capa
 de red esté sólida, no el contenido.
 
-El proyecto **no es un repositorio git**.
+El proyecto es un repositorio git. La rama de trabajo es `main`, que sigue a
+`origin/main`. `player_skeleton` (rig por partes) ya está mergeada adentro y no
+hace falta seguir usándola; `main_aim` quedó en la base común.
 
 ---
 
