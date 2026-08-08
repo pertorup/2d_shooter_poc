@@ -93,6 +93,15 @@ func _apply_visual_offset() -> void:
 
 ## Dónde tiene que quedar el dibujo cuando no hay desfasaje. Se lee de la escena
 ## en vez de escribirlo acá para no duplicar el encuadre del rectángulo.
+##
+## El rectángulo está anclado **por la punta**: va de -16 a 0 en X, así que su
+## borde delantero cae justo en la posición de la bala. Centrado —como estaba—
+## la mitad del dibujo quedaba siempre 8 px por delante, y al morir contra una
+## pared esos 8 px se veían del otro lado. Sumados al RTT que tardaba el despawn,
+## eran los "atraviesa un poco".
+##
+## Además queda mejor: un trazador que arrastra atrás se lee como velocidad, uno
+## centrado se lee como un objeto flotando.
 var _visual_origin: Vector2 = Vector2.ZERO
 
 
@@ -104,7 +113,7 @@ func simulate_tick(delta: float, _tick: int) -> void:
 	var from := global_position
 	var to := from + global_transform.x * speed * delta
 
-	if multiplayer.is_server() and _resolve_hit(from, to):
+	if _resolve_hit(from, to):
 		return
 
 	global_position = to
@@ -167,6 +176,18 @@ func _note_death(cause: String) -> void:
 
 
 ## Devuelve true si la bala terminó su recorrido en este tramo.
+##
+## [b]El escenario lo resuelve cada peer por su cuenta; a los jugadores, solo el
+## servidor.[/b] La diferencia no es de confianza sino de qué información hace
+## falta: el escenario es estático e idéntico en todas las máquinas, así que
+## todos llegan a la misma conclusión sin consultar a nadie —el mismo argumento
+## por el que el alcance máximo tampoco se avisa por red—. Dónde estaba un
+## jugador en el tick del disparo, en cambio, solo lo sabe el servidor.
+##
+## Antes esto era `if multiplayer.is_server() and _resolve_hit(...)`, o sea que
+## la bala del cliente **seguía volando hasta que llegaba el RPC de despawn**: un
+## RTT entero. A 50 ms y 900-1500 px/s son 45 a 75 px de bala metida adentro de
+## la plataforma antes de desaparecer, que es lo que se veía como que atraviesa.
 func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 	var world_hit := _cast_world(from, to)
 
@@ -176,21 +197,34 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 		var span := from.distance_to(to)
 		reach = from.distance_to(world_hit["position"]) / span if span > 0.0 else 0.0
 
-	var hit := _first_player_hit(from, to, reach)
-	if not hit.is_empty():
-		var headshot: bool = hit["headshot"]
-		var dealt := damage
-		if headshot:
-			dealt = roundi(damage * Tuning.headshot_multiplier)
+	if multiplayer.is_server():
+		var hit := _first_player_hit(from, to, reach)
+		if not hit.is_empty():
+			var headshot: bool = hit["headshot"]
+			var dealt := damage
+			if headshot:
+				dealt = roundi(damage * Tuning.headshot_multiplier)
 
-		hit["player"].take_damage(dealt, shooter, headshot)
-		_note_death("headshot" if headshot else "impacto")
-		_despawn_everywhere()
-		return true
+			hit["player"].take_damage(dealt, shooter, headshot)
+			_note_death("headshot" if headshot else "impacto")
+			_despawn_everywhere()
+			return true
 
 	if not world_hit.is_empty():
-		_note_death("pared")
-		_despawn_everywhere()
+		# Morir **en** la superficie y no donde arrancó el tramo: sin esto el
+		# último cuadro dibuja la bala hasta 15 px antes de la pared y se lee como
+		# que el tiro se quedó corto.
+		global_position = world_hit["position"]
+
+		if multiplayer.is_server():
+			_note_death("pared")
+			# El aviso se manda igual aunque los clientes ya la hayan descartado
+			# solos: es idempotente, y cubre el caso de una bala cuyo origen
+			# difiera lo suficiente como para no haber chocado del mismo lado.
+			_despawn_everywhere()
+		else:
+			queue_free()
+
 		return true
 
 	return false

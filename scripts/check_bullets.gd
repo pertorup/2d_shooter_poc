@@ -63,6 +63,8 @@ func _process(_delta: float) -> bool:
 	var encima := _cast(Vector2(-300, -30), Vector2(300, -30))
 	_check(encima.is_empty(), "un tiro horizontal por encima de la plataforma pasa limpio")
 
+	_check_penetration()
+
 	print("")
 	if _failures == 0:
 		print("OK: las balas no atraviesan el escenario")
@@ -71,6 +73,57 @@ func _process(_delta: float) -> bool:
 
 	quit(1 if _failures > 0 else 0)
 	return true
+
+
+## Cuánto se mete la bala en la plataforma, contando el dibujo y no solo la
+## posición.
+##
+## Hay dos formas de meterse y las dos importaban:
+##
+## 1. **La simulación.** El impacto lo resolvía solo el servidor, así que la bala
+##    del cliente seguía volando hasta que llegaba el RPC de despawn: un RTT.
+##    A 50 ms y 900 px/s son 45 px adentro de la pared.
+## 2. **El dibujo.** El rectángulo estaba centrado en la posición, así que 8 px
+##    de sprite quedaban siempre por delante del punto de impacto.
+##
+## Acá se simula la bala tick a tick como lo hace bullet.gd, resolviendo en cada
+## peer, y se mide dónde termina el borde delantero del dibujo.
+func _check_penetration() -> void:
+	print("Penetración (simulando tick a tick, resolviendo en el peer):")
+
+	var superficie := -PLATFORM_SIZE.y * 0.5
+	var center := superficie - Parts.BODY_SIZE.y * 0.5
+
+	# Las de la pistola y el rifle: la más lenta y la más rápida del catálogo.
+	var velocidades: Array[float] = [900.0, 1500.0]
+	for velocidad in velocidades:
+		# Igual que weapon.gd: el origen del caño se recorta contra el escenario.
+		var origen := Vector2(0.0, center)
+		var punta := origen + Vector2(0.0, 34.0)
+		var recorte := _cast(origen, punta)
+		var pos: Vector2 = ((recorte["position"] as Vector2) - Vector2(0.0, 0.5)) if not recorte.is_empty() else punta
+
+		# Y ahora los ticks, hasta que choque.
+		var paso := velocidad / 60.0
+		var ticks := 0
+		while ticks < 20:
+			var hasta := pos + Vector2(0.0, paso)
+			var choque := _cast(pos, hasta)
+			if not choque.is_empty():
+				pos = choque["position"]
+				break
+			pos = hasta
+			ticks += 1
+
+		# El dibujo va de -16 a 0 sobre el eje de avance, o sea que su borde
+		# delantero cae justo en la posición. Centrado, sobresaldría 8 px.
+		var borde := pos.y
+		var dentro := borde - superficie
+
+		print("  a %.0f px/s -> impacto en y=%.1f, borde del dibujo %.1f px %s la superficie" % [
+			velocidad, pos.y, absf(dentro), "adentro de" if dentro > 0.0 else "antes de"
+		])
+		_check(dentro <= 0.5, "a %.0f px/s el dibujo no cruza la superficie" % velocidad)
 
 
 func _cast(from: Vector2, to: Vector2) -> Dictionary:

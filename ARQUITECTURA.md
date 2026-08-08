@@ -144,6 +144,31 @@ en `weapon.gd` para que no se dibuje un instante del lado equivocado.
 El recorte siempre acerca el origen al tirador, así que no puede violar el
 chequeo antitrampa de `_is_reconcilable`, que es un techo.
 
+### El escenario lo resuelve cada peer; a los jugadores, solo el servidor
+
+La diferencia no es de confianza sino de qué información hace falta. El
+escenario es estático e idéntico en todas las máquinas, así que todos llegan a
+la misma conclusión sin consultar a nadie — el mismo argumento por el que el
+alcance máximo tampoco se avisa por red. Dónde estaba un jugador en el tick del
+disparo, en cambio, solo lo sabe el servidor.
+
+Durante un tiempo el impacto lo resolvía **solo** el servidor, y la bala del
+cliente seguía volando hasta que llegaba el RPC de despawn: un RTT entero. A
+50 ms y 900-1500 px/s son 45 a 75 px de bala metida adentro de la plataforma
+antes de desaparecer.
+
+Se sumaban dos cosas más, y hacían falta las tres:
+
+- La bala moría donde arrancaba el tramo, no en la superficie: hasta 15 px de
+  tiro corto.
+- El rectángulo estaba **centrado** en la posición, así que 8 px de dibujo
+  quedaban siempre por delante del punto de impacto. Ahora va anclado por la
+  punta (de -16 a 0 en X), que además se lee mejor: un trazador que arrastra
+  atrás parece rápido, uno centrado parece un objeto flotando.
+
+`check_bullets.gd` simula la bala tick a tick y mide dónde termina el borde
+delantero del dibujo.
+
 ### La bala nace en el pasado
 
 Arranca con `compensation_tick = tick_actual − RTT` y se la adelanta hasta el
