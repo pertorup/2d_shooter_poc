@@ -30,6 +30,7 @@ const PARAMS: Array[Dictionary] = [
 	{"name": "friction", "label": "Frenado", "min": 400.0, "max": 9000.0, "step": 100.0},
 	{"name": "max_health", "label": "Vida máxima", "min": 20.0, "max": 400.0, "step": 10.0},
 	{"name": "headshot_multiplier", "label": "Multip. headshot", "min": 1.0, "max": 6.0, "step": 0.1},
+	{"name": "respawn_seconds", "label": "Espera respawn", "min": 0.0, "max": 15.0, "step": 0.5},
 	{"name": "match_size", "label": "Jugadores/partida", "min": 2.0, "max": 16.0, "step": 1.0},
 	{"name": "fill_with_bots", "label": "Rellenar con bots", "min": 0.0, "max": 1.0, "step": 1.0},
 ]
@@ -89,6 +90,16 @@ var max_health: float = 100.0
 ## suyos en el catálogo. Lo que sí es una regla global del juego es cuánto más
 ## duele un tiro a la cabeza.
 var headshot_multiplier: float = 2.5
+
+## Segundos que el personaje pasa muerto antes de volver a aparecer.
+##
+## Entra en la simulación como todo lo demás de acá: el servidor decide cuándo
+## revive y los clientes solo lo dibujan, pero el número tiene que ser el mismo
+## en las dos puntas para que la cuenta regresiva que ve el jugador coincida con
+## el momento en que efectivamente vuelve.
+##
+## En 0 el respawn es inmediato, que es como estaba antes y sirve para comparar.
+var respawn_seconds: float = 3.0
 
 ## Cupo total de la partida. Los lugares que no ocupan personas los llenan bots,
 ## y cuando entra alguien real se va un bot para hacerle sitio.

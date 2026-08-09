@@ -144,6 +144,27 @@ func _verify() -> void:
 
 	_check(locals == 1, "exactamente un personaje se declara local (son %d)" % locals)
 
+	_verify_headshot()
+
+
+## El cartel de HEADSHOT es el mismo bug con otra ropa.
+##
+## Se avisaba usando la autoridad del input del tirador, que para un bot es el
+## servidor: en la máquina que hostea, cada headshot de cada bot le encendía el
+## cartel al jugador como si lo hubiera hecho él. Ahora el aviso va por el id del
+## dueño del personaje, y los bots tienen id negativo.
+func _verify_headshot() -> void:
+	var label := _game.get_node("UI/Headshot")
+
+	label.modulate.a = 0.0
+	_game.notify_headshot(-3)
+	_check(is_zero_approx(label.modulate.a),
+		"el headshot de un bot no le enciende el cartel al jugador")
+
+	label.modulate.a = 0.0
+	_game.notify_headshot(_game.multiplayer.get_unique_id())
+	_check(label.modulate.a > 0.5, "el headshot propio sí lo enciende")
+
 
 func _check(condition: bool, description: String) -> void:
 	if condition:

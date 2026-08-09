@@ -655,13 +655,19 @@ func show_headshot() -> void:
 	_headshot.show_headshot()
 
 
-## Le avisa al tirador, sea un cliente o el propio host.
+## Le avisa **solo al que consiguió el tiro**, sea un cliente o el propio host.
+##
+## [param shooter_peer] es el id del dueño del personaje que disparó, sacado del
+## nombre de su nodo. Los bots tienen id negativo: no hay nadie detrás a quien
+## avisarle, y hay que cortar acá. Antes se pasaba la autoridad del input, que
+## para un bot es el servidor, así que en la máquina que hostea el cartel
+## aparecía con cada headshot de cada bot como si lo hubiera hecho el jugador.
 func notify_headshot(shooter_peer: int) -> void:
-	if not multiplayer.is_server():
+	if not multiplayer.is_server() or shooter_peer <= 0:
 		return
 
 	# Un RPC a uno mismo no está permitido: si el tirador es el host, se llama
-	# directo. Y si es un bot en un servidor dedicado, no hay a quién avisarle.
+	# directo.
 	if shooter_peer == multiplayer.get_unique_id():
 		if not _dedicated:
 			show_headshot()

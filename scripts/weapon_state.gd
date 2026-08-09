@@ -158,6 +158,17 @@ func advance(tick: int, def: Dictionary) -> void:
 			reload_ends = NEVER
 
 
+## Deja todos los cargadores llenos y el arma lista. Es lo que pasa al
+## reaparecer: nadie vuelve a la partida con el cargador por la mitad y teniendo
+## que recargar antes de poder defenderse.
+func refill(magazine_sizes: PackedInt32Array) -> void:
+	for i in magazines.size():
+		magazines[i] = magazine_sizes[i] if i < magazine_sizes.size() else 0
+
+	state = IDLE
+	reload_ends = NEVER
+
+
 ## Cambia de arma. Cancela la recarga en curso a propósito.
 ##
 ## Lo cargado hasta acá se conserva: con recarga bala por bala cada bala se

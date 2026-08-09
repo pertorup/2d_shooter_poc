@@ -1,0 +1,172 @@
+extends SceneTree
+## Verificación de la muerte y la reaparición. Se corre con:
+##   godot --headless --script res://scripts/check_respawn.gd
+##
+## Levanta la partida de verdad con bots y mata a uno, porque lo que hay que
+## comprobar no es aritmética: es que el personaje quede oculto, que el cuerpo se
+## mueva **mientras** está oculto, que las balas dejen de pegarle y que vuelva
+## entero. Nada de eso se puede ver desde un objeto suelto.
+##
+## El teletransporte al morir en vez de al revivir es lo que arregla el parpadeo:
+## antes el respawn era instantáneo y el cuerpo cruzaba el mapa mientras se lo
+## estaba dibujando, así que entre la corrección del servidor, la re-simulación
+## del rollback y la interpolación entre ticks el personaje aparecía en varios
+## lugares en unos pocos cuadros.
+
+## Espera corta para que la prueba no dure lo que dura una partida.
+const ESPERA: float = 1.0
+
+var _failures: int = 0
+var _game: Node
+var _phase: int = 0
+var _waited: int = 0
+
+var _victim: Node
+var _died_at: Vector2
+var _hidden_while_dead: bool = true
+var _moved_while_hidden: bool = false
+
+## Se mide en ticks de red y no en cuadros: headless corre a los cuadros que
+## puede, así que contar iteraciones de _process mediría la velocidad de la
+## máquina y no la espera configurada.
+var _death_tick: int = 0
+
+
+func _initialize() -> void:
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	_game = scene.instantiate()
+	root.add_child(_game)
+	current_scene = _game
+
+
+func _process(_delta: float) -> bool:
+	match _phase:
+		0:
+			_game._port = 9208
+			if not _game.host():
+				printerr("no se pudo abrir la partida de prueba")
+				quit(1)
+				return true
+			_phase = 1
+
+		1:
+			_waited += 1
+			if _players().get_child_count() > 1:
+				_tuning().respawn_seconds = ESPERA
+				_phase = 2
+			elif _waited > 600:
+				printerr("los jugadores nunca aparecieron")
+				quit(1)
+				return true
+
+		2:
+			_kill_a_bot()
+			_phase = 3
+
+		3:
+			_watch_while_dead()
+			if not _victim.dead:
+				_verify_back()
+				_phase = 4
+			elif _waited > 900:
+				_check(false, "el personaje volvió a la vida dentro del plazo")
+				_phase = 4
+
+		4:
+			print("")
+			if _failures == 0:
+				print("OK: la muerte oculta al personaje y la reaparición lo devuelve entero")
+			else:
+				printerr("FALLARON %d comprobaciones" % _failures)
+
+			quit(1 if _failures > 0 else 0)
+			return true
+
+	return false
+
+
+## Los autoloads no están resueltos en tiempo de compilación en una corrida con
+## --script, así que se los busca por nodo. Es la misma razón por la que game.gd
+## usa preload en vez de class_name.
+func _tuning() -> Node:
+	return root.get_node("Tuning")
+
+
+func _net() -> Node:
+	return root.get_node("NetworkTime")
+
+
+func _players() -> Node:
+	return _game.get_node("Players")
+
+
+func _kill_a_bot() -> void:
+	for player in _players().get_children():
+		if player.name.to_int() < 0:
+			_victim = player
+			break
+
+	print("Matando al bot %s (espera de %.1f s)" % [_victim.name, ESPERA])
+	_died_at = _victim.global_position
+	_victim.weapon.state.set_ammo(0)
+	_victim.take_damage(100000)
+	_waited = 0
+	_death_tick = _net().tick
+
+	_check(_victim.dead, "queda marcado como muerto")
+	_check(_victim.health <= 0, "queda sin vida")
+	_check(_victim.respawn_tick > _net().tick, "tiene agendada la vuelta")
+
+	# El punto clave: el cuerpo ya se movió, pero el dibujo está oculto. Es lo que
+	# hace que el salto no se vea.
+	_check(not _victim.get_node("Visuals/Rig").visible,
+		"el dibujo queda oculto apenas muere")
+
+
+func _watch_while_dead() -> void:
+	_waited += 1
+	if not _victim.dead:
+		return
+
+	if _victim.get_node("Visuals/Rig").visible:
+		_hidden_while_dead = false
+
+	if _victim.global_position.distance_to(_died_at) > 1.0:
+		_moved_while_hidden = true
+
+
+func _verify_back() -> void:
+	# Tipo explícito: _net() devuelve Node, así que su .tick es Variant.
+	var elapsed: int = _net().tick - _death_tick
+	print("Volvió a los %d ticks de red (%.2f s)" % [elapsed, float(elapsed) / 60.0])
+
+	_check(_hidden_while_dead, "estuvo oculto durante toda la espera")
+	_check(_moved_while_hidden,
+		"el cuerpo se teletransportó **mientras** estaba oculto (a %.0f px de donde murió)" % [
+			_victim.global_position.distance_to(_died_at)
+		])
+
+	_check(_victim.get_node("Visuals/Rig").visible, "vuelve a verse al reaparecer")
+	_check(_victim.health == roundi(_tuning().max_health), "vuelve con la vida entera")
+
+	# Lo pedido: reaparecer recarga el arma sola. Se lo dejó en 0 antes de morir.
+	var def: Dictionary = _victim.weapon_def()
+	_check(_victim.weapon.state.ammo() == int(def["magazine_size"]),
+		"vuelve con el cargador lleno (%d/%d de %s)" % [
+			_victim.weapon.state.ammo(), int(def["magazine_size"]), def["name"],
+		])
+
+	# La espera configurada tiene que ser la que se cumplió, con margen de unos
+	# pocos ticks por el redondeo.
+	var esperados := int(ESPERA * 60.0)
+	_check(absi(elapsed - esperados) <= 4,
+		"la espera duró lo configurado (%d ticks de red contra %d)" % [elapsed, esperados])
+
+
+func _check(condition: bool, description: String) -> void:
+	if condition:
+		print("  [ok]    %s" % description)
+		return
+
+	_failures += 1
+	printerr("  [FALLA] %s" % description)

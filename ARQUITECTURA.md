@@ -31,18 +31,27 @@ frames: dos máquinas con distinto framerate simulan idéntico.
 En `player.gd`, tres categorías con reglas distintas:
 
 ```gdscript
-STATE_PROPERTIES      = [":position", ":velocity"]   # rollback
-SYNCED_PROPERTIES     = [":health", ":kills"]        # sin predicción
-INPUT_PROPERTIES      = ["Input:movement", "Input:jump", "Input:aim", "Input:shoot"]
-INTERPOLATED_PROPERTIES = [":position"]              # solo visual
+STATE_PROPERTIES  = [":position", ":velocity"]                       # rollback
+SYNCED_PROPERTIES = [":health", ":kills", ":weapon_index",           # sin predicción
+                     ":dead", ":respawn_tick"]
+INPUT_PROPERTIES  = ["Input:movement", "Input:jump", "Input:crouch",
+                     "Input:aim", "Input:shoot", "Input:reload"]
+INTERPOLATED_PROPERTIES = [":position"]                              # solo visual
 ```
 
 **Posición y velocidad van por rollback.** El cliente las predice y netfox las
 re-simula cuando llega una corrección.
 
-**Vida y bajas van por `StateSynchronizer`, sin rollback.** El daño ocurre fuera
-de la simulación del tick: si fueran estado de rollback, la re-simulación
-restauraría el valor grabado y borraría el impacto.
+**Vida, bajas y estado de muerte van por `StateSynchronizer`, sin rollback.** El
+daño ocurre fuera de la simulación del tick: si fueran estado de rollback, la
+re-simulación restauraría el valor grabado y borraría el impacto.
+
+**El arma equipada también**, porque define daño, cadencia y alcance: si dos
+peers no coincidieran, resolverían el mismo tiro distinto. Viaja el índice del
+catálogo, no el arma entera.
+
+**La recarga viaja como input**, no como pedido aparte, para que el servidor y el
+cliente la vean arrancar en el mismo tick. Ver la sección de armas.
 
 Esa distinción tiene una consecuencia práctica: **la posición no se puede
 escribir desde afuera de la simulación**. Un `player.position = X` queda
@@ -351,6 +360,54 @@ Es un pedido sostenido y no un flanco. Apretar R de más no reinicia nada —el
 estado ignora el pedido si ya está recargando o si el cargador está lleno— y con
 la escopeta, que carga bala por bala, dejar la tecla apretada sigue metiendo
 balas sin tener que zapatearla.
+
+---
+
+## Muerte y reaparición
+
+Al morir, el personaje queda **muerto y oculto** unos segundos
+(`respawn_seconds`, 3 por defecto, ajustable en vivo con F1) y recién después
+vuelve. Mientras espera no se lo dibuja, no se lo simula y las balas no le pegan.
+
+### El teletransporte ocurre al morir, no al revivir
+
+Parece al revés y es la parte que importa.
+
+El respawn era instantáneo, y eso se veía como que el personaje **aparecía en
+varios lugares de la pantalla** en unos pocos cuadros antes de asentarse. El
+cuerpo cruzaba mil píxeles mientras se lo estaba dibujando, y encima de ese salto
+se apilaban la corrección del servidor, la re-simulación del rollback y la
+interpolación entre ticks, cada una mostrando una posición distinta.
+
+Mover el cuerpo al morir lo resuelve de raíz: el salto pasa con el personaje
+oculto y tiene los tres segundos de la espera para converger. Cuando se lo vuelve
+a mostrar, hace rato que está donde tiene que estar.
+
+Hacerlo al revés —quedarse en el lugar de la muerte y saltar al revivir— no
+sirve, y no por gusto: `dead` viaja por `StateSynchronizer` y la posición por el
+rollback, o sea **por dos canales distintos**. Un cliente puede enterarse de que
+el personaje está vivo un par de cuadros antes de recibir su posición nueva, y lo
+dibuja un instante en el lugar donde había muerto. Es el mismo parpadeo con otra
+ropa.
+
+> La cámara cuelga del dibujo y tiene suavizado, así que ese teletransporte la
+> hacía barrer medio mapa. Mientras dura la espera se le anula el suavizado: el
+> salto ocurre en un cuadro, tapado por el estallido de la muerte, y lo que queda
+> es la cámara quieta mirando dónde vas a aparecer.
+
+### Qué ve cada uno
+
+La cuenta regresiva **solo la ve el que está esperando**. No hace falta filtrar
+nada por red: se lee del personaje propio y de nadie más, igual que la mira y el
+HUD del arma.
+
+Viaja el **tick** en que vuelve, no los segundos que faltan. El reloj de
+simulación es común a todas las máquinas, así que cada una saca la misma cuenta
+sin que haya que ir actualizándola por red, y el número que se ve es exactamente
+el que está usando el servidor para decidir.
+
+Al volver, los cargadores se llenan solos. Lo hace cada máquina al ver la
+transición de `dead`, sin un mensaje aparte.
 
 ---
 

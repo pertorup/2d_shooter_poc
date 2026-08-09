@@ -308,7 +308,7 @@ func _blast_victims(at: Vector2) -> Dictionary:
 		# El tirador queda afuera: sin autodaño no hay forma de suicidarse con un
 		# cohete a los pies, que en esta etapa solo ensuciaría el marcador. El día
 		# que se quiera rocket jump, es sacar esta línea y darle un factor propio.
-		if player == null or player == shooter or player.is_queued_for_deletion():
+		if player == null or player == shooter or player.dead or player.is_queued_for_deletion():
 			continue
 
 		# Contra la caja y no contra el centro: un cohete que estalla en los pies
@@ -374,7 +374,10 @@ func _first_player_hit(from: Vector2, to: Vector2, reach: float) -> Dictionary:
 
 	for node in get_tree().current_scene.get_node("Players").get_children():
 		var player := node as Player
-		if player == null or player == shooter:
+		# Un muerto esperando reaparecer sigue teniendo cuerpo y sigue grabando
+		# historial, pero está oculto y quieto en el punto de aparición: sin este
+		# filtro, las balas le pegarían a un cadáver invisible.
+		if player == null or player == shooter or player.dead:
 			continue
 
 		var entry := _segment_rect_entry(from, to, player.hitbox_at_tick(compensation_tick))

@@ -56,6 +56,7 @@
 
   "game": {
     "headshot_multiplier": 2.5,
+    "respawn_seconds": 3,
     "_nota_cupo": [
       "Este es el cupo que se INTENTA. El servidor vigila su propio ritmo y si no",
       "sostiene los 60 ticks/s va sacando bots de a uno, recuperandolos cuando",

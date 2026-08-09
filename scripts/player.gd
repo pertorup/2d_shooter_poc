@@ -17,7 +17,9 @@ const STATE_PROPERTIES: Array[String] = [":position", ":velocity"]
 ## Estado que manda el servidor sin predicción. La vida y las bajas no pueden ir
 ## por rollback: ocurren fuera de la simulación del tick, y el rollback
 ## restauraría el valor grabado, borrando el impacto.
-const SYNCED_PROPERTIES: Array[String] = [":health", ":kills", ":weapon_index"]
+const SYNCED_PROPERTIES: Array[String] = [
+	":health", ":kills", ":weapon_index", ":dead", ":respawn_tick",
+]
 
 ## Input que manda el cliente dueño del personaje.
 const INPUT_PROPERTIES: Array[String] = [
@@ -69,6 +71,39 @@ var health: int = MAX_HEALTH
 ## Punto donde reaparecer, o null si no hay respawn pendiente. Lo agenda el
 ## servidor y lo aplica la simulación.
 var _respawn_to: Variant = null
+
+## Si está muerto esperando volver. Va en el estado sincronizado, igual que la
+## vida: lo decide el servidor y los demás lo reciben ya resuelto.
+##
+## [b]El teletransporte al punto de aparición ocurre al morir, no al revivir.[/b]
+## Parece al revés y es a propósito. La posición es estado de rollback y llega
+## por un canal distinto que este booleano, así que si el salto pasara en el
+## momento de revivir, el cliente podía enterarse de que el personaje está vivo
+## un par de cuadros antes de recibir su posición nueva — y lo dibujaba un
+## instante en el lugar donde había muerto. Moviéndolo al morir, el salto ocurre
+## con el personaje **oculto** y tiene los segundos de la espera para converger:
+## cuando se lo vuelve a mostrar, hace rato que está donde tiene que estar.
+##
+## Esto es además lo que arregla el parpadeo que se veía al morir un bot. Antes
+## el respawn era instantáneo: el cuerpo cruzaba el mapa mientras se lo estaba
+## dibujando, y entre la corrección del servidor, la re-simulación del rollback y
+## la interpolación entre ticks, el personaje aparecía en varios lugares en unos
+## pocos cuadros.
+var dead: bool = false:
+	set(value):
+		var was := dead
+		dead = value
+		# El setter corre también al llegar el estado por red, y puede hacerlo
+		# antes de que el rig exista.
+		if is_node_ready() and was != value:
+			_apply_death_state()
+
+## Tick en el que vuelve a la vida. Solo significa algo mientras `dead`.
+##
+## Viaja el tick y no los segundos que faltan: el reloj de simulación es común a
+## todas las máquinas, así que cada una saca la misma cuenta regresiva sin que
+## haya que ir actualizándola por red.
+var respawn_tick: int = 0
 
 ## Impactos recibidos. Solo lo lleva el servidor, por ahora para medir.
 var hits_taken: int = 0
@@ -142,6 +177,7 @@ var _history_crouched: PackedByteArray
 @onready var _visuals: Node2D = $Visuals
 @onready var _rig: PlayerRig = $Visuals/Rig
 @onready var _health_bar: ColorRect = $Visuals/HealthBar
+@onready var _camera: Camera2D = $Visuals/Camera2D
 
 ## Mide el tamaño y la frecuencia de las correcciones (flag --diag).
 var _diag: bool = OS.get_cmdline_user_args().has("--diag")
@@ -283,6 +319,17 @@ func _process(delta: float) -> void:
 	_visual_error = Smoothing.decay(_visual_error, delta)
 	_visuals.position = Vector2.ZERO if _no_smoothing else _visual_error
 
+	# Muerto, la cámara corta en vez de viajar.
+	#
+	# El cuerpo se teletransporta al punto de aparición en el momento de morir
+	# (ver `dead`), y la cámara cuelga de él con suavizado: sin esto se va
+	# barriendo medio mapa de un lado al otro, un paneo de más de mil píxeles que
+	# marea y no informa nada. Anulando el suavizado mientras dura la espera, el
+	# salto ocurre en un solo cuadro —tapado por el estallido de la muerte— y lo
+	# que queda es la cámara quieta mirando dónde vas a aparecer.
+	if dead and _camera.enabled:
+		_camera.reset_smoothing()
+
 	if _diag and input.is_multiplayer_authority():
 		var rendered := _visuals.global_position
 		var camera := $Visuals/Camera2D as Camera2D
@@ -398,6 +445,13 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 		force_update_transform()
 		return
 
+	# Un muerto no se mueve ni le pega la gravedad: se queda quieto en el punto
+	# de aparición, oculto, hasta que le toque volver. Sin esto se caería del
+	# borde durante la espera y reaparecería en cualquier lado.
+	if dead:
+		velocity = Vector2.ZERO
+		return
+
 	# Antes de la gravedad y del movimiento: cambia la caja de colisión, y todo lo
 	# que sigue en este tick tiene que usar la nueva.
 	_resolve_crouch()
@@ -447,6 +501,16 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 	# verdad, al final del frame. Tocar hijos que ya no están es un cierre
 	# inesperado esperando a pasar.
 	if not is_inside_tree() or is_queued_for_deletion():
+		return
+
+	if dead:
+		# El servidor es el único que decide cuándo vuelve; los demás lo reciben
+		# por el estado sincronizado, igual que la vida.
+		if multiplayer.is_server() and tick >= respawn_tick:
+			respawn()
+		# Muerto no se apunta, no se dispara y no se recarga. Sin este corte, el
+		# cargador seguiría corriendo mientras se espera y volver a la vida con
+		# una recarga ya empezada es exactamente lo que no se quiere.
 		return
 
 	# El aim está replicado, así que todos los peers giran el arma igual y el
@@ -708,40 +772,99 @@ func take_damage(amount: int, attacker: Node2D = null, headshot: bool = false) -
 		headshots_taken += 1
 		var shooter := attacker as Player
 		if shooter != null:
-			_game().notify_headshot(shooter.input.get_multiplayer_authority())
+			# El id sale del nombre del nodo, que es el de su dueño, y no de la
+			# autoridad del input: a los bots los maneja el servidor, así que esa
+			# autoridad es 1 y el cartel de HEADSHOT le aparecía al que hostea
+			# cada vez que un bot acertaba uno. Los bots tienen id negativo, así
+			# que por acá no le corresponden a nadie.
+			_game().notify_headshot(shooter.name.to_int())
 	# Recorte por si bajaron la vida máxima desde el panel mientras este jugador
 	# estaba en pie con más vida de la que ahora es posible.
 	health = mini(health, roundi(Tuning.max_health)) - amount
 	if health > 0:
 		return
 
-	# La baja se acredita antes del respawn: respawn() resetea la vida y sin
-	# este orden el mismo golpe podría contarse dos veces.
+	# La baja se acredita antes de morir: morir resetea el estado y sin este
+	# orden el mismo golpe podría contarse dos veces.
 	var killer := attacker as Player
 	if killer != null and killer != self:
 		killer.kills += 1
 
-	# El estallido va antes del respawn, con la posición donde murió: después de
-	# respawnear el personaje ya está en la otra punta del mapa.
+	# El estallido va antes de mover el cuerpo, con la posición donde murió:
+	# después el personaje ya está en el punto de aparición.
 	_game().play_death_burst.rpc(global_position, color_for_peer(name.to_int()))
 
-	respawn()
+	die()
 
 
 func _game() -> Node:
 	return get_tree().current_scene
 
 
+## Mata al personaje y agenda su vuelta.
+##
 ## La vida se puede escribir de una porque va por StateSynchronizer, pero la
 ## posición no: es estado de rollback, y escribirla desde afuera de la
 ## simulación termina revertida por la próxima corrección. Por eso el teleport
 ## se agenda y lo aplica _rollback_tick().
+##
+## El cuerpo se manda al punto de aparición **ahora**, no dentro de tres
+## segundos: ver el comentario de `dead` para el porqué.
+func die() -> void:
+	if not multiplayer.is_server():
+		return
+
+	health = 0
+	dead = true
+	# Al menos un tick, para que la muerte exista como estado aunque la espera
+	# esté en 0: sin eso, morir y revivir caerían en el mismo tick y el resto de
+	# las máquinas no llegarían a enterarse de que pasó.
+	respawn_tick = NetworkTime.tick + maxi(
+		1, NetworkTime.seconds_to_ticks(Tuning.respawn_seconds)
+	)
+	_respawn_to = get_tree().current_scene.pick_spawn_point()
+
+
+## Cuántos segundos faltan para volver. Para la cuenta regresiva del HUD.
+func respawn_seconds_left() -> float:
+	if not dead:
+		return 0.0
+
+	return maxf(0.0, float(respawn_tick - NetworkTime.tick) / maxf(1.0, NetworkTime.tickrate))
+
+
+## Lo devuelve a la vida. Solo el servidor: la vida es estado autoritativo.
 func respawn() -> void:
 	if not multiplayer.is_server():
 		return
 
 	health = roundi(Tuning.max_health)
-	_respawn_to = get_tree().current_scene.pick_spawn_point()
+	dead = false
+
+
+## Muestra u oculta el personaje según esté vivo o muerto, y lo deja listo para
+## volver a jugar.
+##
+## Corre en todas las máquinas, disparado por el estado sincronizado, así que un
+## rival muerto se le oculta a todo el mundo con el mismo criterio.
+func _apply_death_state() -> void:
+	var alive := not dead
+
+	# Se ocultan las partes y no el nodo Visuals entero: de ahí también cuelga la
+	# cámara, y el jugador tiene que seguir viendo el mapa mientras espera.
+	_rig.visible = alive
+	_health_bar.visible = alive
+	$Visuals/Aura.visible = alive
+
+	if not alive:
+		return
+
+	# Vuelve limpio: el desfasaje pendiente es de antes de morir y arrastraría el
+	# dibujo desde el otro lado del mapa, que es justo el tirón que se quiere
+	# evitar.
+	_visual_error = Vector2.ZERO
+	_visuals.position = Vector2.ZERO
+	weapon.on_respawn()
 
 
 ## Contacto con el piso derivado únicamente de la posición.

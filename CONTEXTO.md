@@ -191,6 +191,10 @@ godot --headless --script res://scripts/check_weapon_switch.gd
 ```
 
 ```bash
+godot --headless --script res://scripts/check_respawn.gd
+```
+
+```bash
 godot --script res://scripts/preview_rig.gd
 ```
 
@@ -251,8 +255,9 @@ Ojo con otra que costó encontrar: en la máquina que hostea,
 porque el servidor es quien los maneja. Cualquier cosa que use esa pregunta para
 decir "esto es mío" va a contestar que sí once veces con la partida llena. Para
 "el personaje de la persona sentada acá" está `Player.is_local_player()`, que
-compara el nombre del nodo contra el id propio. Ya rompió el cambio de arma por
-teclado una vez, y `check_weapon_switch.gd` está justamente para eso.
+compara el nombre del nodo contra el id propio. Ya rompió dos cosas: el cambio de arma por teclado y el cartel de HEADSHOT, que
+se le encendía al que hostea con cada headshot de cada bot.
+`check_weapon_switch.gd` cubre las dos.
 
 F2 muestra en el HUD el estado del arma, el enfriamiento en ticks y el retroceso
 acumulado en grados. `--diag` agrega por stdout una línea por explosión con a

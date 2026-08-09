@@ -174,6 +174,15 @@ func request_reload(tick: int, wanted: bool) -> void:
 		reload_started.emit(def, tick)
 
 
+## El personaje volvió a la vida: todos los cargadores llenos y sin retroceso
+## acumulado. Corre en todas las máquinas, disparado por el estado sincronizado,
+## así que el servidor y el cliente llegan a lo mismo sin mandarse nada.
+func on_respawn() -> void:
+	state.refill(Weapons.magazine_sizes())
+	_recoil.reset(NetworkTime.tick)
+	_shoot_was_held = false
+
+
 ## El personaje cambió de arma. Cancela la recarga y borra el retroceso: lo
 ## acumulado era del arma anterior.
 func on_weapon_changed(slot: int, tick: int) -> void:
