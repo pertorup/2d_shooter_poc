@@ -57,6 +57,12 @@
   "game": {
     "headshot_multiplier": 2.5,
     "respawn_seconds": 3,
+    "jetpack_speed": 360,
+    "jetpack_accel": 1500,
+    "jetpack_fuel": 3,
+    "jetpack_spawn_min": 10,
+    "jetpack_spawn_max": 60,
+    "jetpack_max_items": 3,
     "_nota_cupo": [
       "Este es el cupo que se INTENTA. El servidor vigila su propio ritmo y si no",
       "sostiene los 60 ticks/s va sacando bots de a uno, recuperandolos cuando",

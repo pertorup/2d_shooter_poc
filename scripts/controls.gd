@@ -25,7 +25,21 @@ const ACTIONS: Array[Dictionary] = [
 	{"name": "aim_cw", "label": "Mira horario"},
 	{"name": "shoot", "label": "Disparar"},
 	{"name": "reload", "label": "Recargar"},
+	# La única que el panel deja reasignar hoy. Ver `tunable`.
+	{"name": "jetpack", "label": "Jetpack", "tunable": true},
 ]
+
+## Si el panel de ajustes deja reasignar [param action].
+##
+## Los controles están fijos, pero el jetpack es lo que se está probando y su
+## tecla todavía no está decidida. Marcar la acción es todo lo que hace falta
+## para que aparezca en F1: el panel se arma con esta lista.
+static func is_tunable(action: String) -> bool:
+	for entry in ACTIONS:
+		if entry["name"] == action:
+			return entry.get("tunable", false)
+
+	return false
 
 ## Con qué se apunta. Sale del esquema elegido —cada uno declara su dispositivo—,
 ## así que elegir "Mouse + WASD" es lo único que hace falta para apuntar con el
@@ -73,6 +87,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_cw": [],
 			"shoot": [],
 			"reload": [KEY_R],
+			"jetpack": [KEY_SPACE],
 		},
 		"mouse_bindings": {
 			"shoot": [MOUSE_BUTTON_LEFT],
@@ -90,6 +105,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_cw": [KEY_D],
 			"shoot": [KEY_SPACE],
 			"reload": [KEY_R],
+			"jetpack": [KEY_SHIFT],
 		},
 	},
 	{
@@ -104,6 +120,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_cw": [KEY_E],
 			"shoot": [KEY_SPACE],
 			"reload": [KEY_R],
+			"jetpack": [KEY_SHIFT],
 		},
 	},
 	{
@@ -118,6 +135,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_cw": [KEY_DOWN],
 			"shoot": [KEY_SPACE],
 			"reload": [KEY_R],
+			"jetpack": [KEY_SHIFT],
 		},
 	},
 	{
@@ -132,6 +150,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_cw": [KEY_RIGHT],
 			"shoot": [KEY_SPACE],
 			"reload": [KEY_R],
+			"jetpack": [KEY_SHIFT],
 		},
 	},
 	{
@@ -151,6 +170,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_cw": [],
 			"shoot": [],
 			"reload": [KEY_R],
+			"jetpack": [KEY_SPACE],
 		},
 		"mouse_bindings": {
 			"shoot": [MOUSE_BUTTON_RIGHT],
@@ -311,6 +331,35 @@ static func save() -> void:
 	var err := file.save(SAVE_PATH)
 	if err != OK:
 		push_warning("No se pudieron guardar los controles: %s" % error_string(err))
+
+
+## Vuelve a poner las teclas reasignables que el jugador haya guardado.
+##
+## Se llama **después** de aplicar el esquema de fábrica, y solo toca las
+## acciones marcadas como reasignables. El resto queda como lo dejó el esquema,
+## que es lo que hace que "los controles están fijos" y "la tecla del jetpack es
+## tuya" puedan convivir sin que un archivo viejo reviva un esquema entero.
+static func load_tunable() -> void:
+	var file := ConfigFile.new()
+	if file.load(SAVE_PATH) != OK:
+		return
+
+	for entry in ACTIONS:
+		if not entry.get("tunable", false):
+			continue
+
+		var action: String = entry["name"]
+		var keycode := int(file.get_value("keys", action, 0))
+		var button := int(file.get_value("buttons", action, 0))
+		if keycode != 0:
+			bind(action, keycode)
+		elif button != 0:
+			bind_mouse(action, button)
+
+	# Reasignar marca el juego de teclas como personalizado, pero acá el esquema
+	# sigue siendo el de fábrica: lo único distinto es una tecla que el propio
+	# panel ofrece cambiar.
+	current = DEFAULT_SCHEME
 
 
 ## Restaura lo guardado, si hay algo. Sin archivo no toca nada: las teclas de

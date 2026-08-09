@@ -1,0 +1,23 @@
+[gd_scene format=3 uid="uid://cjetpackrig01"]
+
+[ext_resource type="Script" path="res://scripts/jetpack_rig.gd" id="1_jr"]
+
+[node name="JetpackRig" type="Node2D"]
+script = ExtResource("1_jr")
+
+[node name="Flame" type="CPUParticles2D" parent="."]
+position = Vector2(0, 12)
+emitting = false
+amount = 26
+lifetime = 0.35
+explosiveness = 0.05
+randomness = 0.35
+lifetime_randomness = 0.3
+direction = Vector2(0, 1)
+spread = 14.0
+gravity = Vector2(0, 420)
+initial_velocity_min = 120.0
+initial_velocity_max = 240.0
+scale_amount_min = 2.0
+scale_amount_max = 4.5
+color = Color(1, 0.72, 0.28, 1)

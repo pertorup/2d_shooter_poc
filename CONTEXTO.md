@@ -103,6 +103,7 @@ estar firmado. Hay que ir a "Más información" → "Ejecutar de todas formas".
 | `--no-smoothing` | apaga el disimulo de correcciones, para comparar a ojo |
 | `--no-lag-comp` | apaga la compensación de lag |
 | `--sim` | conecta por el NetworkSimulator de netfox (solo en editor) |
+| `--jetpack` | todos arrancan con jetpack, y se les repone al reaparecer |
 | `--ledge` | maniobra fija: tirarse por el borde e ir y venir contra la plataforma |
 
 **`--ledge` es el peor caso del netcode.** Ahí unos pocos píxeles deciden si el
@@ -155,6 +156,10 @@ Funciona y está verificado punta a punta:
   reasignarlos ni cambiar de esquema, y los parámetros de apuntado quedaron
   ocultos: la decisión está tomada. Todo el sistema sigue entero por debajo
   (`Controls.SCHEMES`, `--scheme N`) para volver a ofrecerlo cuando haga falta
+- Jetpack: aparece cada 10-60 s en el mapa, se levanta pasando por encima, vuela
+  con la barra espaciadora (reasignable en F1) y se pierde al morir. Barra de combustible en el HUD. Los bots
+  no lo levantan por ahora (se llevarían casi todos y quedaría imposible de
+  probar); `--jetpack` se lo da a todos para probar el vuelo sin buscarlo
 - Escaleras colgantes a tres plataformas elevadas. Se pasa corriendo por delante
   sin engancharse; W sube, S baja, soltar la tecla frena, A o D suelta, y se
   puede disparar trepando
@@ -202,6 +207,10 @@ godot --headless --script res://scripts/check_respawn.gd
 
 ```bash
 godot --headless --script res://scripts/check_ladders.gd
+```
+
+```bash
+godot --headless --script res://scripts/check_jetpack.gd
 ```
 
 ```bash

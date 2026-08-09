@@ -12,12 +12,13 @@ extends PanelContainer
 ## juego, y mandarlo por red le cambiaría los controles al otro en medio de una
 ## partida.
 
-## Si el panel ofrece reasignar teclas y elegir esquema.
+## Si el panel ofrece elegir entre los esquemas armados.
 ##
-## Apagado: los controles quedaron fijos (WASD + mouse) y el panel es para
-## ajustar el **juego**, no la máquina. Todo el armado sigue acá entero para
-## volver a encenderlo con una línea el día que se vuelvan a ofrecer.
-const SHOW_CONTROLS: bool = false
+## Apagado: los controles quedaron fijos (WASD + mouse). Lo que sí se muestra son
+## las teclas marcadas como reasignables en `Controls.ACTIONS` —hoy solo la del
+## jetpack—, porque son las que todavía se están probando. Todo el armado sigue
+## acá entero para volver a encenderlo con una línea.
+const SHOW_SCHEMES: bool = false
 
 const ROW_MIN_WIDTH: float = 330.0
 const Config := preload("res://scripts/game_config.gd")
@@ -64,8 +65,7 @@ func _on_visibility_changed() -> void:
 		return
 
 	_refresh()
-	if SHOW_CONTROLS:
-		_refresh_controls()
+	_refresh_controls()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -170,9 +170,8 @@ func _build() -> void:
 	# Los controles van arriba de los sliders porque son lo que se está probando, y
 	# lo que queda abajo es lo que hay que ir a buscar con el scroll. Con los quince
 	# sliders primero, el esquema de mouse caía abajo del borde y no se encontraba.
-	if SHOW_CONTROLS:
-		_build_controls(column)
-		column.add_child(HSeparator.new())
+	_build_controls(column)
+	column.add_child(HSeparator.new())
 
 	for param in Tuning.PARAMS:
 		# Los ocultos siguen replicándose y leyéndose del archivo; simplemente no
@@ -212,14 +211,15 @@ func _build() -> void:
 ## movimiento seguirían moviéndose entre botones en vez de mover al personaje.
 func _build_controls(column: VBoxContainer) -> void:
 	var title := Label.new()
-	title.text = "Controles (solo esta máquina)"
+	title.text = "Tecla del jetpack (solo esta máquina)"
 	column.add_child(title)
 
-	# Con qué se apunta es lo que decide qué significan las filas de abajo, así que
-	# va arriba de todo. Es un estado y no un botón: lo elige el esquema.
-	_device_label = Label.new()
-	_device_label.add_theme_font_size_override("font_size", 11)
-	column.add_child(_device_label)
+	if SHOW_SCHEMES:
+		# Con qué se apunta es lo que decide qué significan las filas de abajo, así
+		# que va arriba de todo. Es un estado y no un botón: lo elige el esquema.
+		_device_label = Label.new()
+		_device_label.add_theme_font_size_override("font_size", 11)
+		column.add_child(_device_label)
 
 	# Dos pares por fila: siete acciones en una sola columna harían el panel
 	# demasiado largo para leerlo de un vistazo.
@@ -230,6 +230,10 @@ func _build_controls(column: VBoxContainer) -> void:
 
 	for entry in Controls.ACTIONS:
 		var action: String = entry["name"]
+		# Solo las que se pueden reasignar. El resto están fijas y mostrarlas sería
+		# ofrecer un botón que no hace nada.
+		if not entry.get("tunable", false):
+			continue
 
 		var label := Label.new()
 		label.text = entry["label"]
@@ -252,7 +256,7 @@ func _build_controls(column: VBoxContainer) -> void:
 	presets.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_child(presets)
 
-	for index in range(Controls.count()):
+	for index in (range(Controls.count()) if SHOW_SCHEMES else []):
 		var button := Button.new()
 		button.text = Controls.label(index)
 		button.focus_mode = Control.FOCUS_NONE
@@ -292,7 +296,8 @@ func _on_scheme(index: int) -> void:
 
 
 func _refresh_controls() -> void:
-	_device_label.text = "Apuntando con: %s" % _device_name(Controls.aim_device)
+	if _device_label != null:
+		_device_label.text = "Apuntando con: %s" % _device_name(Controls.aim_device)
 
 	for index in range(_scheme_buttons.size()):
 		# El activo queda deshabilitado: es la forma más barata de que se vea

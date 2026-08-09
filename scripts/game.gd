@@ -26,6 +26,34 @@ const SPAWN_POINTS: Array[Vector2] = [
 	Vector2(900, 690),
 ]
 
+## Dónde puede aparecer un jetpack.
+##
+## Puntos elegidos a mano sobre las plataformas, y no coordenadas al azar del
+## mapa: un sorteo libre lo dejaría adentro de la geometría, colgado en el aire o
+## en un rincón al que no se llega. Lo que se sortea es cuál de estos, que es lo
+## que hace falta para que no sea predecible.
+const PICKUP_POINTS: Array[Vector2] = [
+	Vector2(320, 960),    # Platform1
+	Vector2(700, 840),    # Platform2
+	Vector2(1080, 960),   # Platform3
+	Vector2(1450, 830),   # Platform4
+	Vector2(1820, 950),   # Platform5
+	Vector2(2200, 820),   # Platform6
+	Vector2(900, 690),    # Platform7
+	Vector2(1650, 680),   # Platform8
+	Vector2(1280, 540),   # Platform9
+	Vector2(620, 660),    # Platform10, arriba de la escalera
+	Vector2(2280, 600),   # Platform11, arriba de la escalera
+	Vector2(1230, 360),   # Platform12, la más alta
+	Vector2(500, 1130),   # suelo
+	Vector2(2000, 1130),  # suelo
+]
+
+## Segundos que faltan para que aparezca el próximo, y un contador para darles
+## nombre único a los nodos.
+var _pickup_seconds_left: float = 0.0
+var _pickup_serial: int = 0
+
 ## Ids de los bots vivos. Son negativos para no poder chocar nunca con un peer.
 var _bot_ids: Array[int] = []
 var _next_bot_id: int = 0
@@ -57,6 +85,7 @@ var _last_host: String = ""
 var _tried_ports: Array[int] = []
 
 @onready var _players: Node2D = $Players
+@onready var _pickups: Node2D = $Pickups
 @onready var _spawner: MultiplayerSpawner = $MultiplayerSpawner
 @onready var _menu: Control = $UI/Menu
 @onready var _address: LineEdit = $UI/Menu/Address
@@ -106,6 +135,7 @@ func _ready() -> void:
 	print("[net] build ", GameVersion.full())
 
 	_spawner.spawn_function = _spawn_player
+	$PickupSpawner.spawn_function = _spawn_pickup
 	$UI/Menu/HostButton.pressed.connect(func(): host())
 	$UI/Menu/JoinButton.pressed.connect(func(): join(_address.text))
 
@@ -132,6 +162,7 @@ func _ready() -> void:
 ## que hace falta para probar los otros.
 func _enter_tree() -> void:
 	Controls.apply(Controls.DEFAULT_SCHEME)
+	Controls.load_tunable()
 	Controls.apply_cmdline()
 	_apply_window_mode()
 
@@ -162,6 +193,7 @@ func _process(delta: float) -> void:
 
 	if _is_networked() and multiplayer.is_server():
 		_watch_tickrate()
+		_tick_pickups(delta)
 
 	# Va antes del corte por aviso: el marcador es información permanente y no
 	# tiene por qué congelarse mientras se muestra un mensaje pasajero.
@@ -257,6 +289,7 @@ func _spawn_player(data: Dictionary) -> Node:
 
 func _on_server_start() -> void:
 	Tuning.apply_cmdline()
+	_schedule_pickup()
 
 	# El host también juega, salvo que sea un servidor dedicado.
 	if not _dedicated:
@@ -613,6 +646,103 @@ func sync_bots() -> void:
 		])
 
 
+# ---------------------------------------------------------------------------
+# Jetpacks tirados en el mapa
+# ---------------------------------------------------------------------------
+
+const JETPACK_PICKUP: PackedScene = preload("res://scenes/jetpack_pickup.tscn")
+
+
+## Corre en todos los peers con los mismos datos, igual que el spawn de un
+## jugador. Va por MultiplayerSpawner y no por un RPC suelto porque así un
+## cliente que entra a mitad de partida recibe los que ya están en el piso, que
+## con un aviso puntual se habría perdido.
+func _spawn_pickup(data: Dictionary) -> Node:
+	var pickup := JETPACK_PICKUP.instantiate()
+	pickup.name = "Jetpack%d" % int(data["serial"])
+	pickup.position = data["position"]
+	return pickup
+
+
+## Sortea cuándo aparece el próximo. El intervalo es aleatorio y no fijo para que
+## nadie pueda pararse en el punto de aparición a esperar el reloj.
+func _schedule_pickup() -> void:
+	var low := minf(Tuning.jetpack_spawn_min, Tuning.jetpack_spawn_max)
+	var high := maxf(Tuning.jetpack_spawn_min, Tuning.jetpack_spawn_max)
+	_pickup_seconds_left = randf_range(low, high)
+
+
+## Reloj de aparición y detección de quién lo levantó. Solo en el servidor.
+func _tick_pickups(delta: float) -> void:
+	_collect_pickups()
+
+	_pickup_seconds_left -= delta
+	if _pickup_seconds_left > 0.0:
+		return
+
+	_schedule_pickup()
+
+	if _pickups.get_child_count() >= int(Tuning.jetpack_max_items):
+		return
+
+	# No dos en el mismo lugar: quedarían encimados y se levantarían los dos de
+	# una pasada.
+	var taken: Array[Vector2] = []
+	for pickup in _pickups.get_children():
+		taken.append(pickup.position)
+
+	var free_points := PICKUP_POINTS.filter(func(p): return not taken.has(p))
+	if free_points.is_empty():
+		return
+
+	_pickup_serial += 1
+	$PickupSpawner.spawn({
+		"serial": _pickup_serial,
+		"position": free_points[randi() % free_points.size()],
+	})
+
+
+## Quién tocó qué. Lo resuelve solo el servidor, como el daño: es el único que
+## puede decidir sin que dos máquinas se contradigan sobre quién llegó primero.
+func _collect_pickups() -> void:
+	for pickup in _pickups.get_children():
+		if pickup.is_queued_for_deletion():
+			continue
+
+		var rect: Rect2 = pickup.pickup_rect()
+		for node in _players.get_children():
+			var player := node as Player
+			# Un muerto esperando reaparecer está quieto y oculto en su punto de
+			# aparición: sin este filtro juntaría lo que le caiga cerca.
+			if player == null or player.dead or player.is_queued_for_deletion():
+				continue
+
+			# [b]Los bots no lo levantan, por ahora.[/b] No saben usarlo salvo
+			# para frenar una caída, así que con nueve dando vueltas se llevarían
+			# casi todos los que aparecen y quedaría imposible probar la mecánica.
+			# Es una decisión de esta etapa, no del juego: cuando los bots tengan
+			# criterio para volar, se saca esta línea y compiten de igual a igual.
+			if player.name.to_int() < 0:
+				continue
+
+			if not rect.intersects(player.hitbox_at_tick(NetworkTime.tick)):
+				continue
+
+			# Ya tenía uno: se le rellena el tanque y se consume igual.
+			player.give_jetpack()
+			despawn_pickup.rpc(String(pickup.name))
+			break
+
+
+## Saca el objeto de todas las pantallas. Tolera que ya no esté, igual que el
+## despawn de un proyectil.
+@rpc("authority", "call_local", "reliable")
+func despawn_pickup(pickup_name: String) -> void:
+	var pickup := _pickups.get_node_or_null(NodePath(pickup_name))
+	if pickup != null:
+		pickup.queue_free()
+
+
 ## Efectos visuales. Los anuncia el servidor y los dibuja cada cliente por su
 ## cuenta: si algo de esto fallara, la partida sigue igual.
 const DEATH_BURST: PackedScene = preload("res://scenes/death_burst.tscn")
@@ -838,10 +968,11 @@ func _log_positions_on_tick(_delta: float, tick: int) -> void:
 
 	var report := PackedStringArray()
 	for player in _players.get_children():
-		report.append("%s=(%.1f, %.1f) hp=%d impactos=%d(hs=%d) bajas=%d arma=%s" % [
+		report.append("%s=(%.1f, %.1f) hp=%d impactos=%d(hs=%d) bajas=%d arma=%s%s" % [
 			player.name, player.position.x, player.position.y,
 			player.health, player.hits_taken, player.headshots_taken, player.kills,
 			player.weapon_def()["id"],
+			" jp=%.1f" % player.jetpack_fuel if player.has_jetpack else "",
 		])
 	var ajustes := Tuning.describe_changes()
 	print("[netcheck] tick=%d %s | balas=%d | %s%s" % [

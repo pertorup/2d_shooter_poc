@@ -6,6 +6,10 @@ extends RichTextLabel
 ## instante y no espera el viaje al servidor. Si el servidor no está de acuerdo,
 ## la corrección llega por `Weapon._sync_weapon` y el número se acomoda solo.
 ##
+## El combustible del jetpack no está acá: es una barra dibujada aparte
+## (jetpack_gauge.gd). Contar caracteres `=` no sirve para algo que hay que mirar
+## de reojo mientras se vuela y se dispara.
+##
 ## [b]La reserva es infinita a propósito.[/b] En esta etapa hay cargador, hay que
 ## recargar y quedarse en seco cuesta, pero no hay que administrar munición: eso
 ## necesita pickups, y todavía no es lo que se está probando. El "∞" está para que

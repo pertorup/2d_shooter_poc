@@ -298,6 +298,34 @@ func set_climbing(climbing: bool, phase: float) -> void:
 	_apply_pose()
 
 
+## Pone o saca la mochila del jetpack. [param scene] en null la saca.
+##
+## Va por el slot "back", que ya está ubicado y con el z_index puesto para quedar
+## detrás del torso: colgar algo ahí no requiere tocar nada del cuerpo.
+func set_jetpack(scene: PackedScene) -> void:
+	var slot: RigSlot = _slots.get(&"back")
+	if slot == null:
+		return
+
+	# Volver a colgar la misma escena reiniciaría las partículas en cada cambio
+	# de estado que pase por acá.
+	if scene == null:
+		slot.clear()
+	elif slot.is_empty():
+		slot.attach(scene)
+
+
+## Prende o apaga el fuego del jetpack. Si no hay mochila puesta no hace nada.
+func set_thrusting(thrusting: bool) -> void:
+	var slot: RigSlot = _slots.get(&"back")
+	if slot == null:
+		return
+
+	var pack := slot.current()
+	if pack != null and pack.has_method("set_thrusting"):
+		pack.set_thrusting(thrusting)
+
+
 ## Achata el dibujo contra el piso. La postura la resuelve la simulación: acá
 ## llega ya decidida, igual que el apuntado.
 func set_crouched(crouched: bool) -> void:

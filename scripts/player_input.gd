@@ -46,6 +46,17 @@ var shoot: bool = false
 ## querer al pasar por delante.
 var up: bool = false
 
+## Acelerador del jetpack, sostenido mientras la tecla esté apretada.
+##
+## Tecla propia y no la del salto: el jetpack ahora funciona **también apoyado en
+## el piso**, así que compartir tecla con el salto obligaría a elegir cuál gana en
+## el único momento en que los dos tienen sentido. Con una tecla aparte, W salta
+## y la barra despega, y se pueden usar juntas.
+##
+## Es la única tecla que el panel de ajustes deja reasignar hoy: es lo que se está
+## probando y todavía no está decidida.
+var jetpack: bool = false
+
 ## Pedido de recarga, sostenido mientras la tecla esté apretada.
 ##
 ## Viaja por el mismo canal que el resto del input, y no por un RPC suelto, para
@@ -158,6 +169,7 @@ func _gather() -> void:
 	# La misma tecla que el salto, pero sin consumir: ver `up`.
 	up = Input.is_action_pressed("jump")
 	crouch = Input.is_action_pressed("crouch")
+	jetpack = Input.is_action_pressed("jetpack")
 
 	_sync_aim_settings()
 
@@ -347,8 +359,26 @@ func _dry() -> bool:
 	return _player.weapon.state.ammo() <= 0
 
 
+## Un bot con jetpack lo usa para no estrellarse, y nada más.
+##
+## Es todo el criterio que tiene: no sabe buscar altura ni perseguir volando. En
+## una partida normal esto no corre nunca porque los bots no levantan jetpacks
+## (ver `Game._collect_pickups`); existe para que "--jetpack" muestre el vuelo y
+## el fuego sin necesidad de que haya alguien al teclado.
+const BOT_FALL_SPEED: float = 150.0
+
+
+func _brakes_fall() -> bool:
+	return (
+		_player.has_jetpack
+		and _player.jetpack_fuel > 0.0
+		and _player.velocity.y > BOT_FALL_SPEED
+	)
+
+
 func _gather_bot() -> void:
 	reload = _dry()
+	jetpack = _brakes_fall()
 
 	if _is_erratic:
 		_gather_erratic()
@@ -413,6 +443,7 @@ var _reverse_until: int = -1
 ## carga darían números que no se parecen a una partida real.
 func _gather_simulated() -> void:
 	reload = _dry()
+	jetpack = _brakes_fall()
 
 	var target := _current_target()
 	if target == null:

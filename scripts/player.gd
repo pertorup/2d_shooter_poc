@@ -12,7 +12,9 @@ const MAX_HEALTH: int = 100
 const Parts := preload("res://scripts/body_parts.gd")
 
 ## Estado que manda el servidor y el cliente predice localmente.
-const STATE_PROPERTIES: Array[String] = [":position", ":velocity", ":on_ladder"]
+const STATE_PROPERTIES: Array[String] = [
+	":position", ":velocity", ":on_ladder", ":has_jetpack", ":jetpack_fuel",
+]
 
 ## Estado que manda el servidor sin predicción. La vida y las bajas no pueden ir
 ## por rollback: ocurren fuera de la simulación del tick, y el rollback
@@ -23,7 +25,7 @@ const SYNCED_PROPERTIES: Array[String] = [
 
 ## Input que manda el cliente dueño del personaje.
 const INPUT_PROPERTIES: Array[String] = [
-	"Input:movement", "Input:jump", "Input:crouch", "Input:aim", "Input:shoot", "Input:reload", "Input:up",
+	"Input:movement", "Input:jump", "Input:crouch", "Input:aim", "Input:shoot", "Input:reload", "Input:up", "Input:jetpack",
 ]
 
 ## Se interpola entre ticks para que el movimiento no se vea a 60 pasos por
@@ -166,6 +168,40 @@ var _half_extents: Vector2 = Vector2(16, 24)
 var on_ladder: bool = false
 
 const Climbing := preload("res://scripts/climbing.gd")
+const Jetpack := preload("res://scripts/jetpack.gd")
+const JETPACK_RIG: PackedScene = preload("res://scenes/jetpack_rig.tscn")
+
+## Si lleva un jetpack puesto, y cuánto combustible le queda en segundos.
+##
+## [b]Los dos van por rollback, igual que `on_ladder`.[/b] Deciden si hay
+## gravedad o empuje, así que el cliente y el servidor tienen que coincidir para
+## el mismo tick: si no, uno tendría al personaje volando y el otro cayéndose, y
+## eso ninguna corrección posterior lo arregla.
+##
+## Que sean estado de rollback tiene una consecuencia: **no se pueden escribir
+## desde afuera de la simulación**. Levantar uno lo decide el servidor fuera del
+## tick, así que se agenda en `_pickup_pending` y lo aplica `_rollback_tick`, el
+## mismo camino que usa el respawn.
+var has_jetpack: bool = false:
+	set(value):
+		if value == has_jetpack:
+			return
+
+		has_jetpack = value
+		# El setter corre en cada restauración del rollback, así que solo se toca
+		# el dibujo cuando el valor cambia de verdad.
+		if is_node_ready():
+			_refresh_jetpack()
+
+var jetpack_fuel: float = 0.0
+
+## Levantó uno y hay que aplicarlo en el próximo tick simulado. Lo pone el
+## servidor; ver arriba por qué no se aplica en el acto.
+var _pickup_pending: bool = false
+
+## Si este tick el jetpack está empujando. Es derivado y solo mueve el fuego: no
+## viaja ni por estado ni por rollback, cada máquina lo saca del mismo input.
+var _thrusting: bool = false
 
 ## Zonas de agarre del escenario, en coordenadas de mundo.
 ##
@@ -274,7 +310,9 @@ func _ready() -> void:
 	# que un personaje se distinga del fondo y de los demás.
 	$Visuals/Aura.color = tint.lightened(0.35)
 	_refresh_weapon()
+	_refresh_jetpack()
 	_request_cmdline_weapon.call_deferred()
+	_request_cmdline_jetpack.call_deferred()
 
 	# La cámara solo se enciende en la máquina del dueño; los demás personajes
 	# traen la suya apagada. En un servidor dedicado no se enciende ninguna.
@@ -463,8 +501,20 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 		position = _respawn_to
 		velocity = Vector2.ZERO
 		_respawn_to = null
+		# El jetpack se pierde al morir. Sin eso, a los pocos minutos lo tendrían
+		# todos y los que aparecen en el mapa dejarían de ser un objetivo por el
+		# que valga la pena pelear.
+		has_jetpack = false
+		jetpack_fuel = 0.0
 		force_update_transform()
 		return
+
+	# Levantado en el tick anterior: se aplica adentro de la simulación porque es
+	# estado de rollback. Ver `has_jetpack`.
+	if _pickup_pending:
+		_pickup_pending = false
+		has_jetpack = true
+		jetpack_fuel = Tuning.jetpack_fuel
 
 	# Un muerto no se mueve ni le pega la gravedad: se queda quieto en el punto
 	# de aparición, oculto, hasta que le toque volver. Sin esto se caería del
@@ -562,6 +612,7 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 	# El ciclo de trepado sale de la altura, no de un reloj: así se detiene solo
 	# cuando el jugador suelta la tecla y se queda quieto en la escalera.
 	_rig.set_climbing(on_ladder, position.y / 48.0)
+	_rig.set_thrusting(_thrusting)
 
 	# El cargador y la recarga avanzan en todas las máquinas, con el mismo input
 	# y los mismos ticks. El servidor sigue siendo el que decide si un disparo
@@ -741,6 +792,34 @@ func head_hitbox_at_tick(tick: int) -> Rect2:
 	return Rect2(crouched_center - size * 0.5, size)
 
 
+## Le da un jetpack, o le rellena el que ya tiene. Solo el servidor: es el único
+## que decide quién levantó qué.
+##
+## No escribe el estado en el acto aunque podría: `has_jetpack` y `jetpack_fuel`
+## son estado de rollback, y escribirlos desde afuera de la simulación los deja
+## expuestos a que la próxima re-simulación restaure el valor viejo y borre el
+## pickup. Es exactamente el motivo por el que el respawn también se agenda.
+func give_jetpack() -> void:
+	if not multiplayer.is_server():
+		return
+
+	_pickup_pending = true
+
+
+## Fracción del tanque, para la barra del HUD.
+func jetpack_level() -> float:
+	return Jetpack.level(jetpack_fuel, Tuning.jetpack_fuel)
+
+
+## Pone o saca la mochila del dibujo. Corre en todas las máquinas, disparado por
+## el estado de rollback, así que un rival con jetpack se le ve a todo el mundo.
+func _refresh_jetpack() -> void:
+	if _rig == null:
+		return
+
+	_rig.set_jetpack(JETPACK_RIG if has_jetpack else null)
+
+
 ## Estadísticas del arma equipada: daño, cadencia, alcance y de dónde sale la
 ## bala. Las lee tanto el arma como la bala.
 func weapon_def() -> Dictionary:
@@ -794,6 +873,17 @@ func _request_cmdline_weapon() -> void:
 		return
 
 	_ask_for_weapon(args[idx + 1].to_int())
+
+
+## "--jetpack" arranca la partida con todos equipados. Es para probar el vuelo
+## sin tener que esperar a que aparezca uno y correr a buscarlo, y es además la
+## única forma de ver a un bot volando: normalmente no los levantan.
+func _request_cmdline_jetpack() -> void:
+	if not multiplayer.is_server():
+		return
+
+	if OS.get_cmdline_user_args().has("--jetpack"):
+		give_jetpack()
 
 
 ## Solo tiene efecto en el servidor: la vida es estado autoritativo.
@@ -874,6 +964,9 @@ func respawn() -> void:
 
 	health = roundi(Tuning.max_health)
 	dead = false
+	# El flag de prueba tiene que reponerlo: si no, a los pocos minutos ya nadie
+	# tiene uno —se pierden al morir— y deja de servir para lo que existe.
+	_request_cmdline_jetpack()
 
 
 ## Muestra u oculta el personaje según esté vivo o muerto, y lo deja listo para
@@ -899,6 +992,9 @@ func _apply_death_state() -> void:
 	_visual_error = Vector2.ZERO
 	_visuals.position = Vector2.ZERO
 	weapon.on_respawn()
+	# Murió sin jetpack: hay que sacarle la mochila del dibujo. El estado ya lo
+	# limpió el tick del respawn, pero el setter no corre si el valor no cambió.
+	_refresh_jetpack()
 
 
 ## Contacto con el piso derivado únicamente de la posición.
@@ -1085,8 +1181,25 @@ func _set_crouched(value: bool) -> void:
 func _apply_gravity(delta: float) -> void:
 	if _is_grounded() and input.jump:
 		# Tuning lo guarda positivo para que el slider sea intuitivo.
+		_thrusting = false
 		velocity.y = -Tuning.jump_velocity
 		return
+
+	# El jetpack reemplaza a la gravedad mientras empuja, no se le suma: si se
+	# sumaran, el techo de velocidad dependería de cuánta gravedad hubiera y
+	# ajustar uno de los dos números movería el otro.
+	#
+	# Solo en el aire, que es lo que separa las tres cosas que hace W: en una
+	# escalera trepa, en el piso salta, en el aire vuela.
+	if Jetpack.can_thrust(has_jetpack, jetpack_fuel, input.jetpack):
+		_thrusting = true
+		jetpack_fuel = Jetpack.burn(jetpack_fuel, delta)
+		velocity.y = Jetpack.climb_velocity(
+			velocity.y, delta, Tuning.jetpack_speed, Tuning.jetpack_accel
+		)
+		return
+
+	_thrusting = false
 
 	# Apoyado en el piso la gravedad se acumula un tick y move_and_slide la
 	# cancela contra el suelo, que es lo que mantiene el contacto estable.

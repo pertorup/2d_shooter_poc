@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/weapon_hud.gd" id="5_whud"]
 [ext_resource type="Script" path="res://scripts/respawn_notice.gd" id="6_resp"]
 [ext_resource type="Script" path="res://scripts/ladder.gd" id="7_lad"]
+[ext_resource type="Script" path="res://scripts/jetpack_gauge.gd" id="8_gauge"]
 
 [sub_resource type="Gradient" id="Gradient_light"]
 offsets = PackedFloat32Array(0, 0.45, 1)
@@ -296,6 +297,12 @@ color = Color(0.3529412, 0.41960785, 0.49019608, 1)
 [node name="MultiplayerSpawner" type="MultiplayerSpawner" parent="." unique_id=1809820830]
 spawn_path = NodePath("../Players")
 
+[node name="Pickups" type="Node2D" parent="."]
+
+[node name="PickupSpawner" type="MultiplayerSpawner" parent="."]
+_spawnable_scenes = PackedStringArray("res://scenes/jetpack_pickup.tscn")
+spawn_path = NodePath("../Pickups")
+
 [node name="Projectiles" type="Node2D" parent="." unique_id=656402041]
 
 [node name="UI" type="CanvasLayer" parent="." unique_id=1009864238]
@@ -502,3 +509,18 @@ position = Vector2(1230, 360)
 energy = 1.3
 texture = SubResource("GradientTexture2D_light")
 texture_scale = 0.85
+
+[node name="JetpackGauge" type="Control" parent="UI"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -260.0
+offset_top = -212.0
+offset_right = -30.0
+offset_bottom = -184.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+script = ExtResource("8_gauge")

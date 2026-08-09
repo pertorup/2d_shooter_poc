@@ -82,12 +82,26 @@ func set_ammo(value: int) -> void:
 		magazines[slot] = maxi(0, value)
 
 
+## Si una recarga en curso se puede cortar disparando.
+##
+## Solo las de bala por bala. La diferencia no es caprichosa: cargando de a una,
+## cada bala queda **en la recámara apenas entra**, así que en cualquier momento
+## hay un arma cargada en la mano y negarse a disparar sería absurdo. Una recarga
+## completa, en cambio, es un cargador afuera: no hay nada que disparar hasta que
+## termine.
+##
+## Es también lo que hace que la escopeta se juegue distinto — se rellena entre
+## tiro y tiro, sin tener que elegir entre estar cargado o estar listo.
+static func interruptible(def: Dictionary) -> bool:
+	return def["reload_per_shell"]
+
+
 ## Si el arma equipada puede disparar en [param tick].
 ##
-## No se puede disparar recargando: es la regla que le da peso a quedarse sin
-## balas. Lo demás es cadencia y cargador.
+## Recargando de a una se puede disparar mientras haya al menos una bala; con
+## recarga completa no, hasta que termine. Lo demás es cadencia y cargador.
 func can_fire(tick: int, def: Dictionary) -> bool:
-	if state == RELOADING:
+	if state == RELOADING and not interruptible(def):
 		return false
 
 	if ammo() <= 0:
@@ -99,6 +113,13 @@ func can_fire(tick: int, def: Dictionary) -> bool:
 ## Descuenta la bala y arranca el enfriamiento. Se llama **después** de que el
 ## disparo se dio por bueno, nunca antes.
 func note_fire(tick: int, _def: Dictionary) -> void:
+	# Disparar corta la recarga en el acto. Lo que ya entró se queda —cada bala se
+	# acredita al entrar— así que cortar no pierde nada, y tener que esperar a que
+	# terminara de llenarse para poder tirar es justo lo que se quiere evitar.
+	# Soltando y volviendo a apretar R, sigue desde donde quedó.
+	if state == RELOADING:
+		reload_ends = NEVER
+
 	set_ammo(ammo() - 1)
 	_set_fired_tick(tick)
 	state = FIRING

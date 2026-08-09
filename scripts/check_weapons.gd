@@ -218,6 +218,30 @@ func _check_shell_reload() -> void:
 		])
 	_check(state.state != WeaponState.RELOADING, "al llenarse deja de recargar")
 
+	# [b]Lo pedido: disparar en el medio de la recarga.[/b] Con una bala adentro ya
+	# se puede tirar, y el tiro corta la recarga en ese instante.
+	state.set_ammo(0)
+	state.request_reload(3000, shotgun)
+	_check(not state.can_fire(3000, shotgun), "en seco y recargando todavía no puede disparar")
+
+	state.advance(3000 + step, shotgun)
+	_check(state.ammo() == 1, "entra la primera bala")
+	_check(state.can_fire(3000 + step, shotgun),
+		"con una bala en la recámara ya puede disparar sin esperar el resto")
+
+	state.note_fire(3000 + step, shotgun)
+	_check(state.state != WeaponState.RELOADING, "y disparar corta la recarga")
+	_check(state.ammo() == 0, "gastando la bala que había entrado")
+
+	# Que la recarga completa siga siendo atómica: ahí el cargador está afuera.
+	var rifle := weapons.get_def(3)
+	state.select(3, 4000)
+	state.set_ammo(5)
+	state.request_reload(4000, rifle)
+	_check(not state.can_fire(4000, rifle),
+		"con recarga completa NO se puede disparar aunque queden balas")
+	state.select(2, 4100)
+
 	# Cortar a la mitad: lo que ya entró se queda.
 	state.set_ammo(0)
 	state.request_reload(2000, shotgun)

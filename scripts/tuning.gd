@@ -29,6 +29,12 @@ const PARAMS: Array[Dictionary] = [
 	{"name": "jump_velocity", "label": "Fuerza salto", "min": 200.0, "max": 1400.0, "step": 20.0},
 	{"name": "crouch_speed_scale", "label": "Velocidad agachado", "min": 0.1, "max": 1.0, "step": 0.1},
 	{"name": "climb_speed", "label": "Velocidad escalera", "min": 40.0, "max": 600.0, "step": 10.0},
+	{"name": "jetpack_speed", "label": "Jetpack: tope", "min": 60.0, "max": 900.0, "step": 20.0},
+	{"name": "jetpack_accel", "label": "Jetpack: empuje", "min": 200.0, "max": 6000.0, "step": 100.0},
+	{"name": "jetpack_fuel", "label": "Jetpack: tanque (s)", "min": 0.5, "max": 15.0, "step": 0.5},
+	{"name": "jetpack_spawn_min", "label": "Jetpack: espera min", "min": 2.0, "max": 120.0, "step": 1.0},
+	{"name": "jetpack_spawn_max", "label": "Jetpack: espera max", "min": 2.0, "max": 180.0, "step": 1.0},
+	{"name": "jetpack_max_items", "label": "Jetpack: max en mapa", "min": 0.0, "max": 8.0, "step": 1.0},
 	{"hidden": true, "name": "aim_speed", "label": "Velocidad de mira", "min": 45.0, "max": 720.0, "step": 15.0},
 	{"hidden": true, "name": "aim_screen_rotation", "label": "Mira: giro fijo", "min": 0.0, "max": 1.0, "step": 1.0},
 	{"hidden": true, "name": "aim_mouse_free", "label": "Mouse: mira libre", "min": 0.0, "max": 1.0, "step": 1.0},
@@ -59,6 +65,29 @@ var crouch_speed_scale: float = 0.4
 ## —no se puede esquivar mientras se está en ella— y si subir fuera tan rápido
 ## como correr no habría ninguna razón para no usarlas todo el tiempo.
 var climb_speed: float = 200.0
+
+## Techo de velocidad de ascenso del jetpack, en px/s. Menos que la velocidad de
+## un salto (700) a propósito: el jetpack da altura sostenida, no un impulso.
+var jetpack_speed: float = 360.0
+
+## Cuánto tarda en llegar a ese techo, en px/s². Es lo que hace que despegar se
+## sienta como un empuje que crece y no como un interruptor.
+var jetpack_accel: float = 1500.0
+
+## Tamaño del tanque, en segundos de uso continuo. Corto a propósito: el jetpack
+## es para una jugada —cruzar, sorprender desde arriba, escaparse— y no para
+## quedarse flotando arriba del mapa, que sería imposible de disputar.
+var jetpack_fuel: float = 3.0
+
+## Cada cuánto aparece uno en el mapa, en segundos. El intervalo se sortea entre
+## estos dos para que no sea predecible: si apareciera siempre a los 30 s, la
+## partida se convertiría en esperar el reloj parado en el punto de aparición.
+var jetpack_spawn_min: float = 10.0
+var jetpack_spawn_max: float = 60.0
+
+## Cuántos puede haber a la vez sin juntar. Sin tope se acumularían solos si
+## nadie los levanta y dejarían de ser un objetivo por el que pelear.
+var jetpack_max_items: float = 3.0
 
 ## Velocidad de barrido de la mira, en grados por segundo. Con 180, ir de la
 ## horizontal al recto arriba lleva medio segundo.

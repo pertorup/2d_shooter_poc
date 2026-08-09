@@ -31,11 +31,12 @@ frames: dos máquinas con distinto framerate simulan idéntico.
 En `player.gd`, tres categorías con reglas distintas:
 
 ```gdscript
-STATE_PROPERTIES  = [":position", ":velocity", ":on_ladder"]          # rollback
+STATE_PROPERTIES  = [":position", ":velocity", ":on_ladder",           # rollback
+                     ":has_jetpack", ":jetpack_fuel"]
 SYNCED_PROPERTIES = [":health", ":kills", ":weapon_index",           # sin predicción
                      ":dead", ":respawn_tick"]
 INPUT_PROPERTIES  = ["Input:movement", "Input:jump", "Input:up", "Input:crouch",
-                     "Input:aim", "Input:shoot", "Input:reload"]
+                     "Input:aim", "Input:shoot", "Input:reload", "Input:jetpack"]
 INTERPOLATED_PROPERTIES = [":position"]                              # solo visual
 ```
 
@@ -363,6 +364,67 @@ balas sin tener que zapatearla.
 
 ---
 
+## Jetpack
+
+Aparece cada 10-60 s en uno de los puntos previstos del mapa, se levanta pasando
+por encima y se pierde al morir. Vuela mientras se sostenga W **en el aire**, con
+un tanque que se mide en segundos de uso.
+
+### Tecla propia, y por qué dejó de importar dónde estás
+
+El acelerador es la barra espaciadora, no W. Mientras compartía tecla con el
+salto había que decidir cuál ganaba, y la respuesta era "en el aire vuela, en el
+piso salta". Con tecla propia esa pregunta desaparece: el jetpack anda apretado
+—en el piso o en el aire— y se corta al soltar, y despegar desde el suelo es lo
+que uno espera de un jetpack. W quedó solo para saltar y trepar.
+
+Es además la única tecla que el panel de ajustes deja reasignar. Los controles
+están fijos, pero esta todavía se está probando: alcanza con marcar la acción
+como `tunable` en `Controls.ACTIONS` para que aparezca en F1, y lo que el jugador
+elija se guarda y se le devuelve al arrancar sin revivir un esquema entero.
+
+### Lo que fue tres cosas en la misma tecla
+
+W ya hacía dos: saltar en el piso y trepar en una escalera. Ahora hace una
+tercera, y lo único que las separa es dónde está el personaje —en una escalera
+trepa, apoyado salta, en el aire vuela—. El empuje pide además la señal
+**sostenida** (`up`), no el flanco, por el mismo motivo que trepar: dura mientras
+la tecla esté apretada.
+
+El empuje **reemplaza** a la gravedad mientras dura, no se le suma. Sumándolos, el
+techo de velocidad dependería de cuánta gravedad hubiera configurada y mover uno
+de los dos números movería el otro sin que se note.
+
+La velocidad crece con `move_toward` hasta un techo en vez de fijarse de una: es
+lo que hace que despegar se sienta como un empuje y no como un interruptor, y lo
+que permite vuelos cortos y controlados. Y como `move_toward` parte de la
+velocidad actual, empujar en plena caída la frena en vez de ignorarla.
+
+### El pickup no se puede aplicar donde se decide
+
+`has_jetpack` y `jetpack_fuel` van por **rollback**, como `on_ladder`: deciden si
+hay gravedad o empuje, y si el cliente y el servidor no coincidieran para el mismo
+tick, uno tendría al personaje volando y el otro cayéndose.
+
+Eso trae la restricción de siempre: **no se pueden escribir desde afuera de la
+simulación**. El que decide quién levantó el objeto es el servidor, y lo decide
+fuera del tick; si escribiera el estado ahí, la próxima re-simulación restauraría
+el valor viejo y el jetpack se perdería solo unos cuadros después de levantarlo.
+Por eso se agenda en `_pickup_pending` y lo aplica `_rollback_tick`, el mismo
+camino que ya usaba el respawn.
+
+> `check_jetpack.gd` lo comprueba dejando correr el tick loop de verdad veinte
+> cuadros después del pickup. Es la única forma de verlo: llamando
+> `_rollback_tick` a mano el estado nunca llega al historial de netfox y la
+> prueba pasa igual estando mal.
+
+El objeto en el piso no se predice del lado del cliente a propósito. Un disparo
+mal predicho cuesta una bala; un jetpack mal predicho se ve como que lo
+levantaste y te lo sacaron. Se prefiere que aparezca en el HUD un viaje más tarde
+y que sea cierto.
+
+---
+
 ## Escaleras
 
 Zonas verticales, **sin cuerpo de física**: por eso se puede pasar corriendo por
@@ -415,6 +477,17 @@ sostenerla— mientras bajar con S fluía, porque `crouch` siempre fue sostenida
 > salteaban `_gather()`, que es exactamente donde está la diferencia.
 > `check_ladders.gd` ahora aprieta la tecla de verdad y mira las dos señales
 > después de dos gathers seguidos.
+
+### Recargar de a una no bloquea el arma
+
+Una recarga bala por bala **se puede cortar disparando**, mientras haya al menos
+una en la recámara; una recarga completa no. La diferencia no es caprichosa:
+cargando de a una, cada bala queda cargada apenas entra, así que en cualquier
+momento hay un arma lista en la mano. Una recarga completa es un cargador afuera,
+y ahí no hay nada que disparar hasta que termine.
+
+Es lo que hace que la escopeta se juegue distinto del resto: se rellena entre
+tiro y tiro sin tener que elegir entre estar cargado o estar listo.
 
 ### Trepar no interrumpe nada
 
