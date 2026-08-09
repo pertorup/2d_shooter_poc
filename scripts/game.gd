@@ -126,10 +126,12 @@ func _ready() -> void:
 ## _ready antes que el padre: el panel de ajustes se arma leyendo qué tecla tiene
 ## cada acción, y desde _ready llegaríamos tarde y mostraría las de fábrica.
 ##
-## Primero lo guardado y después la línea de comandos, para que "--scheme" pise el
-## archivo y no al revés.
+## Se aplica siempre el esquema de fábrica y **no se lee el archivo guardado**:
+## los controles están fijos por ahora y el panel ya no los ofrece. El porqué
+## está en `Controls.DEFAULT_SCHEME`. "--scheme N" lo sigue pisando, que es lo
+## que hace falta para probar los otros.
 func _enter_tree() -> void:
-	Controls.load_saved()
+	Controls.apply(Controls.DEFAULT_SCHEME)
 	Controls.apply_cmdline()
 	_apply_window_mode()
 

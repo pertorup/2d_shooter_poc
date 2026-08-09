@@ -150,8 +150,14 @@ Funciona y está verificado punta a punta:
 - Predicción del cliente, reconciliación, compensación de lag
 - Chequeo de versión con rechazo explícito
 - Marcador de bajas, cámara por jugador, mira
-- Controles sin mouse: flechas para moverse (arriba salta, abajo se agacha),
-  WASD para apuntar en 8 direcciones, espacio para disparar, R para recargar
+- Controles fijos: WASD para moverse (W salta, S se agacha), mira libre con el
+  mouse, clic izquierdo para disparar, R para recargar. El panel F1 ya no ofrece
+  reasignarlos ni cambiar de esquema, y los parámetros de apuntado quedaron
+  ocultos: la decisión está tomada. Todo el sistema sigue entero por debajo
+  (`Controls.SCHEMES`, `--scheme N`) para volver a ofrecerlo cuando haga falta
+- Escaleras colgantes a tres plataformas elevadas. Se pasa corriendo por delante
+  sin engancharse; W sube, S baja, soltar la tecla frena, A o D suelta, y se
+  puede disparar trepando
 - Seis slots de arma (teclas 1 a 6) con cinco armas y el sexto libre: pistola,
   SMG, escopeta, rifle y lanzacohetes, cada una con su cargador, su cadencia, su
   recarga y su retroceso. Munición de reserva infinita a propósito: hay que
@@ -192,6 +198,10 @@ godot --headless --script res://scripts/check_weapon_switch.gd
 
 ```bash
 godot --headless --script res://scripts/check_respawn.gd
+```
+
+```bash
+godot --headless --script res://scripts/check_ladders.gd
 ```
 
 ```bash

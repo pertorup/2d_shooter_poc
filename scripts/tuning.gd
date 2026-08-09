@@ -17,15 +17,22 @@ const Config := preload("res://scripts/game_config.gd")
 
 ## Descripción de cada parámetro para que el panel se arme solo. Agregar uno acá
 ## alcanza para que aparezca en pantalla y se replique.
+##
+## `"hidden": true` lo saca del panel **sin sacarlo del sistema**: se sigue
+## leyendo del archivo, se sigue replicando y se sigue pudiendo tocar con
+## "--tune nombre=valor". Es para los que hoy no se ajustan porque la decisión ya
+## está tomada —los cuatro del apuntado, ahora que los controles quedaron fijos—
+## y que estorbaban entre los que sí se prueban.
 const PARAMS: Array[Dictionary] = [
 	{"name": "gravity", "label": "Gravedad", "min": 200.0, "max": 3000.0, "step": 25.0},
 	{"name": "speed", "label": "Velocidad", "min": 100.0, "max": 900.0, "step": 10.0},
 	{"name": "jump_velocity", "label": "Fuerza salto", "min": 200.0, "max": 1400.0, "step": 20.0},
 	{"name": "crouch_speed_scale", "label": "Velocidad agachado", "min": 0.1, "max": 1.0, "step": 0.1},
-	{"name": "aim_speed", "label": "Velocidad de mira", "min": 45.0, "max": 720.0, "step": 15.0},
-	{"name": "aim_screen_rotation", "label": "Mira: giro fijo", "min": 0.0, "max": 1.0, "step": 1.0},
-	{"name": "aim_mouse_free", "label": "Mouse: mira libre", "min": 0.0, "max": 1.0, "step": 1.0},
-	{"name": "aim_mouse_sensitivity", "label": "Sensib. mouse", "min": 5.0, "max": 200.0, "step": 5.0},
+	{"name": "climb_speed", "label": "Velocidad escalera", "min": 40.0, "max": 600.0, "step": 10.0},
+	{"hidden": true, "name": "aim_speed", "label": "Velocidad de mira", "min": 45.0, "max": 720.0, "step": 15.0},
+	{"hidden": true, "name": "aim_screen_rotation", "label": "Mira: giro fijo", "min": 0.0, "max": 1.0, "step": 1.0},
+	{"hidden": true, "name": "aim_mouse_free", "label": "Mouse: mira libre", "min": 0.0, "max": 1.0, "step": 1.0},
+	{"hidden": true, "name": "aim_mouse_sensitivity", "label": "Sensib. mouse", "min": 5.0, "max": 200.0, "step": 5.0},
 	{"name": "acceleration", "label": "Aceleración", "min": 400.0, "max": 9000.0, "step": 100.0},
 	{"name": "friction", "label": "Frenado", "min": 400.0, "max": 9000.0, "step": 100.0},
 	{"name": "max_health", "label": "Vida máxima", "min": 20.0, "max": 400.0, "step": 10.0},
@@ -45,6 +52,13 @@ var jump_velocity: float = 700.0
 ## una velocidad aparte para que ajustar "speed" siga valiendo para las dos
 ## posturas.
 var crouch_speed_scale: float = 0.4
+
+## A qué velocidad se sube y se baja una escalera, en px/s.
+##
+## Bastante menos que caminar a propósito: la escalera es una posición expuesta
+## —no se puede esquivar mientras se está en ella— y si subir fuera tan rápido
+## como correr no habría ninguna razón para no usarlas todo el tiempo.
+var climb_speed: float = 200.0
 
 ## Velocidad de barrido de la mira, en grados por segundo. Con 180, ir de la
 ## horizontal al recto arriba lleva medio segundo.

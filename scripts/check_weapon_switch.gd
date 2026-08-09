@@ -145,6 +145,31 @@ func _verify() -> void:
 	_check(locals == 1, "exactamente un personaje se declara local (son %d)" % locals)
 
 	_verify_headshot()
+	_verify_default_controls()
+
+
+## Los controles de fábrica, que hoy son los únicos.
+##
+## Se comprueban porque son un índice dentro de una lista: agregar o mover un
+## esquema los cambia sin que nada falle, y el síntoma —el personaje que no
+## responde -sólo aparece jugando. El esquema 0 además tiene que coincidir con lo
+## guardado en project.godot, que es lo que vale la primera vez que alguien abre
+## el juego.
+func _verify_default_controls() -> void:
+	Controls.apply(Controls.DEFAULT_SCHEME)
+
+	var expected := {
+		"move_left": KEY_A, "move_right": KEY_D, "jump": KEY_W, "crouch": KEY_S,
+		"reload": KEY_R,
+	}
+	for action in expected:
+		_check(Controls.keycode_of(action) == expected[action],
+			"%s está en %s" % [action, OS.get_keycode_string(expected[action])])
+
+	var shoot := Controls.event_of("shoot") as InputEventMouseButton
+	_check(shoot != null and shoot.button_index == MOUSE_BUTTON_LEFT,
+		"disparar está en el clic izquierdo")
+	_check(Controls.aim_device == Controls.DEVICE_MOUSE, "se apunta con el mouse")
 
 
 ## El cartel de HEADSHOT es el mismo bug con otra ropa.

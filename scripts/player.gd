@@ -12,7 +12,7 @@ const MAX_HEALTH: int = 100
 const Parts := preload("res://scripts/body_parts.gd")
 
 ## Estado que manda el servidor y el cliente predice localmente.
-const STATE_PROPERTIES: Array[String] = [":position", ":velocity"]
+const STATE_PROPERTIES: Array[String] = [":position", ":velocity", ":on_ladder"]
 
 ## Estado que manda el servidor sin predicción. La vida y las bajas no pueden ir
 ## por rollback: ocurren fuera de la simulación del tick, y el rollback
@@ -23,7 +23,7 @@ const SYNCED_PROPERTIES: Array[String] = [
 
 ## Input que manda el cliente dueño del personaje.
 const INPUT_PROPERTIES: Array[String] = [
-	"Input:movement", "Input:jump", "Input:crouch", "Input:aim", "Input:shoot", "Input:reload",
+	"Input:movement", "Input:jump", "Input:crouch", "Input:aim", "Input:shoot", "Input:reload", "Input:up",
 ]
 
 ## Se interpola entre ticks para que el movimiento no se vea a 60 pasos por
@@ -154,6 +154,25 @@ var _visual_error: Vector2 = Vector2.ZERO
 ## Media caja de colisión de pie, para armar el hitbox histórico sin repetir
 ## medidas. Agachado se usa la de Parts.CROUCH_HEIGHT.
 var _half_extents: Vector2 = Vector2(16, 24)
+
+## Si está agarrado a una escalera.
+##
+## [b]Va por rollback y no derivado como el agachado.[/b] La diferencia es que
+## esto decide si hay gravedad: si el cliente y el servidor no coincidieran en
+## este booleano para el mismo tick, uno tendría al personaje trepando y el otro
+## cayéndose, y ninguna corrección posterior arregla dos trayectorias distintas.
+## El agachado, en cambio, solo cambia el alto de la caja y se autocorrige al
+## tick siguiente.
+var on_ladder: bool = false
+
+const Climbing := preload("res://scripts/climbing.gd")
+
+## Zonas de agarre del escenario, en coordenadas de mundo.
+##
+## Se leen una vez: son geometría estática, idéntica en todas las máquinas, así
+## que cada peer llega solo a la misma conclusión sin que nada viaje por red. Es
+## el mismo argumento por el que el impacto contra una pared tampoco se avisa.
+var _ladders: Array[Rect2] = []
 
 ## Si este tick está agachado. Es un valor **derivado**: se recalcula en cada
 ## tick a partir del input y de la posición, así que no va por red ni por
@@ -293,6 +312,8 @@ func _ready() -> void:
 			"HISTORY_TICKS (%d) tiene que ser mayor que netfox/rollback/history_limit (%d)"
 			% [HISTORY_TICKS, NetworkRollback.history_limit]
 		)
+
+	_collect_ladders()
 
 	NetworkRollback.after_loop.connect(_on_rollback_after_loop)
 
@@ -452,18 +473,28 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 		velocity = Vector2.ZERO
 		return
 
-	# Antes de la gravedad y del movimiento: cambia la caja de colisión, y todo lo
-	# que sigue en este tick tiene que usar la nueva.
-	_resolve_crouch()
+	# Antes que nada: decide si este tick se trepa o se camina, y las dos cosas
+	# son excluyentes.
+	_resolve_ladder()
 
-	_apply_gravity(delta)
-	_apply_movement(delta)
+	if on_ladder:
+		_apply_climb()
+	else:
+		# Antes de la gravedad y del movimiento: cambia la caja de colisión, y todo
+		# lo que sigue en este tick tiene que usar la nueva.
+		_resolve_crouch()
+
+		_apply_gravity(delta)
+		_apply_movement(delta)
 
 	# move_and_slide() usa el delta de física del motor, que no tiene por qué
 	# coincidir con el tick de red. physics_factor compensa la diferencia.
 	velocity *= NetworkTime.physics_factor
 	move_and_slide()
 	velocity /= NetworkTime.physics_factor
+
+	if on_ladder:
+		_hold_to_ladder()
 
 	# Cuántos ticks atrás está rehaciendo netfox. Es la medida directa de cuánto
 	# pasado hay que reescribir en cada corrección: si esto es grande, el estado
@@ -528,6 +559,9 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 	# arriba lo daría vuelta, porque ahí unos pocos grados deciden el lado.
 	_rig.set_aim(input.aim, weapon.visual_recoil(input.aim))
 	_rig.set_crouched(_crouched)
+	# El ciclo de trepado sale de la altura, no de un reloj: así se detiene solo
+	# cuando el jugador suelta la tecla y se queda quieto en la escalera.
+	_rig.set_climbing(on_ladder, position.y / 48.0)
 
 	# El cargador y la recarga avanzan en todas las máquinas, con el mismo input
 	# y los mismos ticks. El servidor sigue siendo el que decide si un disparo
@@ -897,6 +931,95 @@ func _touching_wall() -> bool:
 		test_move(global_transform, Vector2(GROUND_PROBE, 0.0))
 		or test_move(global_transform, Vector2(-GROUND_PROBE, 0.0))
 	)
+
+
+## Lee las escaleras del escenario una sola vez.
+##
+## Se guarda el rectángulo y no el nodo: lo único que hace falta de una escalera
+## durante la simulación es su zona, y una lista de Rect2 se consulta sin tocar
+## el árbol ni la física, que es lo que la vuelve segura bajo rollback.
+func _collect_ladders() -> void:
+	var root := get_tree().current_scene.get_node_or_null("Ladders")
+	if root == null:
+		return
+
+	for node in root.get_children():
+		if node.has_method("grab_rect"):
+			_ladders.append(node.grab_rect())
+
+
+## Decide si este tick se está agarrado a una escalera.
+##
+## Corre adentro de la simulación y solo mira input y posición, así que el
+## cliente y el servidor llegan al mismo resultado para el mismo tick.
+func _resolve_ladder() -> void:
+	var index := Climbing.ladder_at(_ladders, position)
+
+	if on_ladder:
+		# A o D suelta la escalera: es la forma de tirarse al vacío o de pasar a
+		# la plataforma cuando se llegó arriba. También se suelta si el cuerpo
+		# quedó fuera de la zona por cualquier motivo.
+		if index == -1 or not is_zero_approx(clampf(input.movement, -1.0, 1.0)):
+			on_ladder = false
+		return
+
+	if index == -1:
+		return
+
+	var rect := _ladders[index]
+	var half := _half_extents.y
+	var up: bool = input.up and Climbing.can_climb_up(rect, position, half)
+	var down: bool = input.crouch and Climbing.can_climb_down(rect, position, half)
+	if up or down:
+		_grab_ladder(rect)
+
+
+func _grab_ladder(rect: Rect2) -> void:
+	on_ladder = true
+	# Agachado en una escalera no significa nada, y la caja chica desalinearía el
+	# clamp de arriba y abajo.
+	_set_crouched(false)
+	velocity = Vector2.ZERO
+	# Centrarse en la escalera. Sin esto se trepa pegado a un borde, medio cuerpo
+	# colgando fuera del dibujo, y al llegar arriba el salto al costado sale
+	# desde donde no corresponde.
+	position.x = rect.get_center().x
+	force_update_transform()
+
+
+## Movimiento mientras se está trepando: sin gravedad, y solo mientras la tecla
+## esté apretada. Soltarla deja al personaje quieto donde está, que es lo que se
+## pidió y además lo que permite disparar sin resbalarse.
+func _apply_climb() -> void:
+	velocity.x = 0.0
+
+	var direction := 0.0
+	# Las dos sostenidas: `up` y no `jump`, o subir sería un tirón por pulsación
+	# mientras bajar fluye. Ver `PlayerInput.up`.
+	if input.up:
+		direction -= 1.0
+	if input.crouch:
+		direction += 1.0
+
+	velocity.y = direction * Tuning.climb_speed
+
+
+## Recorta el recorrido a los extremos de la escalera, después de mover.
+func _hold_to_ladder() -> void:
+	var index := Climbing.ladder_at(_ladders, position)
+	if index == -1:
+		on_ladder = false
+		return
+
+	var rect := _ladders[index]
+	var half := _half_extents.y
+	position.y = Climbing.clamp_y(rect, position.y, half)
+
+	# Al tocar el piso al pie de la escalera se suelta sola: quedarse colgado a la
+	# altura del suelo no es un estado que el jugador pueda entender ni salir de
+	# él con la tecla que usó para llegar.
+	if Climbing.at_bottom(rect, position.y, half) and _is_grounded():
+		on_ladder = false
 
 
 ## Postura de este tick, derivada del input y de la posición.

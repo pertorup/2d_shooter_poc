@@ -30,6 +30,22 @@ var aim: Vector2 = Vector2.RIGHT
 ## Pedido de disparo para este tick.
 var shoot: bool = false
 
+## La tecla de saltar, **sostenida**. Es la de subir por una escalera.
+##
+## Existe aparte de `jump` porque las dos cosas necesitan señales opuestas de la
+## misma tecla. `jump` es de flanco y se consume: se arma con
+## `is_action_just_pressed` y vale un solo tick por pulsación, para que sostener
+## W no dispare un salto nuevo en cada aterrizaje y para que apretar un poco
+## antes de tocar el piso igual salte. Trepar necesita justo lo contrario —dura
+## mientras la tecla esté apretada, igual que agacharse—, y usar `jump` para eso
+## hacía que el personaje subiera un tick por pulsación: había que golpear la
+## tecla en vez de sostenerla.
+##
+## Solo la escriben las personas. Los bots la dejan en false a propósito: no
+## saben usar escaleras, y con `jump` de por medio se habrían agarrado sin
+## querer al pasar por delante.
+var up: bool = false
+
 ## Pedido de recarga, sostenido mientras la tecla esté apretada.
 ##
 ## Viaja por el mismo canal que el resto del input, y no por un RPC suelto, para
@@ -139,6 +155,8 @@ func _gather() -> void:
 	jump = _jump_buffer
 	_jump_buffer = false
 
+	# La misma tecla que el salto, pero sin consumir: ver `up`.
+	up = Input.is_action_pressed("jump")
 	crouch = Input.is_action_pressed("crouch")
 
 	_sync_aim_settings()

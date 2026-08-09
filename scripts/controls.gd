@@ -37,7 +37,11 @@ const DEVICE_KEYBOARD: int = 0
 const DEVICE_MOUSE: int = 1
 
 ## Dispositivo de apuntado en uso. Lo lee el input del jugador para elegir origen.
-static var aim_device: int = DEVICE_KEYBOARD
+##
+## Arranca en mouse porque el esquema de fábrica es de mouse. Sin esto, la
+## primera partida —antes de que exista archivo guardado— apuntaría con el
+## teclado mientras las teclas ya están puestas para jugar con el mouse.
+static var aim_device: int = DEVICE_MOUSE
 
 ## Combinaciones armadas, como punto de partida para no tener que asignar siete
 ## teclas de cero.
@@ -49,6 +53,31 @@ static var aim_device: int = DEVICE_KEYBOARD
 ## [b]Ojo:[/b] el esquema 0 tiene que ser el mismo que las teclas guardadas en
 ## project.godot, que es lo que vale la primera vez que se abre el juego.
 const SCHEMES: Array[Dictionary] = [
+	{
+		# El esquema de fábrica y, por ahora, el único que se ofrece: el panel de
+		# ajustes ya no muestra el resto (ver debug_panel.gd). Los demás siguen
+		# acá porque no cuestan nada y "--scheme N" los sigue alcanzando para
+		# probar, pero el juego se diseña sobre este.
+		#
+		# W salta y S se agacha en vez de las flechas: con el apuntado en el
+		# mouse, la mano izquierda no tiene por qué salir de WASD.
+		"label": "WASD + mouse",
+		"device": DEVICE_MOUSE,
+		"bindings": {
+			"move_left": [KEY_A],
+			"move_right": [KEY_D],
+			"jump": [KEY_W],
+			"crouch": [KEY_S],
+			# Sin tecla: apuntando con el mouse, la mira no se gira con el teclado.
+			"aim_ccw": [],
+			"aim_cw": [],
+			"shoot": [],
+			"reload": [KEY_R],
+		},
+		"mouse_bindings": {
+			"shoot": [MOUSE_BUTTON_LEFT],
+		},
+	},
 	{
 		"label": "Flechas + A/D",
 		"device": DEVICE_KEYBOARD,
@@ -131,6 +160,17 @@ const SCHEMES: Array[Dictionary] = [
 
 ## Ningún esquema armado: alguien asignó teclas a mano.
 const CUSTOM: int = -1
+
+## El esquema con el que arranca el juego, y por ahora el único.
+##
+## Mientras los controles estén fijos se aplica siempre este y **no se lee el
+## archivo guardado**. No es pereza: al agregar este esquema adelante, los
+## índices de los demás se corrieron uno, así que un `controls.cfg` de una
+## versión anterior aplicaría un esquema distinto del que su dueño eligió. Entre
+## respetar una preferencia vieja y que todos jueguen con los controles que el
+## juego espera, hoy gana lo segundo. El guardado y la lectura siguen enteros
+## para cuando se vuelvan a ofrecer.
+const DEFAULT_SCHEME: int = 0
 
 ## Archivo propio, separado del game_config.json compartido: las teclas son de
 ## esta máquina y de este teclado.

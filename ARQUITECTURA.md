@@ -31,10 +31,10 @@ frames: dos máquinas con distinto framerate simulan idéntico.
 En `player.gd`, tres categorías con reglas distintas:
 
 ```gdscript
-STATE_PROPERTIES  = [":position", ":velocity"]                       # rollback
+STATE_PROPERTIES  = [":position", ":velocity", ":on_ladder"]          # rollback
 SYNCED_PROPERTIES = [":health", ":kills", ":weapon_index",           # sin predicción
                      ":dead", ":respawn_tick"]
-INPUT_PROPERTIES  = ["Input:movement", "Input:jump", "Input:crouch",
+INPUT_PROPERTIES  = ["Input:movement", "Input:jump", "Input:up", "Input:crouch",
                      "Input:aim", "Input:shoot", "Input:reload"]
 INTERPOLATED_PROPERTIES = [":position"]                              # solo visual
 ```
@@ -360,6 +360,71 @@ Es un pedido sostenido y no un flanco. Apretar R de más no reinicia nada —el
 estado ignora el pedido si ya está recargando o si el cargador está lleno— y con
 la escopeta, que carga bala por bala, dejar la tecla apretada sigue metiendo
 balas sin tener que zapatearla.
+
+---
+
+## Escaleras
+
+Zonas verticales, **sin cuerpo de física**: por eso se puede pasar corriendo por
+delante sin engancharse. Van pegadas al costado de la plataforma a la que llevan
+y por fuera de su colisión, así que subiendo el cuerpo no roza el canto y arriba
+alcanza con caminar hacia la plataforma para pararse encima.
+
+Se resuelven con geometría contra `Rect2`, no con `Area2D`. No es una
+preferencia: esto corre adentro de `_rollback_tick`, y una consulta al servidor
+de física contesta con el resultado del último frame simulado, no del tick que se
+está rehaciendo — el mismo problema que ya obligó a cambiar `is_on_floor()` por
+`test_move()`.
+
+`on_ladder` va en `STATE_PROPERTIES`, o sea **por rollback**, y no derivado como
+el agachado. La diferencia es que decide si hay gravedad: si el cliente y el
+servidor no coincidieran para el mismo tick, uno tendría al personaje trepando y
+el otro cayéndose, y ninguna corrección posterior arregla dos trayectorias
+distintas. El agachado solo cambia el alto de la caja y se autocorrige.
+
+### W es subir y también saltar
+
+Es el único punto donde dos acciones comparten tecla, y la regla que las separa
+es geométrica: **W agarra solo si queda escalera por encima de la cabeza por más
+de un cuerpo entero, y S solo si queda por debajo de los pies.**
+
+Con eso, al pie de la escalera W sube y arriba de todo W salta como en cualquier
+otro lado; en el piso S se agacha y arriba S baja. El margen no es decorativo:
+sin él, parado sobre la plataforma de destino el borde superior de la zona queda
+por encima de la cabeza y W volvía a pegar al personaje a la escalera en vez de
+saltar. `check_ladders.gd` prueba los cuatro casos, que es donde se rompe si
+alguien toca los márgenes.
+
+El tope de arriba deja los pies **10 px por encima** de la superficie de destino,
+no al ras: al soltarse hacia el costado el personaje cae mientras se desplaza, y
+sin esa luz aterrizaba contra el canto de la plataforma en vez de encima.
+
+### La misma tecla, dos señales
+
+W tiene que hacer dos cosas con formas opuestas. Saltar necesita un **flanco**:
+`jump` se arma con `is_action_just_pressed` y se consume en el gather, así
+sostener la tecla no dispara un salto nuevo en cada aterrizaje, y apretarla un
+poco antes de tocar el piso igual salta. Trepar necesita lo contrario: **dura
+mientras la tecla esté apretada**, igual que agacharse.
+
+Por eso hay dos propiedades de input sobre la misma tecla. Usar `jump` para
+trepar hacía subir un tirón por pulsación —había que golpear W en vez de
+sostenerla— mientras bajar con S fluía, porque `crouch` siempre fue sostenida.
+
+> Ninguna prueba lo agarró porque todas escribían el input replicado directo y se
+> salteaban `_gather()`, que es exactamente donde está la diferencia.
+> `check_ladders.gd` ahora aprieta la tecla de verdad y mira las dos señales
+> después de dos gathers seguidos.
+
+### Trepar no interrumpe nada
+
+Se dispara igual desde la escalera. El brazo del arma sigue apuntando a donde
+apunta el jugador y el de atrás se agarra de los travesaños, así que el personaje
+queda sosteniéndose con una mano y tirando con la otra.
+
+El ciclo de la animación sale de la **altura del personaje**, no de un reloj: así
+todas las máquinas dibujan la misma pose para la misma posición sin replicar
+nada, y parado en la escalera el ciclo se detiene solo.
 
 ---
 

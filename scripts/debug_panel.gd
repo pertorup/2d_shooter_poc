@@ -12,6 +12,13 @@ extends PanelContainer
 ## juego, y mandarlo por red le cambiaría los controles al otro en medio de una
 ## partida.
 
+## Si el panel ofrece reasignar teclas y elegir esquema.
+##
+## Apagado: los controles quedaron fijos (WASD + mouse) y el panel es para
+## ajustar el **juego**, no la máquina. Todo el armado sigue acá entero para
+## volver a encenderlo con una línea el día que se vuelvan a ofrecer.
+const SHOW_CONTROLS: bool = false
+
 const ROW_MIN_WIDTH: float = 330.0
 const Config := preload("res://scripts/game_config.gd")
 
@@ -57,7 +64,8 @@ func _on_visibility_changed() -> void:
 		return
 
 	_refresh()
-	_refresh_controls()
+	if SHOW_CONTROLS:
+		_refresh_controls()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -162,10 +170,16 @@ func _build() -> void:
 	# Los controles van arriba de los sliders porque son lo que se está probando, y
 	# lo que queda abajo es lo que hay que ir a buscar con el scroll. Con los quince
 	# sliders primero, el esquema de mouse caía abajo del borde y no se encontraba.
-	_build_controls(column)
-	column.add_child(HSeparator.new())
+	if SHOW_CONTROLS:
+		_build_controls(column)
+		column.add_child(HSeparator.new())
 
 	for param in Tuning.PARAMS:
+		# Los ocultos siguen replicándose y leyéndose del archivo; simplemente no
+		# se ajustan desde acá. Ver Tuning.PARAMS.
+		if param.get("hidden", false):
+			continue
+
 		column.add_child(_build_row(param))
 
 	column.add_child(HSeparator.new())
@@ -351,6 +365,10 @@ func _refresh() -> void:
 	_applying_remote = true
 	for param in Tuning.PARAMS:
 		var name: String = param["name"]
+		# Un parámetro oculto no tiene fila que refrescar.
+		if not _sliders.has(name):
+			continue
+
 		var current: float = Tuning.get(name)
 		_sliders[name].value = current
 		_values[name].text = _format(current)

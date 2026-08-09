@@ -55,6 +55,15 @@ var _aim: Vector2 = Vector2.RIGHT
 ## el aim, y se aplica en el mismo lugar.
 var _recoil: float = 0.0
 
+## Si está trepando una escalera, y en qué punto del ciclo.
+##
+## El ciclo sale de la altura del personaje y no de un reloj: así todas las
+## máquinas dibujan la misma pose para la misma posición, sin replicar nada, y
+## además queda atado al movimiento real — parado en la escalera el ciclo se
+## detiene solo, que es exactamente lo que tiene que pasar.
+var _climbing: bool = false
+var _climb_phase: float = 0.0
+
 ## Color del equipo, para poder reaplicarlo al cambiar de skin.
 var _tint: Color = Color.WHITE
 
@@ -168,6 +177,44 @@ func _apply_geometry() -> void:
 			node.z_index = Parts.Z_ORDER[node_name]
 
 
+## Cuánto se abre cada pierna y cuánto sube el brazo libre al trepar. Grados.
+const CLIMB_LEG_SWING: float = 26.0
+const CLIMB_ARM_UP: float = -95.0
+const CLIMB_ARM_SWING: float = 18.0
+
+
+## El brazo de apoyo y las piernas, alternando con el ciclo de subida.
+##
+## Estos tres pivotes son justamente los que `_apply_pose` no toca en el resto de
+## las poses, para dejárselos libres a un AnimationPlayer (ver la cabecera). Acá
+## se escriben porque todavía no hay ninguno; el día que lo haya, esto se
+## reemplaza por una animación y nada más de este archivo cambia.
+func _apply_climb_pose() -> void:
+	var back_arm := find_child("BackArmPivot", true, false) as RigPivot
+	var front_leg := find_child("FrontLegPivot", true, false) as RigPivot
+	var back_leg := find_child("BackLegPivot", true, false) as RigPivot
+
+	if not _climbing:
+		if back_arm != null:
+			back_arm.reset()
+		if front_leg != null:
+			front_leg.reset()
+		if back_leg != null:
+			back_leg.reset()
+		return
+
+	var swing := sin(_climb_phase * TAU)
+
+	if back_arm != null:
+		# Estirado hacia arriba, agarrando un travesaño, subiendo y bajando con el
+		# ciclo. El de adelante queda libre para el arma.
+		back_arm.set_local_angle(deg_to_rad(CLIMB_ARM_UP + CLIMB_ARM_SWING * swing))
+	if front_leg != null:
+		front_leg.set_local_angle(deg_to_rad(CLIMB_LEG_SWING * swing))
+	if back_leg != null:
+		back_leg.set_local_angle(deg_to_rad(-CLIMB_LEG_SWING * swing))
+
+
 func _place(node_name: StringName, where: Vector2) -> void:
 	var node := find_child(String(node_name), true, false) as Node2D
 	if node != null:
@@ -233,6 +280,21 @@ func set_aim(aim: Vector2, recoil: float = 0.0) -> void:
 	# Se deriva del aim y no del movimiento porque esto corre también para los
 	# personajes de los demás, de los que solo llega el aim replicado.
 	_facing = AimFacing.from_aim(aim, _facing)
+	_apply_pose()
+
+
+## Pone o saca la pose de trepar. [param phase] es el ciclo, en vueltas.
+##
+## [b]El brazo del arma no se toca.[/b] Sigue apuntando a donde apunta el
+## jugador, así que trepando se dispara igual y el personaje queda sosteniéndose
+## con el brazo de atrás mientras tira con el otro — que es lo que se pidió y lo
+## que hace que la escalera sea una posición jugable y no una pausa.
+func set_climbing(climbing: bool, phase: float) -> void:
+	if climbing == _climbing and is_equal_approx(phase, _climb_phase):
+		return
+
+	_climbing = climbing
+	_climb_phase = phase
 	_apply_pose()
 
 
@@ -340,6 +402,8 @@ func _apply_pose() -> void:
 	)
 	# El único lugar donde entra el retroceso: el brazo del arma, y nada más.
 	_weapon_pivot.aim_at(_aim.rotated(_recoil), _facing)
+
+	_apply_climb_pose()
 
 	# La cabeza acompaña el apuntado en vertical, recortada por el tope del
 	# pivote. El factor de facing está porque bajo el espejado una rotación

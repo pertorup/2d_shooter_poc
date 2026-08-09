@@ -4,7 +4,7 @@ extends RefCounted
 ##
 ## Subila cuando quieras marcar un hito. Para detectar builds distintos **no
 ## hace falta** subirla: eso lo resuelve la huella de abajo.
-const CURRENT: String = "0.6.0"
+const CURRENT: String = "0.7.1"
 
 ## Huella del build, que deploy.ps1 reescribe en cada exportación.
 ##
