@@ -24,6 +24,7 @@ const ACTIONS: Array[Dictionary] = [
 	{"name": "aim_ccw", "label": "Mira antihorario"},
 	{"name": "aim_cw", "label": "Mira horario"},
 	{"name": "shoot", "label": "Disparar"},
+	{"name": "reload", "label": "Recargar"},
 ]
 
 ## Con qué se apunta. Sale del esquema elegido —cada uno declara su dispositivo—,
@@ -59,6 +60,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_ccw": [KEY_A],
 			"aim_cw": [KEY_D],
 			"shoot": [KEY_SPACE],
+			"reload": [KEY_R],
 		},
 	},
 	{
@@ -72,6 +74,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_ccw": [KEY_Q],
 			"aim_cw": [KEY_E],
 			"shoot": [KEY_SPACE],
+			"reload": [KEY_R],
 		},
 	},
 	{
@@ -85,6 +88,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_ccw": [KEY_UP],
 			"aim_cw": [KEY_DOWN],
 			"shoot": [KEY_SPACE],
+			"reload": [KEY_R],
 		},
 	},
 	{
@@ -98,6 +102,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_ccw": [KEY_LEFT],
 			"aim_cw": [KEY_RIGHT],
 			"shoot": [KEY_SPACE],
+			"reload": [KEY_R],
 		},
 	},
 	{
@@ -116,6 +121,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_ccw": [],
 			"aim_cw": [],
 			"shoot": [],
+			"reload": [KEY_R],
 		},
 		"mouse_bindings": {
 			"shoot": [MOUSE_BUTTON_RIGHT],

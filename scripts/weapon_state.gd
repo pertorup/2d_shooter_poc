@@ -1,0 +1,199 @@
+extends RefCounted
+## Cargador, recarga y cadencia de un jugador, arma por arma.
+##
+## Es aritmética pura sobre ticks de red: no toca nodos, no consulta Input y no
+## sabe que existe la red. Eso es a propósito y es lo que hace que corra idéntica
+## en el cliente y en el servidor —que es la condición para que los dos lleguen a
+## la misma munición sin mandarse nada— y lo que permite probarla headless en
+## check_weapons.gd.
+##
+## [b]Todo se mide en ticks enteros, nunca en segundos.[/b] Un float de segundos
+## acumulado tick a tick diverge entre dos máquinas; un entero de ticks no. Es la
+## misma razón por la que la cadencia ya vivía en `cooldown_ticks`.
+
+## Estados del arma. Firing es puramente cosmético —dura unos ticks después del
+## disparo para que el HUD pueda mostrarlo— y no gobierna nada de la simulación:
+## lo que impide disparar es la cadencia y la recarga, no este enum.
+enum { IDLE, FIRING, RELOADING }
+
+const FIRING_TICKS: int = 8
+
+## Valor inicial de `fired_ticks`. Tiene que ser mucho más chico que cualquier
+## cadencia para que el primer disparo de la partida salga sin esperar.
+const NEVER: int = -100000
+
+## Cargador de cada arma del catálogo.
+##
+## Se guarda por arma y no uno solo porque cambiar de arma no puede rellenar el
+## cargador: si no, alternar 1-2-1 sería una recarga instantánea y gratis.
+var magazines: PackedInt32Array = PackedInt32Array()
+
+## Último tick en que se disparó cada arma. También por arma, y por el mismo
+## motivo: con un contador compartido, pasar al lanzacohetes y volver saltearía
+## su cadencia de un segundo y medio.
+var fired_ticks: PackedInt32Array = PackedInt32Array()
+
+## Arma equipada. Es un índice del catálogo, igual que `Player.weapon_index`.
+var slot: int = 0
+
+var state: int = IDLE
+
+## Tick en el que termina la etapa de recarga en curso. Solo significa algo
+## mientras `state == RELOADING`. Con recarga bala por bala, es cuándo entra la
+## próxima bala, no cuándo termina todo.
+var reload_ends: int = NEVER
+
+## Tick del último evento propio: un disparo o el arranque de una recarga.
+##
+## Existe para la puesta al día del servidor. El servidor va atrasado un viaje
+## respecto del cliente, así que su munición no se puede comparar contra la del
+## cliente sin más: solo cuando los dos coinciden en cuál fue el último evento
+## están hablando del mismo instante. Ver `Weapon._sync_weapon`.
+var last_event_tick: int = NEVER
+
+
+## Ajusta el estado a un catálogo de [param count] armas, conservando lo que ya
+## había. El catálogo puede cambiar de tamaño en vivo: el servidor lo manda al
+## entrar y el panel de debug lo relee del archivo.
+func configure(count: int, magazine_sizes: PackedInt32Array) -> void:
+	var previous := magazines.size()
+	if previous == count:
+		return
+
+	magazines.resize(count)
+	fired_ticks.resize(count)
+
+	# Las armas que aparecen arrancan con el cargador lleno; las que ya estaban
+	# conservan el suyo.
+	for i in range(previous, count):
+		magazines[i] = magazine_sizes[i] if i < magazine_sizes.size() else 0
+		fired_ticks[i] = NEVER
+
+	slot = clampi(slot, 0, maxi(0, count - 1))
+
+
+## Balas en el cargador del arma equipada.
+func ammo() -> int:
+	return magazines[slot] if slot >= 0 and slot < magazines.size() else 0
+
+
+func set_ammo(value: int) -> void:
+	if slot >= 0 and slot < magazines.size():
+		magazines[slot] = maxi(0, value)
+
+
+## Si el arma equipada puede disparar en [param tick].
+##
+## No se puede disparar recargando: es la regla que le da peso a quedarse sin
+## balas. Lo demás es cadencia y cargador.
+func can_fire(tick: int, def: Dictionary) -> bool:
+	if state == RELOADING:
+		return false
+
+	if ammo() <= 0:
+		return false
+
+	return tick - _fired_tick() >= int(def["cooldown_ticks"])
+
+
+## Descuenta la bala y arranca el enfriamiento. Se llama **después** de que el
+## disparo se dio por bueno, nunca antes.
+func note_fire(tick: int, _def: Dictionary) -> void:
+	set_ammo(ammo() - 1)
+	_set_fired_tick(tick)
+	state = FIRING
+	last_event_tick = maxi(last_event_tick, tick)
+
+
+## Pedido de recarga. Devuelve si arrancó algo.
+##
+## Tres casos que no hacen nada, y son intencionales:
+##   - ya se está recargando (apretar R en loop no reinicia el temporizador);
+##   - el cargador está lleno;
+##   - el arma no tiene cargador (magazine_size 0).
+func request_reload(tick: int, def: Dictionary) -> bool:
+	if state == RELOADING:
+		return false
+
+	var size := int(def["magazine_size"])
+	if size <= 0 or ammo() >= size:
+		return false
+
+	state = RELOADING
+	reload_ends = tick + int(def["reload_ticks"])
+	last_event_tick = maxi(last_event_tick, tick)
+	return true
+
+
+## Avanza el estado hasta [param tick]. Se llama una vez por tick de red, en
+## todas las máquinas.
+##
+## El bucle no es decorativo: si un cliente se cuelga un cuarto de segundo, al
+## volver tiene que meter las balas que le correspondían en ese hueco y no una
+## sola, o su cargador queda distinto del que lleva el servidor.
+func advance(tick: int, def: Dictionary) -> void:
+	if state == FIRING and tick - _fired_tick() >= FIRING_TICKS:
+		state = IDLE
+
+	if state != RELOADING:
+		return
+
+	var size := int(def["magazine_size"])
+	var per_shell: bool = def["reload_per_shell"]
+	var step := maxi(1, int(def["reload_ticks"]))
+
+	while state == RELOADING and tick >= reload_ends:
+		if per_shell:
+			# Bala por bala: entra una y, si falta, se agenda la siguiente. Es lo
+			# que permite cortar la recarga a la mitad y quedarse con lo cargado.
+			set_ammo(mini(size, ammo() + 1))
+			if ammo() >= size:
+				state = IDLE
+				reload_ends = NEVER
+			else:
+				reload_ends += step
+		else:
+			set_ammo(size)
+			state = IDLE
+			reload_ends = NEVER
+
+
+## Cambia de arma. Cancela la recarga en curso a propósito.
+##
+## Lo cargado hasta acá se conserva: con recarga bala por bala cada bala se
+## acredita apenas entra, así que cambiar de arma con la escopeta a media
+## recarga deja las que ya habían entrado. Con recarga completa se pierde el
+## progreso, que es lo mismo que hace cualquier shooter.
+func select(new_slot: int, tick: int) -> void:
+	if new_slot == slot:
+		return
+
+	if state == RELOADING:
+		state = IDLE
+		reload_ends = NEVER
+
+	slot = new_slot
+	last_event_tick = maxi(last_event_tick, tick)
+
+
+## Fracción de la etapa de recarga que ya pasó, en [0, 1]. Para la barra del HUD.
+func reload_progress(tick: int, def: Dictionary) -> float:
+	if state != RELOADING:
+		return 0.0
+
+	var step := maxf(1.0, float(int(def["reload_ticks"])))
+	return clampf(1.0 - float(reload_ends - tick) / step, 0.0, 1.0)
+
+
+## Ticks que faltan para poder volver a disparar. Solo para el panel de debug.
+func cooldown_left(tick: int, def: Dictionary) -> int:
+	return maxi(0, int(def["cooldown_ticks"]) - (tick - _fired_tick()))
+
+
+func _fired_tick() -> int:
+	return fired_ticks[slot] if slot >= 0 and slot < fired_ticks.size() else NEVER
+
+
+func _set_fired_tick(tick: int) -> void:
+	if slot >= 0 and slot < fired_ticks.size():
+		fired_ticks[slot] = tick

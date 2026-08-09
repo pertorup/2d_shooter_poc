@@ -21,7 +21,7 @@ const SYNCED_PROPERTIES: Array[String] = [":health", ":kills", ":weapon_index"]
 
 ## Input que manda el cliente dueño del personaje.
 const INPUT_PROPERTIES: Array[String] = [
-	"Input:movement", "Input:jump", "Input:crouch", "Input:aim", "Input:shoot",
+	"Input:movement", "Input:jump", "Input:crouch", "Input:aim", "Input:shoot", "Input:reload",
 ]
 
 ## Se interpola entre ticks para que el movimiento no se vea a 60 pasos por
@@ -265,6 +265,12 @@ func _ready() -> void:
 	# aplicarse sobre ese valor, no sobre el del cuadro anterior.
 	process_priority = 100
 
+	# Efectos del arma. Se conectan para todos los personajes y no solo para el
+	# propio: el fogonazo de un rival es la mitad de la información que uno tiene
+	# en un tiroteo. Un servidor dedicado no dibuja nada, así que ni se molesta.
+	if DisplayServer.get_name() != "headless":
+		weapon.fired.connect(_on_weapon_fired)
+
 	# El arma se maneja por tick de red y no dentro del rollback: un disparo es
 	# un evento único, re-simularlo dispararía varias veces la misma bala.
 	NetworkTime.on_tick.connect(_on_network_tick)
@@ -297,17 +303,31 @@ func _process(delta: float) -> void:
 		_diag_offset_max = maxf(_diag_offset_max, _visual_error.length())
 
 
-## Absorbe la corrección del rollback recién terminado.
+## Si este personaje es el de la persona sentada en esta máquina.
 ##
-## El cuerpo ya está en la posición autoritativa —eso no se toca, es la que vale
-## para colisiones y disparos—; lo que se hace es arrancar el dibujo desde donde
-## el jugador lo venía viendo y dejarlo alcanzar al cuerpo en un par de cuadros.
-## Es la diferencia entre un tirón y un deslizamiento.
+## [b]No alcanza con preguntar por la autoridad del input.[/b] Los bots los
+## maneja el servidor, así que en la máquina que hostea
+## `input.is_multiplayer_authority()` contesta **true para todos los bots
+## también**. Con la partida llena eso son once personajes escuchando el teclado,
+## y como el input no manejado se reparte de abajo hacia arriba del árbol —y los
+## bots se agregan después—, el que atendía la tecla era siempre un bot: se
+## cambiaba el arma a sí mismo y la consumía con `set_input_as_handled()`. El
+## síntoma era que las teclas 1..6 no hacían nada, pero solo con bots en la
+## partida.
+##
+## El nombre del nodo es el id de su dueño, así que compararlo contra el id
+## propio es la pregunta exacta. Los bots tienen id negativo y no pueden
+## coincidir nunca, y un servidor dedicado no tiene personaje propio y no
+## contesta que sí para ninguno.
+func is_local_player() -> bool:
+	return name.to_int() == multiplayer.get_unique_id()
+
+
 ## Cambio de arma con las teclas 1..9. Es provisorio para poder probarlas: lo
 ## definitivo va a ser levantar un arma del piso, pero el camino por red ya es
 ## el mismo (se le pide al servidor, que decide).
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not input.is_multiplayer_authority():
+	if not is_local_player():
 		return
 
 	var key := event as InputEventKey
@@ -332,6 +352,12 @@ func _ask_for_weapon(slot: int) -> void:
 	request_weapon.rpc_id(1, slot)
 
 
+## Absorbe la corrección del rollback recién terminado.
+##
+## El cuerpo ya está en la posición autoritativa —eso no se toca, es la que vale
+## para colisiones y disparos—; lo que se hace es arrancar el dibujo desde donde
+## el jugador lo venía viendo y dejarlo alcanzar al cuerpo en un par de cuadros.
+## Es la diferencia entre un tirón y un deslizamiento.
 func _on_rollback_after_loop() -> void:
 	var correction := _pending_correction
 	_pending_correction = Vector2.ZERO
@@ -431,11 +457,44 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 	# desplazamiento es chiquito y entra de sobra en distance_threshold.
 	weapon.position.y = Parts.CROUCH_DROP if _crouched else 0.0
 
-	_rig.set_aim(input.aim)
+	# El brazo del arma se dibuja con el retroceso encima, así patea en pantalla y
+	# se ve para dónde está saliendo el tiro. Lo que no cambia es `input.aim`: la
+	# mira y el cursor siguen donde el jugador los puso, y para qué lado mira el
+	# personaje también se deriva del apuntado limpio — si no, disparar recto
+	# arriba lo daría vuelta, porque ahí unos pocos grados deciden el lado.
+	_rig.set_aim(input.aim, weapon.visual_recoil(input.aim))
 	_rig.set_crouched(_crouched)
 
-	if input.is_multiplayer_authority() and input.shoot:
-		weapon.fire()
+	# El cargador y la recarga avanzan en todas las máquinas, con el mismo input
+	# y los mismos ticks. El servidor sigue siendo el que decide si un disparo
+	# existe: ver la cabecera de weapon.gd.
+	weapon.advance_state(tick)
+	weapon.request_reload(tick, input.reload)
+
+	if input.is_multiplayer_authority():
+		weapon.try_fire(input.shoot)
+
+
+const MUZZLE_FLASH := preload("res://scripts/muzzle_flash.gd")
+
+
+## Fogonazo en la punta del caño dibujado.
+##
+## Sale del rig y no del nodo Weapon a propósito: Weapon es simulación y vive
+## fuera de Visuals, así que durante una corrección está en otro lugar que el
+## arma que el jugador ve. El fogonazo es puro dibujo y tiene que salir del caño
+## dibujado, por el mismo motivo por el que la bala arranca con `visual_offset`.
+func _on_weapon_fired(def: Dictionary, _tick: int) -> void:
+	if not is_inside_tree():
+		return
+
+	var flash := MUZZLE_FLASH.new()
+	_rig.effects_root().add_child(flash)
+	flash.setup(
+		_rig.muzzle_position(),
+		input.aim.rotated(weapon.visual_recoil(input.aim)).angle(),
+		float(def["sprite_size"].x)
+	)
 
 
 ## Con cuánto desfasaje se está dibujando este personaje ahora mismo.
@@ -616,6 +675,12 @@ func request_weapon(index: int) -> void:
 func _refresh_weapon() -> void:
 	if _rig != null:
 		_rig.set_weapon(weapon_def())
+
+	# Cambiar de arma cancela la recarga en curso y borra el retroceso acumulado,
+	# que era del arma anterior. El cargador de cada una se conserva: ver
+	# WeaponState.select.
+	if weapon != null:
+		weapon.on_weapon_changed(weapon_index, NetworkTime.tick)
 
 
 ## "--weapon N" arranca con un arma concreta. Sirve para probar el balance de a

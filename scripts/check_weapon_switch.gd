@@ -1,0 +1,154 @@
+extends SceneTree
+## Verificación del cambio de arma por teclado con bots en la partida. Se corre con:
+##   godot --headless --script res://scripts/check_weapon_switch.gd
+##
+## Existe por un bug concreto que se escapó de todas las demás pruebas: con bots,
+## apretar 1..6 no cambiaba el arma; sin bots, sí.
+##
+## La causa era que el guardia de `_unhandled_key_input` preguntaba por la
+## autoridad del input, y a los bots los maneja el servidor: en la máquina que
+## hostea, esa pregunta contesta **true para los diez bots también**. Los once
+## personajes escuchaban el teclado, y como el input no manejado se reparte de
+## abajo hacia arriba del árbol, el que atendía era siempre un bot — se cambiaba
+## el arma a sí mismo y consumía la tecla.
+##
+## Por eso esta prueba levanta la partida de verdad, con bots, e inyecta la tecla
+## por el mismo camino que el teclado real. Probar el predicado suelto no habría
+## servido: lo que fallaba era a quién le llegaba el evento.
+
+const SLOT: int = 2  # tecla 3, la escopeta
+
+var _failures: int = 0
+var _game: Node
+var _phase: int = 0
+var _waited: int = 0
+
+
+func _initialize() -> void:
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	_game = scene.instantiate()
+	root.add_child(_game)
+	# get_tree().current_scene lo consultan el arma, la bala y el HUD.
+	current_scene = _game
+
+
+func _process(_delta: float) -> bool:
+	match _phase:
+		0:
+			# Un puerto propio para no chocar con una partida de verdad abierta.
+			_game._port = 9207
+			if not _game.host():
+				printerr("no se pudo abrir la partida de prueba")
+				quit(1)
+				return true
+			_phase = 1
+
+		1:
+			# Esperar a que estén el personaje propio y los bots.
+			_waited += 1
+			if _players().get_child_count() > 1:
+				_phase = 2
+			elif _waited > 600:
+				printerr("los jugadores nunca aparecieron")
+				quit(1)
+				return true
+
+		2:
+			_describe()
+			_press(KEY_1 + SLOT)
+			_phase = 3
+			_waited = 0
+
+		3:
+			# La tecla se procesa en el frame siguiente al de inyectarla.
+			_waited += 1
+			if _waited > 4:
+				_verify()
+				_phase = 4
+
+		4:
+			print("")
+			if _failures == 0:
+				print("OK: la tecla cambia el arma del jugador y no la de un bot")
+			else:
+				printerr("FALLARON %d comprobaciones" % _failures)
+
+			quit(1 if _failures > 0 else 0)
+			return true
+
+	return false
+
+
+func _players() -> Node:
+	return _game.get_node("Players")
+
+
+func _local() -> Node:
+	return _players().get_node_or_null(NodePath(str(_game.multiplayer.get_unique_id())))
+
+
+func _describe() -> void:
+	var bots := 0
+	for player in _players().get_children():
+		if player.name.to_int() < 0:
+			bots += 1
+
+	print("Partida de prueba: 1 persona (peer %d) y %d bots" % [
+		_game.multiplayer.get_unique_id(), bots,
+	])
+	print("  todos los bots contestan is_multiplayer_authority()=%s en el host," % [
+		_players().get_child(1).input.is_multiplayer_authority() if bots > 0 else "n/d"
+	])
+	print("  que es exactamente por qué ese guardia no servía.")
+
+
+func _press(keycode: int) -> void:
+	var event := InputEventKey.new()
+	event.keycode = keycode
+	event.pressed = true
+	# El mismo camino que una tecla real: entra por el viewport y baja a los
+	# _unhandled_key_input de todo el árbol.
+	Input.parse_input_event(event)
+	print("Apretando la tecla %d..." % (keycode - KEY_1 + 1))
+
+
+func _verify() -> void:
+	var local := _local()
+	if local == null:
+		_check(false, "el jugador propio existe")
+		return
+
+	# El nombre se lee del propio personaje y no del autoload Weapons: en una
+	# corrida con --script los singletons no están resueltos en tiempo de
+	# compilación, que es la misma razón por la que game.gd usa preload en vez de
+	# class_name.
+	_check(local.weapon_index == SLOT, "el jugador propio quedó con el arma %d (%s)" % [
+		SLOT + 1, local.weapon_def()["name"],
+	])
+
+	# Lo que rompía antes: la tecla se la quedaba un bot.
+	var moved: Array[String] = []
+	for player in _players().get_children():
+		if player.name.to_int() < 0 and player.weapon_index != 0:
+			moved.append(String(player.name))
+
+	_check(moved.is_empty(), "ningún bot cambió de arma%s" % (
+		"" if moved.is_empty() else " (cambiaron: %s)" % ", ".join(moved)
+	))
+
+	# Y que el predicado distinga bien, que es el arreglo en sí.
+	var locals := 0
+	for player in _players().get_children():
+		if player.is_local_player():
+			locals += 1
+
+	_check(locals == 1, "exactamente un personaje se declara local (son %d)" % locals)
+
+
+func _check(condition: bool, description: String) -> void:
+	if condition:
+		print("  [ok]    %s" % description)
+		return
+
+	_failures += 1
+	printerr("  [FALLA] %s" % description)

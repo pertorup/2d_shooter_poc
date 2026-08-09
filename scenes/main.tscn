@@ -4,6 +4,7 @@
 [ext_resource type="Script" uid="uid://gy1ublwrdho1" path="res://scripts/crosshair.gd" id="2_cross"]
 [ext_resource type="Script" uid="uid://b6hucoqoc1aw2" path="res://scripts/debug_panel.gd" id="3_debug"]
 [ext_resource type="Script" uid="uid://cujmx2dnf5ssn" path="res://scripts/headshot_label.gd" id="4_hs"]
+[ext_resource type="Script" path="res://scripts/weapon_hud.gd" id="5_whud"]
 
 [sub_resource type="Gradient" id="Gradient_light"]
 offsets = PackedFloat32Array(0, 0.45, 1)
@@ -373,3 +374,26 @@ text = "HEADSHOT"
 horizontal_alignment = 1
 vertical_alignment = 1
 script = ExtResource("4_hs")
+
+[node name="WeaponHud" type="RichTextLabel" parent="UI"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -470.0
+offset_top = -175.0
+offset_right = -30.0
+offset_bottom = -22.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/default_color = Color(1, 1, 1, 0.92)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
+theme_override_constants/outline_size = 7
+theme_override_font_sizes/normal_font_size = 17
+theme_override_font_sizes/bold_font_size = 19
+bbcode_enabled = true
+fit_content = true
+scroll_active = false
+script = ExtResource("5_whud")

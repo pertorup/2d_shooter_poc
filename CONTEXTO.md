@@ -3,7 +3,7 @@
 Estado del proyecto para retomar la conversación en otra sesión. La explicación
 técnica del netcode está aparte, en [ARQUITECTURA.md](ARQUITECTURA.md).
 
-**Última versión desplegada: v0.4.7**
+**Última versión desplegada: v0.4.7** · en el árbol: v0.5.0 (sin desplegar)
 
 ---
 
@@ -151,7 +151,11 @@ Funciona y está verificado punta a punta:
 - Chequeo de versión con rechazo explícito
 - Marcador de bajas, cámara por jugador, mira
 - Controles sin mouse: flechas para moverse (arriba salta, abajo se agacha),
-  WASD para apuntar en 8 direcciones, espacio para disparar
+  WASD para apuntar en 8 direcciones, espacio para disparar, R para recargar
+- Seis slots de arma (teclas 1 a 6) con cinco armas y el sexto libre: pistola,
+  SMG, escopeta, rifle y lanzacohetes, cada una con su cargador, su cadencia, su
+  recarga y su retroceso. Munición de reserva infinita a propósito: hay que
+  recargar, pero todavía no hay que administrar munición
 - Mapa 2560×1200 con nueve plataformas
 - Personaje armado como rig por partes (`scenes/player_rig.tscn`), preparado
   para sprites y skins. Todavía son rectángulos: no hay arte ni animaciones.
@@ -176,6 +180,14 @@ godot --headless --script res://scripts/check_smoothing.gd
 
 ```bash
 godot --headless --script res://scripts/check_history.gd
+```
+
+```bash
+godot --headless --script res://scripts/check_weapons.gd
+```
+
+```bash
+godot --headless --script res://scripts/check_weapon_switch.gd
 ```
 
 ```bash
@@ -215,12 +227,45 @@ Lo que sí se descartó midiendo, para no volver a buscar ahí:
 Lo que queda de fondo es el jitter: rollbacks de 20 a 64 ticks (330 ms a 1 s).
 Ningún suavizado los elimina, solo los disimula.
 
+### Sobre las armas
+
+Los números de balance (daño, cadencia, cargador, recarga, retroceso, radio de
+explosión) están en `config/game_config.json` y **se cambian sin recompilar**.
+Esa es la razón de que las armas sean datos y no una escena cada una: en esta
+etapa el ciclo de ajuste importa más que el polimorfismo.
+
+Ojo con una relación que no es obvia y que ya me mordió: para que el retroceso
+crezca sosteniendo el gatillo hace falta
+`recoil_kick > recoil_recovery * cooldown_ticks`. Del lado equivocado, el arma
+dispara siempre con el mismo desvío y no se nota que algo esté mal.
+`check_weapons.gd` lo comprueba arma por arma.
+
+Y una tercera, que solo se ve con armas lentas: el techo de vida del proyectil
+sale de la velocidad y el alcance del arma, no es una constante. Con 120 ticks
+fijos el cohete moría de viejo a 840 px de sus 1200 y desaparecía sin explotar ni
+hacer daño. Si algún día agregás un arma más lenta todavía desde el JSON, el
+techo se ajusta solo — pero `check_weapons.gd` lo comprueba igual, arma por arma.
+
+Ojo con otra que costó encontrar: en la máquina que hostea,
+`input.is_multiplayer_authority()` contesta **true para los bots también**,
+porque el servidor es quien los maneja. Cualquier cosa que use esa pregunta para
+decir "esto es mío" va a contestar que sí once veces con la partida llena. Para
+"el personaje de la persona sentada acá" está `Player.is_local_player()`, que
+compara el nombre del nodo contra el id propio. Ya rompió el cambio de arma por
+teclado una vez, y `check_weapon_switch.gd` está justamente para eso.
+
+F2 muestra en el HUD el estado del arma, el enfriamiento en ticks y el retroceso
+acumulado en grados. `--diag` agrega por stdout una línea por explosión con a
+cuánta gente alcanzó, que es la única forma de calibrar el radio: en el marcador,
+un cohete que hiere a tres se ve igual que uno que hiere a uno.
+
 ### Ideas mencionadas y no hechas
 
 - Nombres de jugador (hoy el marcador se identifica solo por color)
+- Reserva de munición y pickups (hoy la reserva es infinita a propósito)
+- Sonidos y fogonazo: los enganches están, los assets no
 - Indicador en el borde de pantalla apuntando al rival, que con la cámara
   siguiendo a cada uno se pierde de vista
-- Munición y recarga
 - Separar versión de protocolo de versión de build, para no tener que reenviar
   el cliente por cambios cosméticos
 

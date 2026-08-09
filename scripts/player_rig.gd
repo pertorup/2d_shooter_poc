@@ -51,6 +51,10 @@ var _crouched: bool = false
 ## escribirlos cuando cambia la postura, y para entonces el aim ya no llega.
 var _aim: Vector2 = Vector2.RIGHT
 
+## Desvío del arma por retroceso, en radianes. Se guarda por el mismo motivo que
+## el aim, y se aplica en el mismo lugar.
+var _recoil: float = 0.0
+
 ## Color del equipo, para poder reaplicarlo al cambiar de skin.
 var _tint: Color = Color.WHITE
 
@@ -210,11 +214,17 @@ func set_weapon(def: Dictionary) -> void:
 
 
 ## [param aim] apunta a donde mira el jugador, normalizado.
-func set_aim(aim: Vector2) -> void:
+##
+## [param recoil] es el desvío del arma en radianes, y se aplica **solo al brazo
+## del arma**. No entra en la orientación del cuerpo a propósito: apuntando casi
+## recto arriba unos pocos grados deciden para qué lado mira el personaje, y sin
+## esta separación cada tiro hacia arriba lo daría vuelta.
+func set_aim(aim: Vector2, recoil: float = 0.0) -> void:
 	if aim.is_zero_approx():
 		return
 
 	_aim = aim
+	_recoil = recoil
 
 	# El brazo ya apunta solo; el resto del cuerpo solo elige lado para no quedar
 	# caminando de espaldas. La regla vive en AimFacing para que el dibujo y la
@@ -328,7 +338,8 @@ func _apply_pose() -> void:
 	_weapon_pivot.position = (
 		Parts.crouched_point(Parts.SHOULDER) if _crouched else Parts.SHOULDER
 	)
-	_weapon_pivot.aim_at(_aim, _facing)
+	# El único lugar donde entra el retroceso: el brazo del arma, y nada más.
+	_weapon_pivot.aim_at(_aim.rotated(_recoil), _facing)
 
 	# La cabeza acompaña el apuntado en vertical, recortada por el tope del
 	# pivote. El factor de facing está porque bajo el espejado una rotación

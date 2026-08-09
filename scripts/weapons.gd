@@ -9,52 +9,247 @@ extends Node
 ## que el orden de esta lista sea idéntico en todas las máquinas, lo cual está
 ## garantizado porque el chequeo de versión rechaza clientes distintos.
 ##
+## [b]Por qué un catálogo de datos y no una escena por arma.[/b] La forma
+## habitual en Godot sería un PackedScene por arma con su propio script. Acá no
+## conviene, y no por gusto: el índice de esta lista ya es lo que viaja por red y
+## lo que el servidor valida, y el archivo de configuración ya permite cambiar
+## daño, cadencia, cargador o retroceso **sin recompilar ni redesplegar**. En una
+## etapa de ajustar números hasta que el juego se sienta bien, eso vale más que
+## el polimorfismo: una escena por arma obligaría a exportar y reenviar el
+## cliente por cada cambio de balance. Lo que sí es específico de cada arma —un
+## perdigón, una explosión— entra por campos de datos (`pellets`,
+## `explosion_radius`), no por herencia.
+##
 ## `sprite_size` y `sprite_color` son andamiaje hasta tener el spritesheet.
 ## Cuando llegue, se cambian por `texture` y `region` y no hay que tocar nada
 ## más: el arma ya es un objeto reemplazable.
 
 const Config := preload("res://scripts/game_config.gd")
 
-## Catálogo en uso. Arranca con estos valores y lo pisa el archivo de
-## configuración al arrancar; en una partida, lo pisa lo que manda el servidor.
-var catalog: Array[Dictionary] = DEFAULTS.duplicate(true)
+## Estadísticas de un arma, con su valor de fábrica.
+##
+## [b]Esta tabla es la definición del formato.[/b] De acá salen la lectura del
+## archivo, la serialización para mandarlo por red y el relleno de un arma que no
+## declare el campo. Agregar una estadística nueva es agregar una línea acá: ni
+## `_normalize` ni `to_data` ni el archivo de configuración se tocan.
+##
+## El tipo del valor de fábrica es el que se le impone a lo que venga del
+## archivo. Un `"pellets": 8.5` entra como 8 y un `"automatic": 1` entra como
+## true. Es más que prolijidad: la simulación compara enteros de tick, y un float
+## colado desde un archivo editado a mano desincroniza en silencio.
+const FIELDS: Dictionary = {
+	# --- Daño y balística -------------------------------------------------
+	"damage": 20,
+	"bullet_speed": 900.0,
+	"bullet_range": 900.0,
+	## Distancia del centro del jugador a la que nace el proyectil, para que no
+	## salga adentro de su propio cuerpo.
+	"muzzle_offset": 34.0,
 
-## Si el archivo no está o está roto, el juego arranca igual con esto.
+	# --- Cadencia, cargador y recarga -------------------------------------
+	## Ticks de red entre dos disparos. A 60 Hz: RPM = 3600 / cooldown_ticks.
+	"cooldown_ticks": 12,
+	"magazine_size": 12,
+	## Recarga completa: cuánto tarda toda la operación.
+	## Recarga bala por bala: cuánto tarda **cada** bala.
+	"reload_ticks": 48,
+	"reload_per_shell": false,
+	## Si sostener el gatillo sigue disparando. Se resuelve en la máquina del
+	## tirador (ver Player._on_network_tick): no es una validación de servidor
+	## porque no da ventaja — sostener el gatillo de un arma semiautomática le
+	## daría la misma cadencia que ya tiene apretando rápido.
+	"automatic": false,
+
+	# --- Dispersión --------------------------------------------------------
+	## Proyectiles por disparo. Más de uno es una escopeta: un tiro, un cargador
+	## descontado, varios perdigones.
+	"pellets": 1,
+	## Imprecisión propia del arma, en grados, no acumulativa. Con varios
+	## perdigones es lo que los abre en abanico.
+	"spread_degrees": 0.6,
+
+	# --- Retroceso (ver weapon_recoil.gd) ---------------------------------
+	## Grados que sube el caño por disparo.
+	"recoil_kick": 1.2,
+	## Techo de lo acumulado sosteniendo el gatillo.
+	"recoil_max": 4.0,
+	## Grados que recupera por tick. 0.3 son 18 grados por segundo.
+	"recoil_recovery": 0.25,
+	## Cuánto del retroceso se va para los costados, como fracción del vertical.
+	"recoil_horizontal": 0.3,
+
+	# --- Explosión al impactar --------------------------------------------
+	## Radio 0 es un arma sin explosión, que son casi todas.
+	"explosion_radius": 0.0,
+	"explosion_damage": 0,
+}
+
+## Catálogo en uso. Arranca con los valores de fábrica y lo pisa el archivo de
+## configuración al arrancar; en una partida, lo pisa lo que manda el servidor.
+var catalog: Array[Dictionary] = []
+
+## Los valores de fábrica ya normalizados. Sirve para saber si esta máquina tocó
+## las armas, y así un cliente que no cambió nada no se las pisa al resto.
+var _factory: Array[Dictionary] = []
+
+## Armas de fábrica. Cada una declara solo lo suyo: todo lo que no diga sale de
+## [constant FIELDS].
+##
+## [b]El orden es el de las teclas 1..6.[/b] Cambiarlo cambia lo que significa el
+## índice que viaja por red, así que un build con otro orden es incompatible con
+## este — lo cual está cubierto por el chequeo de versión, que no deja entrar a
+## un cliente distinto.
+##
+## El slot 6 está libre a propósito. Agregar una entrada más acá (o en
+## `game_config.json`, que no requiere recompilar) alcanza para que la tecla 6
+## equipe un arma nueva: no hay nada más que registrar en ningún lado.
 const DEFAULTS: Array[Dictionary] = [
 	{
+		# 1 — Precisión. Cadencia media, retroceso bajo, recarga rápida. Es la
+		# vara contra la que se miden las demás.
 		"id": "pistola",
 		"name": "Pistola",
 		"damage": 20,
-		"cooldown_ticks": 12,
+		"cooldown_ticks": 12,   # 300 RPM
+		"magazine_size": 12,
+		"reload_ticks": 48,     # 0,80 s
 		"bullet_speed": 900.0,
 		"bullet_range": 900.0,
 		"muzzle_offset": 34.0,
+		"spread_degrees": 0.5,
+		"recoil_kick": 1.2,
+		"recoil_max": 5.0,
+		"recoil_recovery": 0.07,
+		"recoil_horizontal": 0.30,
 		"sprite_size": Vector2(16, 5),
 		"sprite_color": Color(0.85, 0.85, 0.9),
 	},
 	{
+		# 2 — Corto alcance. Poco daño por bala y cadencia altísima: el
+		# retroceso creciente es lo que le pone el techo, no el cargador.
+		"id": "smg",
+		"name": "SMG",
+		"damage": 9,
+		"cooldown_ticks": 4,    # 900 RPM
+		"magazine_size": 30,
+		"reload_ticks": 72,     # 1,20 s
+		"automatic": true,
+		"bullet_speed": 1250.0,
+		"bullet_range": 700.0,
+		"muzzle_offset": 38.0,
+		"spread_degrees": 1.6,
+		"recoil_kick": 1.1,
+		"recoil_max": 14.0,
+		"recoil_recovery": 0.14,
+		"recoil_horizontal": 0.55,
+		"sprite_size": Vector2(22, 5),
+		"sprite_color": Color(0.56, 0.60, 0.66),
+	},
+	{
+		# 3 — Ráfaga a quemarropa. Ocho perdigones de 11: 88 si entran todos, y
+		# a 420 px de alcance eso solo pasa encima del rival.
+		"id": "escopeta",
+		"name": "Escopeta",
+		"damage": 11,
+		"cooldown_ticks": 51,   # 70 RPM
+		"magazine_size": 6,
+		# Bala por bala: 20 ticks cada una, o sea 2,0 s el cargador entero.
+		"reload_ticks": 20,
+		"reload_per_shell": true,
+		"pellets": 8,
+		"bullet_speed": 750.0,
+		"bullet_range": 420.0,
+		"muzzle_offset": 40.0,
+		"spread_degrees": 7.0,
+		"recoil_kick": 4.0,
+		"recoil_max": 11.0,
+		"recoil_recovery": 0.06,
+		"recoil_horizontal": 0.40,
+		"sprite_size": Vector2(26, 7),
+		"sprite_color": Color(0.78, 0.55, 0.38),
+	},
+	{
+		# 4 — Versátil. Automática pero controlada: la cadencia es la mitad de la
+		# SMG y el retroceso se recupera antes de que el patrón se vaya de mano.
 		"id": "rifle",
 		"name": "Rifle",
-		"damage": 12,
-		"cooldown_ticks": 5,
+		"damage": 16,
+		"cooldown_ticks": 7,    # ~514 RPM
+		"magazine_size": 20,
+		"reload_ticks": 84,     # 1,40 s
+		"automatic": true,
 		"bullet_speed": 1500.0,
 		"bullet_range": 1400.0,
 		"muzzle_offset": 42.0,
+		"spread_degrees": 0.9,
+		"recoil_kick": 1.6,
+		"recoil_max": 9.0,
+		"recoil_recovery": 0.17,
+		"recoil_horizontal": 0.35,
 		"sprite_size": Vector2(28, 4),
 		"sprite_color": Color(0.6, 0.72, 0.55),
 	},
 	{
-		"id": "escopeta",
-		"name": "Escopeta",
-		"damage": 45,
-		"cooldown_ticks": 34,
-		"bullet_speed": 750.0,
-		"bullet_range": 420.0,
-		"muzzle_offset": 38.0,
-		"sprite_size": Vector2(22, 7),
-		"sprite_color": Color(0.78, 0.55, 0.38),
+		# 5 — Explosión. Proyectil lento y un solo tiro antes de recargar: el
+		# costo de errar es la recarga entera.
+		"id": "rocket",
+		"name": "Rocket Launcher",
+		"damage": 45,           # impacto directo, aparte de la explosión
+		"cooldown_ticks": 90,   # 40 RPM
+		"magazine_size": 1,
+		"reload_ticks": 150,    # 2,50 s
+		"bullet_speed": 420.0,
+		"bullet_range": 1200.0,
+		"muzzle_offset": 46.0,
+		"spread_degrees": 0.0,
+		"recoil_kick": 6.0,
+		"recoil_max": 12.0,
+		"recoil_recovery": 0.4,
+		"recoil_horizontal": 0.30,
+		"explosion_radius": 110.0,
+		"explosion_damage": 70,
+		"sprite_size": Vector2(34, 9),
+		"sprite_color": Color(0.69, 0.42, 0.29),
 	},
 ]
+
+
+## Techo de vida de un proyectil quieto, en ticks. Solo se usa cuando la
+## velocidad es 0 y la cuenta normal no se puede hacer.
+const STUCK_LIFETIME_TICKS: int = 120
+
+## Ticks de gracia por encima de lo que el proyectil necesita para agotar su
+## alcance. Cubre el redondeo y los ticks que el servidor le adelanta a mano al
+## compensar latencia.
+const LIFETIME_MARGIN_TICKS: int = 30
+
+
+## Cuántos ticks puede vivir un proyectil antes de que se lo dé por colgado.
+##
+## [b]Es una red de seguridad, no su vida útil.[/b] Lo que tiene que matar a un
+## proyectil sano es agotar el alcance —eso explota y hace daño—; esto existe
+## solo para que uno que se quedó quieto no viva para siempre, porque la
+## distancia recorrida deja de crecer y el corte por alcance nunca llega.
+##
+## Por eso se deriva de la velocidad y el alcance del arma en vez de ser una
+## constante. Con 120 ticks fijos, el lanzacohetes —7 px por tick, el único
+## proyectil lento del catálogo— moría de viejo a los 840 px de los 1200 que le
+## tocaban: desaparecía en el aire sin explotar y sin hacerle daño a nadie. Las
+## demás armas van al doble o al triple de velocidad y nunca se acercaron al
+## techo, así que el problema era invisible salvo con el cohete.
+static func lifetime_ticks(speed: float, max_range: float, ticktime: float) -> int:
+	var per_tick := speed * ticktime
+	if per_tick <= 0.0:
+		return STUCK_LIFETIME_TICKS
+
+	return ceili(max_range / per_tick) + LIFETIME_MARGIN_TICKS
+
+
+func _init() -> void:
+	# Antes que cualquier _ready: player.gd consulta el arma equipada apenas se
+	# crea, y un catálogo vacío ahí es un índice fuera de rango.
+	_factory = _normalize_all(DEFAULTS)
+	catalog = _factory.duplicate(true)
 
 
 func _ready() -> void:
@@ -67,6 +262,17 @@ func get_def(index: int) -> Dictionary:
 
 func count() -> int:
 	return catalog.size()
+
+
+## Tamaño del cargador de cada arma, en orden. Lo usa WeaponState para arrancar
+## con todos los cargadores llenos sin tener que conocer el catálogo.
+func magazine_sizes() -> PackedInt32Array:
+	var sizes := PackedInt32Array()
+	sizes.resize(catalog.size())
+	for i in catalog.size():
+		sizes[i] = int(catalog[i]["magazine_size"])
+
+	return sizes
 
 
 ## Relee el archivo. Devuelve cuántas armas quedaron cargadas.
@@ -86,14 +292,7 @@ func load_from_file(reload: bool = false) -> int:
 ## arma de más, los índices dejarían de significar lo mismo en las dos puntas y
 ## un disparo se resolvería con estadísticas distintas en cada máquina.
 func apply_data(entries: Array) -> void:
-	var loaded: Array[Dictionary] = []
-	for entry in entries:
-		if typeof(entry) != TYPE_DICTIONARY:
-			continue
-
-		var def := _normalize(entry)
-		if not def.is_empty():
-			loaded.append(def)
+	var loaded := _normalize_all(entries)
 
 	if loaded.is_empty():
 		push_warning("El catálogo de armas quedó vacío, se mantiene el anterior")
@@ -102,62 +301,98 @@ func apply_data(entries: Array) -> void:
 	catalog = loaded
 
 
-## Los tipos que JSON no sabe expresar se arman acá: el tamaño viene como [w, h]
-## y el color como "#rrggbb".
+## Entradas sin `id` son bloques de comentario, que es como el resto del archivo
+## de configuración documenta cada sección (`_leeme`, `_nota`). JSON no tiene
+## comentarios, así que la convención es esa; acá hay que respetarla o el bloque
+## de ayuda entraría como un arma más y **correría todos los índices**, que es lo
+## único que viaja por red.
+func _normalize_all(entries: Array) -> Array[Dictionary]:
+	var loaded: Array[Dictionary] = []
+	for entry in entries:
+		if typeof(entry) != TYPE_DICTIONARY or not entry.has("id"):
+			continue
+
+		loaded.append(_normalize(entry))
+
+	return loaded
+
+
+## Completa una entrada del archivo con los valores de fábrica y le impone el
+## tipo de cada campo. Los tipos que JSON no sabe expresar se arman acá: el
+## tamaño viene como [w, h] y el color como "#rrggbb".
 func _normalize(entry: Dictionary) -> Dictionary:
-	var fallback: Dictionary = DEFAULTS[0]
 	var def := {
-		"id": entry.get("id", "arma"),
-		"name": entry.get("name", entry.get("id", "Arma")),
-		"damage": int(entry.get("damage", fallback["damage"])),
-		"cooldown_ticks": int(entry.get("cooldown_ticks", fallback["cooldown_ticks"])),
-		"bullet_speed": float(entry.get("bullet_speed", fallback["bullet_speed"])),
-		"bullet_range": float(entry.get("bullet_range", fallback["bullet_range"])),
-		"muzzle_offset": float(entry.get("muzzle_offset", fallback["muzzle_offset"])),
-		"sprite_size": fallback["sprite_size"],
-		"sprite_color": fallback["sprite_color"],
+		"id": str(entry.get("id", "arma")),
+		"name": str(entry.get("name", entry.get("id", "Arma"))),
+		"sprite_size": Vector2(16, 5),
+		"sprite_color": Color(0.85, 0.85, 0.9),
 	}
+
+	for field in FIELDS:
+		def[field] = _coerce(entry.get(field, FIELDS[field]), FIELDS[field])
 
 	var size: Variant = entry.get("sprite_size")
 	if typeof(size) == TYPE_ARRAY and size.size() >= 2:
 		def["sprite_size"] = Vector2(float(size[0]), float(size[1]))
+	elif typeof(size) == TYPE_VECTOR2:
+		def["sprite_size"] = size
 
 	var color: Variant = entry.get("sprite_color")
 	if typeof(color) == TYPE_STRING and Color.html_is_valid(color):
 		def["sprite_color"] = Color.html(color)
+	elif typeof(color) == TYPE_COLOR:
+		def["sprite_color"] = color
 
 	return def
+
+
+## Lleva [param value] al tipo de [param prototype]. Un campo con basura adentro
+## cae en el valor de fábrica en vez de tumbar la partida: el archivo lo edita
+## una persona a mano y se equivoca.
+static func _coerce(value: Variant, prototype: Variant) -> Variant:
+	match typeof(prototype):
+		TYPE_BOOL:
+			if typeof(value) == TYPE_BOOL:
+				return value
+			if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
+				return float(value) > 0.5
+			return prototype
+		TYPE_INT:
+			return int(value) if typeof(value) in [TYPE_INT, TYPE_FLOAT] else prototype
+		TYPE_FLOAT:
+			return float(value) if typeof(value) in [TYPE_INT, TYPE_FLOAT] else prototype
+
+	return value
 
 
 ## Si el catálogo en uso se apartó del de fábrica. Sirve para que un cliente que
 ## no tocó las armas no se las pise al resto al entrar.
 func differs_from_defaults() -> bool:
-	if catalog.size() != DEFAULTS.size():
+	if catalog.size() != _factory.size():
 		return true
 
 	for i in catalog.size():
 		for key in catalog[i]:
-			if not DEFAULTS[i].has(key) or catalog[i][key] != DEFAULTS[i][key]:
+			if not _factory[i].has(key) or catalog[i][key] != _factory[i][key]:
 				return true
 
 	return false
 
 
-## Para mandarlo por red: los Vector2 y Color viajan bien, pero se serializa a
-## la misma forma del archivo para que sea un solo formato en todo el sistema.
+## Para mandarlo por red: se serializa a la misma forma del archivo para que sea
+## un solo formato en todo el sistema.
 func to_data() -> Array:
 	var out: Array = []
 	for def in catalog:
-		out.append({
+		var entry := {
 			"id": def["id"],
 			"name": def["name"],
-			"damage": def["damage"],
-			"cooldown_ticks": def["cooldown_ticks"],
-			"bullet_speed": def["bullet_speed"],
-			"bullet_range": def["bullet_range"],
-			"muzzle_offset": def["muzzle_offset"],
 			"sprite_size": [def["sprite_size"].x, def["sprite_size"].y],
 			"sprite_color": "#" + def["sprite_color"].to_html(false),
-		})
+		}
+		for field in FIELDS:
+			entry[field] = def[field]
+
+		out.append(entry)
 
 	return out

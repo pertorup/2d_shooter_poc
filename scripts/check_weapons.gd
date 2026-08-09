@@ -1,0 +1,464 @@
+extends SceneTree
+## Verificación del sistema de armas. Se corre con:
+##   godot --headless --script res://scripts/check_weapons.gd
+##
+## Cubre lo que se puede probar sin red y sin pantalla, que resulta ser casi
+## todo lo que importa: el cargador, la recarga, la cadencia, el retroceso y el
+## daño de área son aritmética sobre ticks enteros, y están en archivos aparte
+## justamente para poder ejercitarlos acá en vez de tener que levantar dos
+## instancias y mirar.
+##
+## Lo que **no** cubre, y hay que probar a mano contra un servidor: que el
+## servidor rechace un disparo sin munición y que el cambio de arma viaje bien.
+
+const WeaponState := preload("res://scripts/weapon_state.gd")
+const Recoil := preload("res://scripts/weapon_recoil.gd")
+const Blast := preload("res://scripts/blast.gd")
+const Catalog := preload("res://scripts/weapons.gd")
+
+var _failures: int = 0
+
+
+func _process(_delta: float) -> bool:
+	_check_catalog()
+	_check_cadence()
+	_check_magazine()
+	_check_reload()
+	_check_shell_reload()
+	_check_weapon_switch()
+	_check_recoil()
+	_check_determinism()
+	_check_blast()
+	_check_lifetime()
+
+	print("")
+	if _failures == 0:
+		print("OK: el sistema de armas se comporta como está especificado")
+	else:
+		printerr("FALLARON %d comprobaciones" % _failures)
+
+	quit(1 if _failures > 0 else 0)
+	return true
+
+
+# ---------------------------------------------------------------------------
+
+## El catálogo de fábrica tiene que traer las cinco armas en el orden de las
+## teclas, y todas tienen que tener todos los campos: un campo faltante se
+## manifiesta como un error de índice recién al disparar.
+func _check_catalog() -> void:
+	print("Catálogo:")
+
+	var weapons := Catalog.new()
+	var expected := ["pistola", "smg", "escopeta", "rifle", "rocket"]
+
+	_check(weapons.count() == expected.size(),
+		"el catálogo trae %d armas" % expected.size())
+
+	for i in expected.size():
+		var def := weapons.get_def(i)
+		_check(def["id"] == expected[i],
+			"la tecla %d equipa %s" % [i + 1, expected[i]])
+
+		for field in Catalog.FIELDS:
+			if not def.has(field):
+				_check(false, "%s declara %s" % [def["id"], field])
+
+	# Las cadencias pedidas, en RPM. A 60 Hz, RPM = 3600 / cooldown_ticks.
+	var rpm := {"pistola": 300, "smg": 900, "escopeta": 70, "rifle": 500, "rocket": 40}
+	for i in expected.size():
+		var def := weapons.get_def(i)
+		var actual := 3600.0 / float(def["cooldown_ticks"])
+		var wanted: float = rpm[def["id"]]
+		print("    %-16s %4.0f RPM (pedido %d) · cargador %d · recarga %.2f s%s" % [
+			def["id"], actual, wanted, int(def["magazine_size"]),
+			float(def["reload_ticks"]) / 60.0,
+			" por bala" if def["reload_per_shell"] else "",
+		])
+		# 10% de margen: la cadencia se redondea a ticks enteros y no siempre da
+		# el RPM exacto. Lo que importa es que ninguna quede en otro orden de
+		# magnitud por un cero de más en el archivo.
+		_check(absf(actual - wanted) / wanted < 0.1,
+			"la cadencia de %s cae dentro del 10%% de lo pedido" % def["id"])
+
+	weapons.free()
+
+
+## Cada arma con su propia cadencia y su propio contador. Cambiar de arma y
+## volver no puede saltearse el enfriamiento del lanzacohetes.
+func _check_cadence() -> void:
+	print("Cadencia:")
+
+	var weapons := Catalog.new()
+	var state := WeaponState.new()
+	state.configure(weapons.count(), weapons.magazine_sizes())
+
+	var pistol := weapons.get_def(0)
+	var rocket := weapons.get_def(4)
+
+	_check(state.can_fire(0, pistol), "el primer disparo sale sin esperar")
+	state.note_fire(0, pistol)
+	_check(not state.can_fire(5, pistol), "a los 5 ticks la pistola todavía no puede")
+	_check(state.can_fire(12, pistol), "a los 12 ticks (300 RPM) ya puede")
+
+	# El caso del contador compartido: disparar el cohete, escaparse a la pistola
+	# y volver no puede devolver el cohete listo.
+	state.select(4, 100)
+	state.note_fire(100, rocket)
+	state.select(0, 110)
+	state.select(4, 120)
+	# El cohete tiene cargador de 1, así que después de disparar está vacío: para
+	# aislar la cadencia de la munición hay que reponerla a mano. Que en el juego
+	# real las dos cosas se sumen es justamente lo que lo hace lento.
+	state.set_ammo(1)
+	_check(not state.can_fire(120, rocket),
+		"cambiar de arma y volver no saltea el enfriamiento del cohete")
+	_check(state.can_fire(190, rocket), "el cohete vuelve a los 90 ticks (40 RPM)")
+
+	weapons.free()
+
+
+## El cargador se vacía y sin recargar no se dispara más.
+func _check_magazine() -> void:
+	print("Cargador:")
+
+	var weapons := Catalog.new()
+	var state := WeaponState.new()
+	state.configure(weapons.count(), weapons.magazine_sizes())
+
+	var pistol := weapons.get_def(0)
+	var size := int(pistol["magazine_size"])
+	_check(state.ammo() == size, "arranca con el cargador lleno (%d)" % size)
+
+	var tick := 0
+	var shots := 0
+	while shots < size:
+		_check_silent(state.can_fire(tick, pistol), "bala %d disponible" % (shots + 1))
+		state.note_fire(tick, pistol)
+		shots += 1
+		tick += int(pistol["cooldown_ticks"])
+
+	_check(state.ammo() == 0, "después de %d tiros el cargador está en 0" % size)
+	_check(not state.can_fire(tick, pistol), "en seco no se puede disparar")
+
+
+	weapons.free()
+
+
+## La recarga tarda lo que dice el arma, y durante ese rato no se dispara.
+func _check_reload() -> void:
+	print("Recarga completa:")
+
+	var weapons := Catalog.new()
+	var state := WeaponState.new()
+	state.configure(weapons.count(), weapons.magazine_sizes())
+
+	var rifle := weapons.get_def(3)
+	state.select(3, 0)
+	state.set_ammo(3)
+
+	_check(state.request_reload(100, rifle), "R con el cargador a medias arranca la recarga")
+	_check(not state.request_reload(101, rifle), "R durante la recarga no reinicia el temporizador")
+
+	var ticks := int(rifle["reload_ticks"])
+	state.advance(100 + ticks - 1, rifle)
+	_check(state.state == WeaponState.RELOADING, "un tick antes sigue recargando")
+	_check(not state.can_fire(100 + ticks - 1, rifle), "recargando no se puede disparar")
+	_check(state.ammo() == 3, "recargando el cargador todavía no subió")
+
+	state.advance(100 + ticks, rifle)
+	_check(state.state != WeaponState.RELOADING,
+		"a los %d ticks (%.2f s) terminó" % [ticks, float(ticks) / 60.0])
+	_check(state.ammo() == int(rifle["magazine_size"]), "el cargador quedó lleno")
+
+	_check(not state.request_reload(500, rifle), "R con el cargador lleno no hace nada")
+
+	# Un cliente que se cuelga medio segundo tiene que ponerse al día de una,
+	# no quedarse a medio recargar para siempre.
+	state.set_ammo(0)
+	state.request_reload(1000, rifle)
+	state.advance(1000 + ticks * 3, rifle)
+	_check(state.ammo() == int(rifle["magazine_size"]),
+		"un salto grande de ticks no deja la recarga colgada")
+
+	weapons.free()
+
+
+## La escopeta carga bala por bala, y cortar a la mitad conserva lo cargado.
+func _check_shell_reload() -> void:
+	print("Recarga bala por bala (escopeta):")
+
+	var weapons := Catalog.new()
+	var state := WeaponState.new()
+	state.configure(weapons.count(), weapons.magazine_sizes())
+
+	var shotgun := weapons.get_def(2)
+	var step := int(shotgun["reload_ticks"])
+	var size := int(shotgun["magazine_size"])
+	state.select(2, 0)
+	state.set_ammo(size - 1)
+
+	_check(shotgun["reload_per_shell"], "la escopeta está marcada como recarga por bala")
+
+	state.request_reload(0, shotgun)
+	state.advance(step, shotgun)
+	_check(state.ammo() == size, "una bala entra a los %d ticks" % step)
+	_check(state.state != WeaponState.RELOADING, "con el cargador lleno la recarga termina sola")
+
+	# Vacía del todo: tiene que meter las seis, una por una.
+	state.set_ammo(0)
+	state.request_reload(1000, shotgun)
+	for shell in range(1, size + 1):
+		state.advance(1000 + step * shell, shotgun)
+		_check_silent(state.ammo() == shell, "bala %d cargada" % shell)
+
+	_check(state.ammo() == size,
+		"el cargador entero tarda %d balas x %d ticks = %.2f s" % [
+			size, step, float(size * step) / 60.0
+		])
+	_check(state.state != WeaponState.RELOADING, "al llenarse deja de recargar")
+
+	# Cortar a la mitad: lo que ya entró se queda.
+	state.set_ammo(0)
+	state.request_reload(2000, shotgun)
+	state.advance(2000 + step * 2, shotgun)
+	_check(state.ammo() == 2, "a mitad de recarga hay 2 balas cargadas")
+	state.select(0, 2000 + step * 2)
+	state.select(2, 3000)
+	_check(state.ammo() == 2, "cambiar de arma y volver conserva las 2 que ya habían entrado")
+
+	weapons.free()
+
+
+## Cambiar de arma cancela la recarga, y cada arma conserva su propio cargador.
+func _check_weapon_switch() -> void:
+	print("Cambio de arma:")
+
+	var weapons := Catalog.new()
+	var state := WeaponState.new()
+	state.configure(weapons.count(), weapons.magazine_sizes())
+
+	var pistol := weapons.get_def(0)
+	var smg := weapons.get_def(1)
+
+	state.note_fire(0, pistol)
+	state.note_fire(12, pistol)
+	_check(state.ammo() == int(pistol["magazine_size"]) - 2, "la pistola gastó 2")
+
+	state.select(1, 20)
+	_check(state.ammo() == int(smg["magazine_size"]),
+		"la SMG viene con su propio cargador lleno")
+
+	# Gastar una bala primero: con el cargador lleno el pedido de recarga se
+	# ignora, que es exactamente lo que comprueba _check_reload.
+	state.note_fire(25, smg)
+	state.request_reload(30, smg)
+	_check(state.state == WeaponState.RELOADING, "la SMG arrancó a recargar")
+	state.select(0, 35)
+	_check(state.state != WeaponState.RELOADING, "cambiar de arma cancela la recarga")
+	_check(state.ammo() == int(pistol["magazine_size"]) - 2,
+		"volver a la pistola la encuentra como se la dejó")
+
+	weapons.free()
+
+
+## El retroceso se acumula, tiene techo y se recupera solo.
+func _check_recoil() -> void:
+	print("Retroceso:")
+
+	var weapons := Catalog.new()
+	var smg := weapons.get_def(1)
+	var pistol := weapons.get_def(0)
+
+	var recoil := Recoil.new()
+	var first := recoil.punch(0, smg)
+	_check(is_equal_approx(first, float(smg["recoil_kick"])),
+		"un tiro suelto ya sale con la patada del arma (%.1f°)" % first)
+
+	# Ráfaga sostenida a la cadencia del arma.
+	var step := int(smg["cooldown_ticks"])
+	var last := 0.0
+	for shot in range(1, 20):
+		last = recoil.punch(step * shot, smg)
+
+	_check(last > first * 3.0, "una ráfaga de SMG acumula retroceso (%.1f°)" % last)
+	_check(last <= float(smg["recoil_max"]) + 0.001,
+		"y no pasa el techo de %.0f°" % float(smg["recoil_max"]))
+
+	# Soltar el gatillo lo devuelve a cero.
+	var settled := recoil.amount_at(step * 20 + 600, smg)
+	_check(is_zero_approx(settled), "soltando el gatillo vuelve a cero")
+
+	# La pistola tiene que patear mucho menos que la SMG con la misma cantidad
+	# de tiros: es lo que distingue un arma de precisión de una de rociar.
+	var pistol_recoil := Recoil.new()
+	for shot in range(0, 20):
+		pistol_recoil.punch(int(pistol["cooldown_ticks"]) * shot, pistol)
+
+	var pistol_max := pistol_recoil.amount_at(int(pistol["cooldown_ticks"]) * 19, pistol)
+	print("    tras 20 tiros: pistola %.1f° · SMG %.1f°" % [pistol_max, last])
+	_check(pistol_max < last, "la pistola patea menos que la SMG")
+
+	# Lo que se arma en `_spawn()` y lo que se acumula en `_after_fire()` tienen
+	# que ser el mismo número: si se separan, el cliente dibuja la bala con un
+	# ángulo y el servidor la resuelve con otro, que es el bug de la bala que
+	# dobla en el aire.
+	var paired := Recoil.new()
+	paired.punch(0, smg)
+	_check(is_equal_approx(paired.next(40, smg), paired.punch(40, smg)),
+		"next() y punch() dan el mismo desvío para el mismo tick")
+
+	# [b]Invariante de diseño.[/b] Si la recuperación le gana a la patada entre
+	# dos disparos, el arma dispara siempre con el mismo desvío y no hay nada que
+	# administrar. Es un cero silencioso: el retroceso "anda" y simplemente no
+	# crece nunca. Ya pasó una vez con estos mismos números.
+	for i in weapons.count():
+		var def := weapons.get_def(i)
+		if int(def["magazine_size"]) <= 1:
+			# Un arma de un solo tiro recarga entre disparo y disparo: nunca
+			# encadena, así que no tiene con qué acumular.
+			continue
+
+		var net: float = float(def["recoil_kick"]) - float(def["recoil_recovery"]) * float(int(def["cooldown_ticks"]))
+		_check(net > 0.0, "el retroceso de %s crece sosteniendo el gatillo (+%.2f°/tiro)" % [
+			def["id"], net,
+		])
+
+	weapons.free()
+
+
+## [b]Lo más importante de todo el archivo.[/b] Dos máquinas tienen que calcular
+## exactamente el mismo desvío para el mismo perdigón del mismo disparo, sin
+## consultarse: si no, el servidor resuelve impactos que el tirador nunca vio.
+func _check_determinism() -> void:
+	print("Determinismo del desvío:")
+
+	var weapons := Catalog.new()
+	var shotgun := weapons.get_def(2)
+	var aim := Vector2.RIGHT.rotated(0.4)
+
+	var distinct := {}
+	for pellet in int(shotgun["pellets"]):
+		var a := Recoil.offset(1234, 7, pellet, aim, 3.0, shotgun)
+		var b := Recoil.offset(1234, 7, pellet, aim, 3.0, shotgun)
+		_check_silent(is_equal_approx(a, b), "el perdigón %d da lo mismo dos veces" % pellet)
+		distinct[snappedf(a, 0.0001)] = true
+
+	_check(distinct.size() == int(shotgun["pellets"]),
+		"los %d perdigones salen con ángulos distintos" % int(shotgun["pellets"]))
+
+	# Y el mismo perdigón de dos disparos distintos no puede salir igual, o la
+	# dispersión sería un patrón fijo.
+	var first := Recoil.offset(1234, 7, 3, aim, 3.0, shotgun)
+	var later := Recoil.offset(1235, 7, 3, aim, 3.0, shotgun)
+	_check(not is_equal_approx(first, later), "otro tick da otro desvío")
+
+	# El retroceso empuja el caño hacia arriba de la pantalla para los dos lados.
+	# Sin el signo por facing, apuntando a la izquierda empujaba hacia abajo.
+	for direction in [Vector2.RIGHT, Vector2.LEFT]:
+		var pure := weapons.get_def(4)  # el cohete no tiene dispersión
+		var angle: float = direction.angle() + Recoil.offset(99, 3, 0, direction, 8.0, pure)
+		var lifted := Vector2.RIGHT.rotated(angle)
+		_check(lifted.y < direction.y - 0.05,
+			"apuntando a %s el retroceso levanta el caño" % (
+				"la derecha" if direction == Vector2.RIGHT else "la izquierda"
+			))
+
+	weapons.free()
+
+
+## Daño de área: máximo en el centro, cero en el borde, y medido contra la caja
+## del jugador y no contra su centro.
+func _check_blast() -> void:
+	print("Explosión:")
+
+	var radius := 110.0
+	var max_damage := 70
+
+	_check(Blast.damage_at(0.0, radius, max_damage) == max_damage,
+		"en el centro hace el daño entero (%d)" % max_damage)
+	_check(Blast.damage_at(radius, radius, max_damage) == 0, "en el borde exacto no hace nada")
+	_check(Blast.damage_at(radius * 2.0, radius, max_damage) == 0, "más allá del radio, tampoco")
+
+	var half := Blast.damage_at(radius * 0.5, radius, max_damage)
+	print("    a media distancia: %d de %d" % [half, max_damage])
+	_check(half == roundi(max_damage * 0.5), "a media distancia hace la mitad")
+
+	# Decreciente en todo el recorrido: sin esto un "daño de área" podría tener
+	# un escalón y sentirse arbitrario.
+	var previous := max_damage + 1
+	for step in 12:
+		var d := Blast.damage_at(radius * float(step) / 11.0, radius, max_damage)
+		_check_silent(d <= previous, "el daño no sube al alejarse")
+		previous = d
+
+	# Contra la caja: un cohete a los pies de alguien está a 24 px de su centro
+	# pero a 0 de su cuerpo.
+	var hitbox := Rect2(Vector2(-16, -24), Vector2(32, 48))
+	var at_feet := Vector2(0, 24)
+	_check(is_zero_approx(Blast.distance_to_rect(at_feet, hitbox)),
+		"una explosión en los pies cuenta como distancia 0")
+	_check(is_equal_approx(Blast.distance_to_rect(Vector2(50, 0), hitbox), 34.0),
+		"de costado se mide contra el borde de la caja, no contra el centro")
+
+	# Un arma sin explosión no puede hacer daño de área por accidente.
+	_check(Blast.damage_at(0.0, 0.0, 70) == 0, "radio 0 no hace daño")
+	_check(Blast.damage_at(0.0, radius, 0) == 0, "daño 0 no hace daño")
+
+
+## Ningún proyectil puede morir de viejo antes de agotar su alcance.
+##
+## El techo de vida es una red de seguridad contra un proyectil que se quede
+## quieto, no su vida útil: lo que tiene que matar a uno sano es agotar el
+## alcance, y eso sí explota y sí hace daño.
+##
+## Con un techo fijo de 120 ticks, el lanzacohetes —el único proyectil lento del
+## catálogo, 7 px por tick— se moría a los 840 px de los 1200 que le tocaban.
+## Desaparecía en el aire sin explotar y sin hacerle daño a nadie. Ninguna de las
+## otras pruebas lo agarró porque todas las demás armas van al doble o al triple
+## de velocidad y les sobra margen.
+func _check_lifetime() -> void:
+	print("Vida del proyectil:")
+
+	var weapons := Catalog.new()
+	var ticktime := 1.0 / 60.0
+
+	for i in weapons.count():
+		var def := weapons.get_def(i)
+		var speed: float = def["bullet_speed"]
+		var reach: float = def["bullet_range"]
+		var needed := reach / (speed * ticktime)
+		var allowed := Catalog.lifetime_ticks(speed, reach, ticktime)
+
+		print("    %-16s %5.1f px/tick · necesita %3.0f ticks para %.0f px · techo %d" % [
+			def["id"], speed * ticktime, needed, reach, allowed,
+		])
+		_check(float(allowed) > needed,
+			"el proyectil de %s llega a su alcance antes de morir de viejo" % def["id"])
+
+	# Y que la red de seguridad siga existiendo para el caso que la justifica: un
+	# proyectil quieto no se libera nunca por alcance, porque la distancia
+	# recorrida deja de crecer.
+	_check(Catalog.lifetime_ticks(0.0, 900.0, ticktime) > 0,
+		"un proyectil quieto igual tiene un techo de vida")
+
+	weapons.free()
+
+
+# ---------------------------------------------------------------------------
+
+func _check(condition: bool, description: String) -> void:
+	if condition:
+		print("  [ok]    %s" % description)
+		return
+
+	_failures += 1
+	printerr("  [FALLA] %s" % description)
+
+
+## Para los chequeos que van adentro de un bucle: solo se reportan si fallan, o
+## la salida se vuelve ilegible.
+func _check_silent(condition: bool, description: String) -> void:
+	if not condition:
+		_failures += 1
+		printerr("  [FALLA] %s" % description)

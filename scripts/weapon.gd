@@ -4,18 +4,39 @@ class_name Weapon
 ##
 ## Flujo de un disparo: el cliente crea la bala al instante (para no esperar el
 ## ida y vuelta) y le pide permiso al servidor. El servidor revisa quién dispara,
-## la cadencia y desde dónde sale; si cierra, la acepta y la replica a todos. Si
-## no, la rechaza y la bala del cliente desaparece.
+## la cadencia, la munición y desde dónde sale; si cierra, la acepta y la replica
+## a todos. Si no, la rechaza y la bala del cliente desaparece.
+##
+## [b]Dónde vive el estado del arma.[/b] El cargador, la recarga y el retroceso
+## están en dos objetos de aritmética pura ([WeaponState] y el retroceso de
+## weapon_recoil.gd) que **corren igual en todas las máquinas**, alimentados por
+## el mismo input replicado y por los mismos ticks de disparo. Es el mismo
+## argumento por el que el impacto contra el escenario lo resuelve cada peer por
+## su cuenta: todos tienen la misma información, así que todos llegan a la misma
+## conclusión sin mandarse nada.
+##
+## Eso no le quita autoridad al servidor. El que decide si una bala existe sigue
+## siendo él: `_can_fire()` consulta **su** cargador y **su** cadencia, así que un
+## cliente modificado que se invente munición se come un decline y su bala
+## desaparece. La copia del cliente es predicción, igual que la posición.
+
+## Enganches para sonido y efectos. El arma no sabe dibujar ni sonar: avisa y
+## alguien más decide qué hacer con eso.
+##
+## Se emiten en **todas** las máquinas y para **todos** los personajes, no solo
+## para el propio: el fogonazo y el sonido de un rival son la mitad de la
+## información que uno tiene en un tiroteo. Quien escuche decide si le interesa.
+##
+## Hoy los consume `player.gd` para el fogonazo. El sonido todavía no: faltan los
+## assets, y un AudioStreamPlayer sin stream es peor que nada porque parece que
+## está hecho. El lugar donde iría es el mismo `_ready` que conecta esto.
+signal fired(def: Dictionary, tick: int)
+signal reload_started(def: Dictionary, tick: int)
+signal reload_finished(def: Dictionary, tick: int)
 
 const BULLET_SCENE: PackedScene = preload("res://scenes/bullet.tscn")
-
-## La cadencia vive en el autoload Tuning (ticks entre disparos; a 60 Hz, 12
-## ticks son 5 balas por segundo).
-
-## Distancia desde el centro del jugador a la que nace la bala, para que no
-## salga adentro de su propio cuerpo.
-# La distancia del caño la define cada arma en el catálogo: un rifle es más
-# largo que una pistola y la bala tiene que nacer más lejos del cuerpo.
+const WeaponState := preload("res://scripts/weapon_state.gd")
+const Recoil := preload("res://scripts/weapon_recoil.gd")
 
 ## Compensación de lag. Se puede apagar para comparar el efecto.
 @export var lag_compensation: bool = true
@@ -26,7 +47,28 @@ const BULLET_SCENE: PackedScene = preload("res://scenes/bullet.tscn")
 ## hace rato.
 const MAX_COMPENSATION_TICKS: int = 30
 
-var _last_fire_tick: int = -1000
+## Cada cuántos ticks el servidor le manda al dueño su munición autoritativa.
+## Medio segundo: no es un canal de estado, es una red de contención para el caso
+## en que un decline haya dejado las dos cuentas separadas.
+const SYNC_TICKS: int = 30
+
+## Cuántos ticks se vigila un disparo por si el servidor lo rechaza. Es de sobra
+## para cualquier RTT jugable; pasado eso, si no llegó un decline es que se
+## aceptó.
+const DECLINE_WATCH_TICKS: int = 90
+
+var state := WeaponState.new()
+var _recoil := Recoil.new()
+
+## Si el gatillo venía apretado el tick anterior. Solo lo usa el dueño, para
+## distinguir un disparo suelto de uno sostenido en las armas semiautomáticas.
+var _shoot_was_held: bool = false
+
+## Perdigones que no son el proyectil que netfox sigue, agrupados por el id del
+## disparo. Ver [method _sweep_declined].
+var _extra_pellets: Array[Dictionary] = []
+
+var _last_sync_tick: int = 0
 
 @onready var _player: Player = get_parent()
 
@@ -39,6 +81,8 @@ func _ready() -> void:
 
 	if OS.get_cmdline_user_args().has("--no-lag-comp"):
 		lag_compensation = false
+
+	state.configure(Weapons.count(), Weapons.magazine_sizes())
 
 
 ## Deja el tick del disparo escrito **antes** de que netfox llame a `_spawn()`.
@@ -58,12 +102,119 @@ func _ready() -> void:
 ## El síntoma era la bala doblando en el aire: salía con el ángulo viejo y, un
 ## RTT después, `_reconcile()` de netfox la encimaba sobre la del servidor, que
 ## sí tenía el ángulo bueno. Local no se notaba porque ahí ese RTT es cero.
+##
+## Con el retroceso vale lo mismo y por partida doble: el desvío se calcula a
+## partir de este tick, así que un tick equivocado manda la bala a otro lado.
 func fire() -> Node2D:
 	if not can_fire():
 		return null
 
 	_weapon._fired_tick = NetworkTime.tick
 	return super()
+
+
+# ---------------------------------------------------------------------------
+# Estado del arma. Lo llama el personaje una vez por tick de red.
+# ---------------------------------------------------------------------------
+
+## Avanza cargador y recarga hasta [param tick]. Corre en todas las máquinas.
+func advance_state(tick: int) -> void:
+	# El catálogo puede cambiar de tamaño en vivo: lo relee el panel de debug y
+	# lo manda el servidor al entrar. Se compara el tamaño antes de pedir los
+	# cargadores porque armar ese arreglo asigna memoria, y esto corre una vez
+	# por jugador y por tick: con la partida llena son 600 asignaciones por
+	# segundo tiradas a la basura, en una máquina que ya va justa de CPU.
+	if state.magazines.size() != Weapons.count():
+		state.configure(Weapons.count(), Weapons.magazine_sizes())
+
+	var def := _player.weapon_def()
+	var was_reloading := state.state == WeaponState.RELOADING
+	state.advance(tick, def)
+	if was_reloading and state.state != WeaponState.RELOADING:
+		reload_finished.emit(def, tick)
+
+	# Las dos solo tienen algo que hacer en la máquina del tirador y en el
+	# servidor respectivamente, y las dos recorren o arman cosas: se preguntan
+	# antes de entrar para no pagarlas una vez por jugador y por tick.
+	if not _extra_pellets.is_empty():
+		_sweep_declined()
+
+	if multiplayer.is_server():
+		_push_sync(tick)
+
+
+## Intenta disparar con el gatillo en [param held]. Solo la llama el dueño.
+##
+## Un arma automática dispara mientras esté apretado; una semiautomática, solo en
+## el flanco. Se resuelve acá y no en el servidor porque no da ventaja: sostener
+## el gatillo de un arma semiautomática daría la misma cadencia que ya se
+## consigue apretando rápido, y `_can_fire()` la acota igual del lado del
+## servidor.
+func try_fire(held: bool) -> void:
+	var automatic: bool = _player.weapon_def()["automatic"]
+	var wants := held and (automatic or not _shoot_was_held)
+	_shoot_was_held = held
+
+	if wants:
+		fire()
+
+
+## Pedido de recarga sostenido (la tecla R apretada).
+##
+## Se pasa el pedido crudo y no un flanco: [WeaponState] ya ignora el pedido si
+## está recargando o si el cargador está lleno, así que dejar la tecla apretada
+## no reinicia nada. Con la escopeta, además, es lo que hace que sostener R siga
+## metiendo balas de a una sin tener que zapatear la tecla.
+func request_reload(tick: int, wanted: bool) -> void:
+	if not wanted:
+		return
+
+	var def := _player.weapon_def()
+	if state.request_reload(tick, def):
+		reload_started.emit(def, tick)
+
+
+## El personaje cambió de arma. Cancela la recarga y borra el retroceso: lo
+## acumulado era del arma anterior.
+func on_weapon_changed(slot: int, tick: int) -> void:
+	state.select(slot, tick)
+	_recoil.reset(tick)
+	_shoot_was_held = false
+
+
+## Retroceso acumulado ahora mismo, en grados. Para el HUD y el panel de debug.
+func recoil_degrees() -> float:
+	return _recoil.amount_at(NetworkTime.tick, _player.weapon_def())
+
+
+## El mismo retroceso pero en radianes y con el signo que le toca según a qué
+## lado apunte el personaje, listo para girar el dibujo del brazo.
+##
+## Es solo la parte vertical: la horizontal y la dispersión son por proyectil y
+## no tendría sentido dibujarlas, porque el arma es una sola y los perdigones son
+## ocho.
+func visual_recoil(aim: Vector2) -> float:
+	var facing := -1.0 if aim.x >= 0.0 else 1.0
+	return deg_to_rad(facing * recoil_degrees())
+
+
+## Estado del arma equipada, para el HUD y el panel de debug.
+func hud_state() -> Dictionary:
+	var def := _player.weapon_def()
+	var tick := NetworkTime.tick
+
+	return {
+		"name": def["name"],
+		"ammo": state.ammo(),
+		"magazine": int(def["magazine_size"]),
+		"state": state.state,
+		"reloading": state.state == WeaponState.RELOADING,
+		"reload_progress": state.reload_progress(tick, def),
+		"cooldown_left": state.cooldown_left(tick, def),
+		"cooldown_ticks": int(def["cooldown_ticks"]),
+		"recoil": recoil_degrees(),
+		"recoil_max": float(def["recoil_max"]),
+	}
 
 
 ## Solo el dueño del personaje puede disparar con esta arma.
@@ -100,13 +251,34 @@ func _is_reconcilable(_projectile: Node2D, request_data: Dictionary, _local_data
 	return claimed.distance_to(was_at) <= barrel + distance_threshold
 
 
+## Cadencia, cargador y recarga. Corre en las dos puntas con el mismo criterio:
+## en el cliente decide si vale la pena predecir, en el servidor decide si el
+## disparo existe.
 func _can_fire() -> bool:
-	return NetworkTime.tick - _last_fire_tick >= int(_player.weapon_def()["cooldown_ticks"])
+	return state.can_fire(NetworkTime.tick, _player.weapon_def())
 
 
 func _spawn() -> Node2D:
 	var def := _player.weapon_def()
+	var tick := get_fired_tick()
 
+	# El retroceso con el que va a salir este disparo, leído **sin** acumularlo:
+	# acá todavía no se sabe si el disparo va a existir —el servidor puede
+	# rechazarlo unas líneas más abajo— y acumular un tiro que no ocurrió
+	# correría el patrón del servidor respecto del cliente. La acumulación se
+	# hace en `_after_fire`, que solo corre cuando el disparo se dio por bueno, y
+	# devuelve exactamente este mismo número.
+	var recoil := _recoil.next(tick, def)
+
+	return _make_projectile(def, tick, 0, recoil)
+
+
+## Arma un proyectil del disparo hecho en [param tick].
+##
+## [param index] distingue los perdigones de un mismo tiro. Entra en el cálculo
+## del desvío, así que cada uno sale con su ángulo propio — el mismo en todas las
+## máquinas, porque el desvío se deriva del tick y del peer y no de un random.
+func _make_projectile(def: Dictionary, tick: int, index: int, recoil: float) -> Bullet:
 	var bullet: Bullet = BULLET_SCENE.instantiate()
 	bullet.shooter = _player
 	bullet.compensation_tick = _resolve_compensation_tick()
@@ -117,13 +289,17 @@ func _spawn() -> Node2D:
 	bullet.damage = int(def["damage"])
 	bullet.speed = def["bullet_speed"]
 	bullet.max_range = def["bullet_range"]
+	bullet.explosion_radius = def["explosion_radius"]
+	bullet.explosion_damage = int(def["explosion_damage"])
 
 	# La dirección sale del historial del tick en que se apretó, no del aim
 	# actual: el servidor resuelve este disparo varios ticks más tarde, y para
 	# entonces el tirador ya cambió de dirección. Sin esto, un giro rápido justo al
 	# disparar hace que servidor y cliente manden la bala a lados distintos, y
 	# la reconciliación la rechaza.
-	var angle := _player.aim_at_tick(get_fired_tick()).angle()
+	var aim := _player.aim_at_tick(tick)
+	var peer := _player.input.get_multiplayer_authority()
+	var angle := aim.angle() + Recoil.offset(tick, peer, index, aim, recoil, def)
 	var direction := Vector2.RIGHT.rotated(angle)
 	bullet.global_rotation = angle
 
@@ -144,10 +320,10 @@ func _spawn() -> Node2D:
 
 ## Dónde nace la bala, sin dejar que el caño la meta del otro lado de una pared.
 ##
-## El caño es largo (34 px la pistola, 42 el rifle) y el cuerpo mide 24 de centro
-## a pies, así que apuntando hacia abajo parado sobre una plataforma la bala
-## nacía **adentro** de la plataforma, o incluso del otro lado. Nacer adentro ya
-## está cubierto por `hit_from_inside` en bullet.gd; esto además evita que se
+## El caño es largo (34 px la pistola, 46 el lanzacohetes) y el cuerpo mide 24 de
+## centro a pies, así que apuntando hacia abajo parado sobre una plataforma la
+## bala nacía **adentro** de la plataforma, o incluso del otro lado. Nacer adentro
+## ya está cubierto por `hit_from_inside` en bullet.gd; esto además evita que se
 ## dibuje un instante donde no corresponde y que nazca directamente pasada la
 ## pared, que ningún rayo posterior podría corregir.
 ##
@@ -208,19 +384,109 @@ func _view_lag_ticks(peer_id: int) -> int:
 	return clampi(NetworkTime.seconds_to_ticks(rtt_seconds), 0, MAX_COMPENSATION_TICKS)
 
 
+## Todo lo que ocurre una vez que el disparo se dio por bueno.
+##
+## Corre en las tres puntas y siempre después de que el disparo existe: en el
+## tirador al predecirlo, en el servidor al aceptarlo, y en los demás peers al
+## recibirlo. Por eso es el único lugar honesto donde descontar munición y
+## acumular retroceso — un disparo rechazado no llega hasta acá.
 func _after_fire(projectile: Node2D) -> void:
+	var def := _player.weapon_def()
 	# El tick en que se disparó, no el actual. En el servidor son cosas
 	# distintas: el pedido tarda un viaje en llegar, así que arrancar el
 	# enfriamiento al recibirlo se lo corre un RTT entero y el tirador termina
 	# con menos cadencia real cuanto peor sea su ping. En el cliente coinciden.
-	_last_fire_tick = get_fired_tick()
+	var tick := get_fired_tick()
+
+	state.note_fire(tick, def)
+	fired.emit(def, tick)
+
+	# Devuelve el retroceso de antes de este tiro, que es el que ya usó `_spawn()`
+	# para el primer proyectil, y deja acumulado el de los que vengan.
+	var recoil := _recoil.punch(tick, def)
 
 	# La bala nace en el pasado: en el tick del tirador si somos un peer que la
 	# recibe replicada, o en el tick rebobinado si somos el servidor
 	# compensando. Se la adelanta hasta el presente resolviendo cada tick
 	# intermedio, así un impacto que ocurrió en ese hueco no se pierde.
-	var start_tick: int = projectile.compensation_tick if multiplayer.is_server() else get_fired_tick()
+	var start_tick: int = projectile.compensation_tick if multiplayer.is_server() else tick
 
+	var shot := [projectile]
+	shot.append_array(_spawn_pellets(def, projectile, tick, recoil))
+
+	for bullet in shot:
+		_catch_up(bullet, start_tick)
+
+
+## Los perdigones que no son el proyectil que netfox sigue.
+##
+## Un solo disparo, un solo cargador descontado, un solo pedido al servidor: los
+## demás perdigones **se derivan** del que ya viajó. No hace falta mandarlos
+## porque su desvío sale del tick del disparo y del peer que disparó, así que
+## todas las máquinas arman exactamente los mismos ocho. Es el mismo criterio que
+## el alcance máximo, que tampoco se avisa por red.
+##
+## El nombre sale del id del disparo, que netfox generó una sola vez y mandó a
+## todos, y no del nombre del nodo, que Godot puede renumerar distinto en cada
+## máquina si ya hay otra bala con ese nombre. Sin eso, el aviso de despawn del
+## servidor buscaría un nodo que en el cliente se llama de otra forma.
+func _spawn_pellets(def: Dictionary, first: Node2D, tick: int, recoil: float) -> Array:
+	var pellets: Array = []
+	var count := int(def["pellets"])
+	if count <= 1:
+		return pellets
+
+	var id := _shot_id(first)
+	for i in range(1, count):
+		var bullet := _make_projectile(def, tick, i, recoil)
+		# Se resuelven contra el mismo instante que el proyectil principal: son
+		# el mismo disparo, y compensarlos por separado los haría pegar contra
+		# mundos distintos.
+		bullet.compensation_tick = first.compensation_tick
+		bullet.name = "P%s_%d" % [id, i]
+		pellets.append(bullet)
+
+	if not id.is_empty():
+		_extra_pellets.append({"id": id, "pellets": pellets, "tick": NetworkTime.tick})
+
+	return pellets
+
+
+## El id que netfox le puso a este disparo. Lo pega al final del nombre del nodo
+## separado por un espacio (ver `NetworkWeapon._save_projectile`).
+static func _shot_id(projectile: Node2D) -> String:
+	var parts := String(projectile.name).split(" ")
+	return parts[parts.size() - 1] if parts.size() > 1 else ""
+
+
+## Libera los perdigones de un disparo que el servidor terminó rechazando.
+##
+## Solo pasa en la máquina del tirador, que es la única que predice: al llegar el
+## decline, netfox libera el proyectil que seguía y lo saca de su registro, pero
+## de los perdigones derivados no sabe nada y quedarían volando sin hacer daño.
+##
+## Se detecta por ausencia en el registro de netfox en vez de interceptar el RPC:
+## meterse en el camino de `_decline_projectile` sería tocar el netcode para
+## resolver un caso de limpieza, y esto no toca nada.
+func _sweep_declined() -> void:
+	var now := NetworkTime.tick
+	var kept: Array[Dictionary] = []
+
+	for group in _extra_pellets:
+		var expired: bool = now - int(group["tick"]) > DECLINE_WATCH_TICKS
+		if _weapon._projectiles.has(group["id"]):
+			if not expired:
+				kept.append(group)
+			continue
+
+		for pellet in group["pellets"]:
+			if is_instance_valid(pellet):
+				pellet.queue_free()
+
+	_extra_pellets = kept
+
+
+func _catch_up(projectile: Node2D, start_tick: int) -> void:
 	for tick in range(start_tick, NetworkTime.tick):
 		if projectile.is_queued_for_deletion():
 			break
@@ -229,3 +495,57 @@ func _after_fire(projectile: Node2D) -> void:
 
 func _projectiles() -> Node:
 	return get_tree().current_scene.get_node("Projectiles")
+
+
+# ---------------------------------------------------------------------------
+# Puesta al día del cargador
+# ---------------------------------------------------------------------------
+
+## El servidor le manda al dueño su munición autoritativa cada medio segundo.
+##
+## No es el canal por el que el cliente se entera de cuántas balas tiene —eso lo
+## calcula solo, y por eso el contador responde sin esperar el viaje de ida y
+## vuelta—. Es la red de contención para el único caso en que las dos cuentas se
+## pueden separar: un disparo que el cliente predijo y el servidor rechazó por
+## posición. Ahí el cliente descontó una bala que nunca existió y sin esto se
+## quedaría con el cargador corrido para toda la partida.
+func _push_sync(tick: int) -> void:
+	if not multiplayer.is_server() or tick - _last_sync_tick < SYNC_TICKS:
+		return
+
+	_last_sync_tick = tick
+
+	var owner_peer := _player.input.get_multiplayer_authority()
+	# Un bot no tiene a quién avisarle, y un RPC a uno mismo no está permitido.
+	if owner_peer <= 0 or owner_peer == multiplayer.get_unique_id():
+		return
+
+	_sync_weapon.rpc_id(
+		owner_peer, state.slot, state.ammo(), state.state, state.last_event_tick
+	)
+
+
+## [b]Solo se aplica si el servidor ya vio todo lo que hizo el cliente.[/b]
+##
+## El servidor va un viaje atrasado: su cargador refleja los disparos que le
+## llegaron, no los que el cliente acaba de hacer. Aplicar ese número sin más
+## haría que el contador saltara para atrás cada medio segundo en plena ráfaga,
+## que es peor que estar corrido por una bala.
+##
+## Comparar el último evento de cada uno resuelve la pregunta de forma exacta y
+## no por estimación de latencia: si los dos coinciden en cuál fue el último
+## disparo o la última recarga, están hablando del mismo instante y cualquier
+## diferencia de munición es real. Si no coinciden, el servidor todavía está
+## atrasado y el mensaje se descarta; ya vendrá otro medio segundo después.
+@rpc("authority", "reliable")
+func _sync_weapon(slot: int, ammo: int, weapon_state: int, last_event: int) -> void:
+	if slot != state.slot or last_event != state.last_event_tick:
+		return
+
+	if ammo == state.ammo() and weapon_state == state.state:
+		return
+
+	state.set_ammo(ammo)
+	state.state = weapon_state
+	if weapon_state != WeaponState.RELOADING:
+		state.reload_ends = WeaponState.NEVER

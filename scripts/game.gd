@@ -614,6 +614,25 @@ func sync_bots() -> void:
 ## Efectos visuales. Los anuncia el servidor y los dibuja cada cliente por su
 ## cuenta: si algo de esto fallara, la partida sigue igual.
 const DEATH_BURST: PackedScene = preload("res://scenes/death_burst.tscn")
+const EXPLOSION: PackedScene = preload("res://scenes/explosion.tscn")
+
+
+## Lo anuncia el servidor al resolver el impacto de un cohete, junto con el daño.
+##
+## Va por acá y no lo dibuja cada peer por su cuenta —como sí hace con el impacto
+## contra el escenario— porque el que decide dónde y cuándo estalla es el
+## servidor: puede haber explotado contra un jugador que en la pantalla del
+## cliente todavía no estaba ahí. Dibujarla de las dos formas mostraría dos
+## explosiones para el mismo cohete.
+@rpc("authority", "call_local", "reliable")
+func play_explosion(at: Vector2, radius: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+
+	var blast := EXPLOSION.instantiate()
+	blast.radius = radius
+	$Projectiles.add_child(blast)
+	blast.global_position = at
 
 
 @rpc("authority", "call_local", "reliable")

@@ -30,6 +30,20 @@ var aim: Vector2 = Vector2.RIGHT
 ## Pedido de disparo para este tick.
 var shoot: bool = false
 
+## Pedido de recarga, sostenido mientras la tecla esté apretada.
+##
+## Viaja por el mismo canal que el resto del input, y no por un RPC suelto, para
+## que el servidor y el cliente vean el pedido **en el mismo tick**. El cargador
+## se calcula de a ticks enteros en las dos puntas (ver weapon_state.gd): si el
+## pedido llegara por otro camino, cada máquina arrancaría la recarga en un tick
+## distinto y terminarían con cargadores distintos.
+##
+## Es un pedido sostenido y no un flanco a propósito: apretar R de más no
+## reinicia nada —el estado ignora el pedido si ya está recargando o si el
+## cargador está lleno— y con la escopeta, que carga bala por bala, dejar la
+## tecla apretada sigue metiendo balas sin tener que zapatearla.
+var reload: bool = false
+
 ## Un salto apretado entre dos ticks se guarda acá para no perderse.
 var _jump_buffer: bool = false
 
@@ -136,6 +150,7 @@ func _gather() -> void:
 	aim = _aim.poll(NetworkTime.ticktime)
 
 	shoot = Input.is_action_pressed("shoot")
+	reload = Input.is_action_pressed("reload")
 
 
 ## Pone el componente de apuntado al día con lo elegido en el panel.
@@ -304,7 +319,19 @@ func _gather_ledge() -> void:
 		jump = phase % 20 == 0
 
 
+## Un bot recarga apenas se queda sin balas, y no antes.
+##
+## Sin esto el banco de pruebas deja de disparar en cuanto se vacía el primer
+## cargador, y una medición de combate pasaría a medir dos personajes caminando.
+## Recargar solo en seco y no siempre que falte una bala es lo que evita que un
+## bot con la pistola se pase la partida recargando en vez de tirar.
+func _dry() -> bool:
+	return _player.weapon.state.ammo() <= 0
+
+
 func _gather_bot() -> void:
+	reload = _dry()
+
 	if _is_erratic:
 		_gather_erratic()
 		return
@@ -367,6 +394,8 @@ var _reverse_until: int = -1
 ## instante genera un tráfico de red que ningún humano genera, y las pruebas de
 ## carga darían números que no se parecen a una partida real.
 func _gather_simulated() -> void:
+	reload = _dry()
+
 	var target := _current_target()
 	if target == null:
 		_wander()

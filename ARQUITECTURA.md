@@ -218,6 +218,142 @@ entonces el tirador ya cambió de dirección.
 
 ---
 
+## Armas: cargador, recarga y retroceso
+
+Seis slots (teclas 1 a 6), cinco armas cargadas y el sexto libre. El arma en sí
+no es una escena: es una entrada de datos en el catálogo de `weapons.gd`, que el
+archivo de configuración puede pisar **sin recompilar**. Ver ahí por qué no es un
+`PackedScene` por arma.
+
+### Dónde vive el estado, y por qué el servidor sigue mandando
+
+El cargador, la recarga y el retroceso están en dos objetos de aritmética pura
+—`weapon_state.gd` y `weapon_recoil.gd`— que corren **en todas las máquinas a la
+vez**, alimentados por el mismo input replicado y los mismos ticks de disparo.
+
+Es el mismo argumento que ya justifica que cada peer resuelva solo el impacto
+contra el escenario: todos tienen la misma información, así que todos llegan a la
+misma conclusión sin mandarse nada. Y da lo que hace falta para que se sienta
+bien: el contador de balas baja en el cuadro en que se aprieta el gatillo, no un
+viaje de red después.
+
+Eso **no** le quita autoridad al servidor. El que decide si una bala existe sigue
+siendo él: `_can_fire()` consulta *su* cargador y *su* cadencia, así que un
+cliente que se invente munición se come un `decline` y su bala desaparece de
+todas las pantallas. La copia del cliente es predicción, exactamente igual que la
+posición.
+
+Para que las dos cuentas no queden separadas, el servidor le manda al dueño su
+munición autoritativa cada medio segundo. **Se aplica solo si los dos coinciden
+en cuál fue el último evento** (disparo o inicio de recarga): el servidor va un
+viaje atrasado, y aplicar su número sin más haría que el contador saltara para
+atrás en plena ráfaga, que se ve peor que estar corrido por una bala. Comparar el
+último evento resuelve la pregunta de forma exacta en vez de estimar la latencia.
+
+### Todo en ticks enteros
+
+Cadencia y recarga se miden en ticks de red, nunca en segundos. Un float de
+segundos acumulado tick a tick diverge entre dos máquinas; un entero no. A 60 Hz,
+`RPM = 3600 / cooldown_ticks`.
+
+El contador de cadencia es **por arma**, no uno solo. Con un contador compartido,
+disparar el lanzacohetes, pasar a la pistola y volver salteaba su enfriamiento de
+un segundo y medio. El cargador también es por arma, o alternar 1‑2‑1 sería una
+recarga instantánea y gratis.
+
+### La escopeta y el lanzacohetes, sin lógica propia
+
+Las dos cosas que parecían pedir una clase por arma entran por datos:
+
+**Perdigones.** Un disparo, un cargador descontado, un solo pedido al servidor.
+Los otros siete perdigones se **derivan** del que ya viajó: su desvío sale del
+tick del disparo y del peer que disparó, así que todas las máquinas arman
+exactamente los mismos ocho sin mandarse nada. Con un `randf()` saldrían para
+lados distintos en cada pantalla y el servidor resolvería impactos que el tirador
+nunca vio.
+
+**Explosión.** Reusa entera la resolución de impacto con compensación de lag que
+ya tenía la bala: los rivales se rebobinan al mismo tick contra el que se resolvió
+el choque, así el radio vale contra el mundo que el tirador tenía en pantalla.
+
+> El daño directo y el de la onda se **suman y se aplican una sola vez**. Por
+> separado, el primero de los dos podía matar al que se comió el cohete de lleno,
+> y `respawn()` le devuelve la vida entera en el acto: el segundo golpe entraba
+> contra una vida nueva, en la otra punta del mapa.
+
+A diferencia del impacto contra el escenario, la explosión la anuncia el servidor
+por RPC en vez de dibujarla cada peer. Puede haber estallado contra un jugador
+que en la pantalla del cliente todavía no estaba ahí; dibujándola de las dos
+formas se verían dos explosiones para el mismo cohete.
+
+### El techo de vida del proyectil no puede ser una constante
+
+Una bala se libera al agotar su alcance. El techo de vida en ticks existe aparte,
+como red de seguridad: si algo la dejara quieta, la distancia recorrida dejaría
+de crecer y el corte por alcance no llegaría nunca.
+
+> **Costó una partida encontrarlo.** Ese techo estaba en 120 ticks fijos, un
+> número sacado de las armas rápidas. El lanzacohetes va a 420 px/s, o sea 7 px
+> por tick, y su alcance son 1200 px: necesita **171 ticks** y se moría a los
+> 840 px. Y morir de viejo no explota ni hace daño, así que el cohete
+> desaparecía en el aire sin dejar rastro. Ninguna de las otras armas se acercaba
+> al techo —van al doble o al triple de velocidad—, así que el problema era
+> invisible salvo con la única arma lenta del catálogo.
+
+Ahora sale de la velocidad y el alcance del arma (`Weapons.lifetime_ticks`).
+Importa que sea derivado y no un número más grande: las armas se configuran desde
+un JSON, así que cualquiera puede inventar mañana un proyectil más lento todavía,
+y con un techo fijo volvería a pasar lo mismo. `check_weapons.gd` lo comprueba
+arma por arma.
+
+Además, un proyectil explosivo **estalla al quedarse sin alcance** en vez de
+apagarse solo. Un cohete que se desvanece a mitad de vuelo se lee como un error
+del juego, no como un tiro que se quedó corto.
+
+### Retroceso: mueve la bala, no el mouse
+
+El cursor no se mueve, el aim replicado no cambia y la mira sigue donde el
+jugador la puso. Lo único que produce el retroceso es un ángulo que se le suma a
+la dirección del proyectil al crearlo.
+
+**Se calcula en función del tick del disparo, nunca de "ahora".** El servidor
+resuelve el disparo varios ticks después que el cliente; cualquier cuenta que
+dependa del instante actual les daría ángulos distintos y la bala saldría para
+dos lados. Es el mismo bug que ya está documentado más arriba para
+`get_fired_tick()`, y se ve igual: la bala doblando en el aire.
+
+Por eso hay dos métodos y no uno. `next()` contesta con qué desvío saldría el
+disparo sin registrarlo —lo usa `_spawn()`, donde el servidor todavía puede
+rechazar el tiro— y `punch()` lo registra, desde `_after_fire()`, que solo corre
+cuando el disparo ya se dio por bueno. Acumular un tiro que no ocurrió correría
+el patrón del servidor respecto del cliente.
+
+> **Trampa medida.** Para que el retroceso crezca de verdad hace falta que la
+> patada le gane a la recuperación entre dos disparos, o sea
+> `recoil_kick > recoil_recovery * cooldown_ticks`. Con los primeros valores que
+> puse, las cinco armas quedaban del lado equivocado y **ninguna acumulaba
+> nada**: el retroceso "andaba" y simplemente disparaba siempre con el mismo
+> desvío. Es un cero silencioso, y por eso `check_weapons.gd` lo comprueba arma
+> por arma.
+
+El desvío del arma se dibuja **solo en el brazo del arma**, no en la orientación
+del cuerpo: apuntando casi recto arriba unos pocos grados deciden para qué lado
+mira el personaje, y sin esa separación cada tiro hacia arriba lo daba vuelta.
+
+### La recarga viaja como input
+
+`Input:reload` va por el mismo canal que el movimiento y el disparo, no por un
+RPC suelto. Es lo que hace que el servidor y el cliente vean el pedido **en el
+mismo tick**: si llegara por otro camino, cada máquina arrancaría la recarga en
+un tick distinto y terminarían con cargadores distintos.
+
+Es un pedido sostenido y no un flanco. Apretar R de más no reinicia nada —el
+estado ignora el pedido si ya está recargando o si el cargador está lleno— y con
+la escopeta, que carga bala por bala, dejar la tecla apretada sigue metiendo
+balas sin tener que zapatearla.
+
+---
+
 ## Disimulo de correcciones
 
 Lo que netfox no trae y diferencia a un shooter comercial de uno que tironea.

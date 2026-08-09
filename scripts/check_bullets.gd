@@ -46,7 +46,10 @@ func _process(_delta: float) -> bool:
 	# arriba, su centro 24 px más alto. El caño lo pone adentro.
 	var feet := -PLATFORM_SIZE.y * 0.5
 	var center := feet - Parts.BODY_SIZE.y * 0.5
-	for barrel in [34.0, 38.0, 42.0]:
+	# Los caños del catálogo, del más corto al más largo. El del lanzacohetes son
+	# 46 px, casi el doble del espesor de la plataforma: cuanto más largo el caño,
+	# más adentro nace la bala disparando hacia abajo parado encima.
+	for barrel in [34.0, 38.0, 40.0, 42.0, 46.0]:
 		var origin := Vector2(0.0, center + barrel)
 		var dentro := origin.y > feet and origin.y < PLATFORM_SIZE.y * 0.5
 		print("  caño de %.0f px -> origen en y=%.1f  %s" % [

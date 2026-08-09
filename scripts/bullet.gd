@@ -16,9 +16,24 @@ var speed: float = 900.0
 var damage: int = 20
 var max_range: float = 900.0
 
-## Red de seguridad por si algo dejara la bala quieta: sin esto no se liberaría
-## nunca, porque la distancia recorrida dejaría de crecer.
-const LIFETIME_TICKS: int = 120
+## Explosión al impactar. Radio 0 es un proyectil normal, que son casi todos.
+##
+## Vienen del arma por el mismo motivo que el daño: si el tirador cambia de arma
+## mientras el cohete vuela, el cohete tiene que explotar como el cohete que era.
+var explosion_radius: float = 0.0
+var explosion_damage: int = 0
+
+const Blast := preload("res://scripts/blast.gd")
+
+## Techo de vida, en ticks. Red de seguridad por si algo dejara la bala quieta:
+## sin esto no se liberaría nunca, porque la distancia recorrida dejaría de
+## crecer y el corte por alcance no llegaría jamás.
+##
+## [b]Sale de la velocidad y el alcance del arma, no es una constante.[/b] Ver
+## `Weapons.lifetime_ticks`: con un número fijo, un proyectil lento moría de
+## viejo **antes** de agotar su alcance, y morir de viejo no explota ni hace
+## daño. Es lo que se veía como que el cohete desaparecía en el aire.
+var lifetime_ticks: int = Weapons.STUCK_LIFETIME_TICKS
 
 ## Capa de física del escenario. Los jugadores viven en otra capa justamente
 ## para poder excluirlos de este raycast.
@@ -66,6 +81,11 @@ func _ready() -> void:
 	interpolator.root = self
 	interpolator.properties = [":position"]
 	interpolator.process_settings()
+
+	# El arma ya escribió velocidad y alcance antes de meter la bala al árbol, así
+	# que acá el techo ya se puede calcular. Sale de esos dos y no de un número
+	# fijo: ver la declaración de lifetime_ticks.
+	lifetime_ticks = Weapons.lifetime_ticks(speed, max_range, NetworkTime.ticktime)
 
 	NetworkTime.on_tick.connect(simulate_tick)
 
@@ -126,9 +146,15 @@ func simulate_tick(delta: float, _tick: int) -> void:
 
 	_age_ticks += 1
 	if _traveled >= max_range:
+		# Un proyectil explosivo estalla al quedarse sin alcance en vez de
+		# apagarse solo. Desaparecer en silencio a mitad de vuelo se lee como un
+		# error del juego, no como que el tiro se quedó corto — y con un cohete,
+		# que es lento y se ve venir, todavía más.
 		_note_death("alcance")
+		if multiplayer.is_server():
+			_apply_damage(global_position, {})
 		queue_free()
-	elif _age_ticks >= LIFETIME_TICKS:
+	elif _age_ticks >= lifetime_ticks:
 		_note_death("vejez")
 		queue_free()
 
@@ -200,13 +226,8 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 	if multiplayer.is_server():
 		var hit := _first_player_hit(from, to, reach)
 		if not hit.is_empty():
-			var headshot: bool = hit["headshot"]
-			var dealt := damage
-			if headshot:
-				dealt = roundi(damage * Tuning.headshot_multiplier)
-
-			hit["player"].take_damage(dealt, shooter, headshot)
-			_note_death("headshot" if headshot else "impacto")
+			_note_death("headshot" if hit["headshot"] else "impacto")
+			_apply_damage(global_position, hit)
 			_despawn_everywhere()
 			return true
 
@@ -218,6 +239,7 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 
 		if multiplayer.is_server():
 			_note_death("pared")
+			_apply_damage(global_position, {})
 			# El aviso se manda igual aunque los clientes ya la hayan descartado
 			# solos: es idempotente, y cubre el caso de una bala cuyo origen
 			# difiera lo suficiente como para no haber chocado del mismo lado.
@@ -228,6 +250,95 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 		return true
 
 	return false
+
+
+## Reparte todo el daño de este impacto de una sola vez.
+##
+## [b]Se suma primero y se aplica después, y eso no es prolijidad.[/b] Un cohete
+## que le pega de lleno a alguien le hace el impacto directo **más** la onda. Si
+## se aplicaran por separado, el primero de los dos podría matarlo, y `respawn()`
+## le devuelve la vida entera en el acto: el segundo golpe entraría contra una
+## vida nueva, en la otra punta del mapa, y le comería la mitad al recién
+## aparecido. Acumulando y aplicando una vez, un impacto es un impacto.
+##
+## [param direct] es el resultado de `_first_player_hit`, o vacío si el proyectil
+## murió contra el escenario.
+func _apply_damage(at: Vector2, direct: Dictionary) -> void:
+	var headshot: bool = direct.get("headshot", false)
+	var hit_player: Variant = direct.get("player")
+	var total: Dictionary = {}
+
+	if hit_player != null:
+		total[hit_player] = roundi(damage * Tuning.headshot_multiplier) if headshot else damage
+
+	var blast := _blast_victims(at)
+	for victim in blast:
+		total[victim] = int(total.get(victim, 0)) + int(blast[victim])
+
+	for player in total:
+		# El headshot solo puede venir del impacto directo: la onda expansiva no
+		# distingue partes del cuerpo.
+		player.take_damage(int(total[player]), shooter, headshot and player == hit_player)
+
+
+## Daño de área al impactar, y el fogonazo para todos.
+##
+## [b]Lo resuelve solo el servidor, incluido el efecto visual.[/b] Es la
+## diferencia con el impacto contra el escenario, que cada peer saca por su
+## cuenta: acá lo que decide a quién le llega la onda es dónde estaba cada
+## jugador en el tick compensado, y eso solo lo sabe el servidor. Anunciar la
+## explosión desde acá cuesta un viaje de latencia y evita que un cliente dibuje
+## dos veces la misma —una por su cuenta y otra al llegar el aviso.
+##
+## Los rivales se rebobinan al mismo tick contra el que se resolvió el impacto,
+## así que el radio vale contra el mundo que el tirador tenía en pantalla y no
+## contra el de medio segundo después.
+##
+## Devuelve `Player -> daño`, sin aplicarlo: quien lo pidió tiene que sumarlo al
+## impacto directo antes de repartir. Ver [method _apply_damage].
+func _blast_victims(at: Vector2) -> Dictionary:
+	var victims: Dictionary = {}
+	if explosion_radius <= 0.0:
+		return victims
+
+	get_tree().current_scene.play_explosion.rpc(at, explosion_radius)
+
+	for node in get_tree().current_scene.get_node("Players").get_children():
+		var player := node as Player
+		# El tirador queda afuera: sin autodaño no hay forma de suicidarse con un
+		# cohete a los pies, que en esta etapa solo ensuciaría el marcador. El día
+		# que se quiera rocket jump, es sacar esta línea y darle un factor propio.
+		if player == null or player == shooter or player.is_queued_for_deletion():
+			continue
+
+		# Contra la caja y no contra el centro: un cohete que estalla en los pies
+		# de alguien está a 24 px de su centro, y con un radio chico eso lo
+		# dejaba casi ileso a pesar de haberle explotado encima.
+		var distance := Blast.distance_to_rect(at, player.hitbox_at_tick(compensation_tick))
+		var dealt := Blast.damage_at(distance, explosion_radius, explosion_damage)
+		if dealt > 0:
+			victims[player] = dealt
+
+	_note_blast(victims)
+	return victims
+
+
+## Cuánta gente se llevó puesta cada explosión (flag --diag).
+##
+## Es la única forma de ver el daño de área desde afuera: en el marcador, un
+## cohete que hiere a tres se ve igual que uno que hiere a uno. Sirve para
+## ajustar el radio, que a ojo es imposible de calibrar.
+func _note_blast(victims: Dictionary) -> void:
+	if victims.is_empty() or not OS.get_cmdline_user_args().has("--diag"):
+		return
+
+	var parts := PackedStringArray()
+	for player in victims:
+		parts.append("%s:%d" % [player.name, victims[player]])
+
+	print("[explosion] radio %.0f · %d alcanzados · %s" % [
+		explosion_radius, victims.size(), " ".join(parts),
+	])
 
 
 func _cast_world(from: Vector2, to: Vector2) -> Dictionary:
