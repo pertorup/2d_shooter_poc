@@ -106,6 +106,12 @@ const FIELDS: Dictionary = {
 	## Radio 0 es un arma sin explosión, que son casi todas.
 	"explosion_radius": 0.0,
 	"explosion_damage": 0,
+
+	# --- Efectos ----------------------------------------------------------
+	## Si el disparo tira un casquillo (ver shell_casing.gd). Es puramente visual y
+	## no toca la simulación; está acá y no en el rig porque es una propiedad del
+	## arma, y un lanzacohetes no escupe latón.
+	"casing": true,
 }
 
 ## Catálogo en uso. Arranca con los valores de fábrica y lo pisa el archivo de
@@ -277,6 +283,8 @@ const DEFAULTS: Array[Dictionary] = [
 		"recoil_horizontal": 0.30,
 		"explosion_radius": 110.0,
 		"explosion_damage": 70,
+		# Un lanzacohetes no escupe latón.
+		"casing": false,
 		"sprite_size": Vector2(34, 9),
 		"sprite_color": Color(0.69, 0.42, 0.29),
 	},

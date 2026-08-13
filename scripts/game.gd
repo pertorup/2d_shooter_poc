@@ -998,6 +998,22 @@ func _log_positions_on_tick(_delta: float, tick: int) -> void:
 		])
 	var ajustes := Tuning.describe_changes()
 	print("[netcheck] tick=%d %s | balas=%d | %s%s" % [
-		tick, _describe_session(), $Projectiles.get_child_count(), " ".join(report),
+		tick, _describe_session(), _live_bullets(), " ".join(report),
 		"" if ajustes.is_empty() else " | tuning: " + ajustes,
 	])
+
+
+## Proyectiles en vuelo, contados por tipo y no por hijos del contenedor.
+##
+## En `Projectiles` no viven solo las balas: también las explosiones, los
+## estallidos de muerte y los casquillos, que son adorno local. Contar hijos daba
+## un número que en el cliente incluía hasta 64 casquillos y en un servidor
+## dedicado ninguno, o sea que dejaba de servir justamente para lo que existe —
+## comparar el mismo instante en dos máquinas.
+func _live_bullets() -> int:
+	var count := 0
+	for node in $Projectiles.get_children():
+		if node is Bullet:
+			count += 1
+
+	return count

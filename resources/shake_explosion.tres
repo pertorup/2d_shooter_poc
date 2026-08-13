@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="ScreenShake" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/screen_shake.gd" id="1_shake"]
+
+[resource]
+script = ExtResource("1_shake")
+amplitude = 3.0
+duration = 0.28
+frequency = 24.0
+reach = 700.0
+falloff = 1.8

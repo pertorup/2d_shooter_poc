@@ -644,25 +644,43 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 
 
 const MUZZLE_FLASH := preload("res://scripts/muzzle_flash.gd")
+const CASING := preload("res://scripts/shell_casing.gd")
 
 
-## Fogonazo en la punta del caño dibujado.
+## Todo lo que se ve de un disparo: el fogonazo en el caño y el casquillo saltando.
 ##
-## Sale del rig y no del nodo Weapon a propósito: Weapon es simulación y vive
-## fuera de Visuals, así que durante una corrección está en otro lugar que el
-## arma que el jugador ve. El fogonazo es puro dibujo y tiene que salir del caño
+## El fogonazo sale del rig y no del nodo Weapon a propósito: Weapon es simulación
+## y vive fuera de Visuals, así que durante una corrección está en otro lugar que
+## el arma que el jugador ve. El fogonazo es puro dibujo y tiene que salir del caño
 ## dibujado, por el mismo motivo por el que la bala arranca con `visual_offset`.
+##
+## Corre en todas las máquinas que dibujan y para **todos** los personajes, no solo
+## para el propio: ver el fogonazo de un rival es la mitad de la información que
+## uno tiene en un tiroteo. Un servidor dedicado no conecta esta señal.
 func _on_weapon_fired(def: Dictionary, _tick: int) -> void:
 	if not is_inside_tree():
 		return
 
+	var barrel := _rig.muzzle_position()
+	var angle := input.aim.rotated(weapon.visual_recoil(input.aim))
+	var scale_hint := float(def["sprite_size"].x)
+
 	var flash := MUZZLE_FLASH.new()
 	_rig.effects_root().add_child(flash)
-	flash.setup(
-		_rig.muzzle_position(),
-		input.aim.rotated(weapon.visual_recoil(input.aim)).angle(),
-		float(def["sprite_size"].x)
-	)
+	flash.setup(barrel, angle.angle(), scale_hint)
+
+	# El casquillo, en cambio, **no** cuelga del rig: tiene que quedarse donde cayó
+	# y no irse caminando con el que disparó. Va al mismo contenedor que las balas y
+	# las explosiones, que es lo que se limpia al salir de la partida.
+	if def["casing"]:
+		CASING.spawn(_effects_parent(), barrel, angle, scale_hint)
+
+
+## Dónde viven los efectos que se quedan en el mundo. Es el mismo contenedor que
+## usan las balas (ver `Weapon._projectiles`) y las explosiones.
+func _effects_parent() -> Node:
+	var scene := get_tree().current_scene
+	return scene.get_node_or_null("Projectiles") if scene != null else null
 
 
 ## Con cuánto desfasaje se está dibujando este personaje ahora mismo.

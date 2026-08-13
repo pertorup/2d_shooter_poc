@@ -31,6 +31,7 @@ func _process(_delta: float) -> bool:
 	_check_bloom()
 	_check_determinism()
 	_check_blast()
+	_check_shake()
 	_check_lifetime()
 
 	print("")
@@ -614,6 +615,89 @@ func _check_blast() -> void:
 	# Un arma sin explosión no puede hacer daño de área por accidente.
 	_check(Blast.damage_at(0.0, 0.0, 70) == 0, "radio 0 no hace daño")
 	_check(Blast.damage_at(0.0, radius, 0) == 0, "daño 0 no hace daño")
+
+
+## El temblor de la explosión: la cuenta, y sobre todo que siga **conectado**.
+##
+## [b]Los dos chequeos de cableado son el motivo de que esto exista.[/b] El temblor
+## se pide con `has_method("play")` sobre la cámara que esté mirando y se saltea en
+## silencio si no la encuentra: es lo que permite que un servidor dedicado, que no
+## tiene cámara, no se entere de nada. El costo de esa tolerancia es que si alguien
+## le saca el script a la cámara o le borra el recurso a la explosión, el temblor
+## simplemente deja de ocurrir y no hay ningún error que lo delate. Acá se mira la
+## escena guardada sin instanciarla —instanciar al jugador necesita los autoloads,
+## que en un `--script` no existen— así que el chequeo es barato y no levanta nada.
+func _check_shake() -> void:
+	print("Temblor de pantalla:")
+
+	var shake: ScreenShake = _scene_property("res://scenes/explosion.tscn", "Explosion", "shake")
+	_check(shake != null, "la explosión trae un temblor asignado")
+
+	var camera_script: Variant = _scene_property("res://scenes/player.tscn", "Camera2D", "script")
+	_check(
+		camera_script != null and String((camera_script as Script).resource_path).ends_with("camera_shake.gd"),
+		"la cámara del jugador sabe temblar"
+	)
+
+	if shake == null:
+		return
+
+	print("    %.1f px · %.2f s · %.0f Hz · se siente hasta %.0f px" % [
+		shake.amplitude, shake.duration, shake.frequency, shake.reach,
+	])
+
+	_check(is_equal_approx(shake.strength_at(0.0), 1.0), "en el centro sacude entero")
+	_check(is_zero_approx(shake.strength_at(shake.reach)), "en el borde del alcance no se siente")
+	_check(is_zero_approx(shake.strength_at(shake.reach * 3.0)), "más lejos, tampoco")
+
+	# Decreciente en todo el recorrido: un temblor que sube al alejarse informaría
+	# lo contrario de lo que pasó.
+	var previous := 1.1
+	for step in 12:
+		var strength := shake.strength_at(shake.reach * float(step) / 11.0)
+		_check_silent(strength <= previous, "el temblor no crece al alejarse")
+		previous = strength
+
+	# Y que se apague solo: una cámara que queda corrida es peor que una que no
+	# tiembla, porque la mira deja de coincidir con el centro de la pantalla.
+	_check(is_zero_approx(shake.offset_at(shake.duration, 0.0).length()),
+		"al terminar, la cámara queda exactamente en su lugar")
+
+	var peak := 0.0
+	for step in 60:
+		peak = maxf(peak, shake.offset_at(shake.duration * float(step) / 59.0, 1.0).length())
+
+	print("    desplazamiento máximo medido: %.2f px" % peak)
+	# La amplitud es por eje, así que la diagonal puede llegar a valer raíz de dos
+	# veces más. Lo que no puede es pasarse de ahí.
+	_check(peak <= shake.amplitude * sqrt(2.0) + 0.001,
+		"nunca se corre más que la amplitud declarada")
+	_check(peak > shake.amplitude * 0.5, "y llega a moverse de verdad")
+
+	# El casquillo es del arma y no del rig: un lanzacohetes no escupe latón.
+	var weapons := Catalog.new()
+	_check(not weapons.get_def(4)["casing"], "el lanzacohetes no tira casquillo")
+	_check(weapons.get_def(1)["casing"], "la SMG sí")
+	weapons.free()
+
+
+## Valor de una propiedad tal como quedó **guardada** en una escena, sin
+## instanciarla. Devuelve null si el nodo o la propiedad no están.
+static func _scene_property(scene_path: String, node_name: String, property: String) -> Variant:
+	var scene: PackedScene = load(scene_path)
+	if scene == null:
+		return null
+
+	var state := scene.get_state()
+	for node in state.get_node_count():
+		if String(state.get_node_name(node)) != node_name:
+			continue
+
+		for i in state.get_node_property_count(node):
+			if String(state.get_node_property_name(node, i)) == property:
+				return state.get_node_property_value(node, i)
+
+	return null
 
 
 ## Ningún proyectil puede morir de viejo antes de agotar su alcance.

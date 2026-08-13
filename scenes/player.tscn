@@ -8,6 +8,7 @@
 [ext_resource type="Script" uid="uid://3lbngqcexe0l" path="res://addons/netfox/state-synchronizer.gd" id="6_tuyoq"]
 [ext_resource type="PackedScene" path="res://scenes/player_rig.tscn" id="7_rig"]
 [ext_resource type="Script" uid="uid://b1pfdxs485t87" path="res://scripts/aim/aim_component.gd" id="8_aim"]
+[ext_resource type="Script" path="res://scripts/camera_shake.gd" id="9_shake"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_g2els"]
 size = Vector2(32, 48)
@@ -47,6 +48,7 @@ texture = SubResource("GradientTexture2D_aura")
 texture_scale = 0.32
 
 [node name="Camera2D" type="Camera2D" parent="Visuals" unique_id=1688431311]
+script = ExtResource("9_shake")
 enabled = false
 limit_left = 0
 limit_top = 0

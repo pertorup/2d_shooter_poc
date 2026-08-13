@@ -241,6 +241,7 @@
       "recoil_horizontal": 0.30,
       "explosion_radius": 110,
       "explosion_damage": 70,
+      "casing": false,
       "sprite_size": [34, 9],
       "sprite_color": "#b06a4a"
     }

@@ -1,6 +1,8 @@
-[gd_scene format=3 uid="uid://bqx7wexplos01"]
+[gd_scene load_steps=3 format=3 uid="uid://bqx7wexplos01"]
 
 [ext_resource type="Script" path="res://scripts/explosion.gd" id="1_expl"]
+[ext_resource type="Resource" path="res://resources/shake_explosion.tres" id="2_shake"]
 
 [node name="Explosion" type="Node2D"]
 script = ExtResource("1_expl")
+shake = ExtResource("2_shake")
