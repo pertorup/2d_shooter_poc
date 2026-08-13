@@ -32,16 +32,20 @@ const SPAWN_POINTS: Array[Vector2] = [
 ## mapa: un sorteo libre lo dejaría adentro de la geometría, colgado en el aire o
 ## en un rincón al que no se llega. Lo que se sortea es cuál de estos, que es lo
 ## que hace falta para que no sea predecible.
+##
+## [b]Ninguno coincide con un punto de aparición[/b] (ver SPAWN_POINTS). Cuatro
+## eran las mismas coordenadas exactas, así que reaparecer encima de un jetpack lo
+## levantaba de arriba sin haberlo buscado. Lo comprueba check_jetpack.gd.
 const PICKUP_POINTS: Array[Vector2] = [
 	Vector2(320, 960),    # Platform1
-	Vector2(700, 840),    # Platform2
+	Vector2(760, 840),    # Platform2
 	Vector2(1080, 960),   # Platform3
 	Vector2(1450, 830),   # Platform4
-	Vector2(1820, 950),   # Platform5
+	Vector2(1880, 950),   # Platform5
 	Vector2(2200, 820),   # Platform6
-	Vector2(900, 690),    # Platform7
+	Vector2(960, 690),    # Platform7
 	Vector2(1650, 680),   # Platform8
-	Vector2(1280, 540),   # Platform9
+	Vector2(1340, 540),   # Platform9
 	Vector2(620, 660),    # Platform10, arriba de la escalera
 	Vector2(2280, 600),   # Platform11, arriba de la escalera
 	Vector2(1230, 360),   # Platform12, la más alta
@@ -70,6 +74,17 @@ var _next_bot_id: int = 0
 ## detecta atraso y sube de a uno cuando el ritmo se sostiene, así se acomoda
 ## solo a la CPU que la máquina tenga en cada momento.
 const HEALTH_WINDOW_MSEC: int = 2000
+
+## Cuánto se ignora el ritmo después de arrancar, en milisegundos.
+##
+## [b]Sin esto el vigilante se dispara solo.[/b] Los primeros segundos el proceso
+## está cargando escenas, creando los personajes y sincronizando el reloj, así que
+## las primeras ventanas leen 39-47 ticks/s **por el arranque**, no por la carga.
+## Medido: tres ventanas seguidas apenas levantó el servidor, y cada una le
+## sacaba un bot — el cupo se desplomaba de 5 a 1 antes de que la partida
+## existiera, y desde ahí tardaba casi un minuto en recuperar cada lugar. La
+## partida quedaba vacía por un problema que ya no estaba.
+const HEALTH_WARMUP_MSEC: int = 8000
 const TICKRATE_FLOOR: float = 54.0
 const TICKRATE_HEALTHY: float = 58.5
 const HEALTHY_WINDOWS_TO_GROW: int = 5
@@ -539,7 +554,14 @@ func _is_networked() -> bool:
 func _watch_tickrate() -> void:
 	var now := Time.get_ticks_msec()
 	if _health_msec == 0:
-		_health_msec = now
+		# Se arranca a medir recién pasado el calentamiento: ver HEALTH_WARMUP_MSEC.
+		_health_msec = now + HEALTH_WARMUP_MSEC
+		_health_tick = NetworkTime.tick
+		return
+
+	if now < _health_msec:
+		# Todavía calentando. Se sigue corriendo la referencia para que la primera
+		# ventana real no incluya nada del arranque.
 		_health_tick = NetworkTime.tick
 		return
 

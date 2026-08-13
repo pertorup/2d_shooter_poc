@@ -1,32 +1,32 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://clkv8wnb15avj"]
 
-[ext_resource type="Script" path="res://scripts/player_rig.gd" id="1_rig"]
-[ext_resource type="Script" path="res://scripts/rig/rig_pivot.gd" id="2_pivot"]
-[ext_resource type="Script" path="res://scripts/rig/body_part.gd" id="3_part"]
-[ext_resource type="Script" path="res://scripts/rig/rig_slot.gd" id="4_slot"]
+[ext_resource type="Script" uid="uid://diwuba4upnvtt" path="res://scripts/player_rig.gd" id="1_rig"]
+[ext_resource type="Script" uid="uid://bwcs6duoyapjp" path="res://scripts/rig/rig_pivot.gd" id="2_pivot"]
+[ext_resource type="Script" uid="uid://dmv535imwphf8" path="res://scripts/rig/body_part.gd" id="3_part"]
+[ext_resource type="Script" uid="uid://chrhs3j1smrav" path="res://scripts/rig/rig_slot.gd" id="4_slot"]
 
-[node name="Rig" type="Node2D"]
+[node name="Rig" type="Node2D" unique_id=1091485678]
 z_index = 5
 script = ExtResource("1_rig")
 
-[node name="BodyRoot" type="Node2D" parent="."]
+[node name="BodyRoot" type="Node2D" parent="." unique_id=1625649727]
 
-[node name="Posture" type="Node2D" parent="BodyRoot"]
+[node name="Posture" type="Node2D" parent="BodyRoot" unique_id=1717584157]
 
-[node name="BackArmPivot" type="Node2D" parent="BodyRoot/Posture"]
+[node name="BackArmPivot" type="Node2D" parent="BodyRoot/Posture" unique_id=685469961]
 z_index = -3
 position = Vector2(-3, -4)
 rotation = 1.2217305
 script = ExtResource("2_pivot")
 rest_degrees = 70.0
 
-[node name="BackArm" type="Sprite2D" parent="BodyRoot/Posture/BackArmPivot"]
+[node name="BackArm" type="Sprite2D" parent="BodyRoot/Posture/BackArmPivot" unique_id=269350650]
 script = ExtResource("3_part")
 part_size = Vector2(14, 5)
 anchor = Vector2(0, 0.5)
 shade = -0.35
 
-[node name="BackLegPivot" type="Node2D" parent="BodyRoot/Posture"]
+[node name="BackLegPivot" type="Node2D" parent="BodyRoot/Posture" unique_id=93400319]
 z_index = -2
 position = Vector2(-5.5, 10)
 script = ExtResource("2_pivot")
@@ -34,31 +34,29 @@ limit_enabled = true
 min_degrees = -75.0
 max_degrees = 75.0
 
-[node name="BackLeg" type="Sprite2D" parent="BodyRoot/Posture/BackLegPivot"]
+[node name="BackLeg" type="Sprite2D" parent="BodyRoot/Posture/BackLegPivot" unique_id=1339395862]
 script = ExtResource("3_part")
 part_size = Vector2(9, 14)
 anchor = Vector2(0.5, 0)
 shade = -0.4
 
-[node name="BackSlot" type="Node2D" parent="BodyRoot/Posture"]
+[node name="BackSlot" type="Node2D" parent="BodyRoot/Posture" unique_id=983968274]
 z_index = -4
 position = Vector2(-10, -4)
 script = ExtResource("4_slot")
 slot_id = &"back"
 
-[node name="Torso" type="Sprite2D" parent="BodyRoot/Posture"]
+[node name="Torso" type="Sprite2D" parent="BodyRoot/Posture" unique_id=24507339]
 position = Vector2(0, -1)
 script = ExtResource("3_part")
 part_size = Vector2(24, 22)
-anchor = Vector2(0.5, 0.5)
-shade = 0.0
 
-[node name="TorsoSlot" type="Node2D" parent="BodyRoot/Posture/Torso"]
+[node name="TorsoSlot" type="Node2D" parent="BodyRoot/Posture/Torso" unique_id=984946890]
 z_index = 1
 script = ExtResource("4_slot")
 slot_id = &"torso"
 
-[node name="FrontLegPivot" type="Node2D" parent="BodyRoot/Posture"]
+[node name="FrontLegPivot" type="Node2D" parent="BodyRoot/Posture" unique_id=1529314121]
 z_index = 1
 position = Vector2(5.5, 10)
 script = ExtResource("2_pivot")
@@ -66,13 +64,13 @@ limit_enabled = true
 min_degrees = -75.0
 max_degrees = 75.0
 
-[node name="FrontLeg" type="Sprite2D" parent="BodyRoot/Posture/FrontLegPivot"]
+[node name="FrontLeg" type="Sprite2D" parent="BodyRoot/Posture/FrontLegPivot" unique_id=57794043]
 script = ExtResource("3_part")
 part_size = Vector2(9, 14)
 anchor = Vector2(0.5, 0)
 shade = -0.25
 
-[node name="HeadPivot" type="Node2D" parent="BodyRoot/Posture"]
+[node name="HeadPivot" type="Node2D" parent="BodyRoot/Posture" unique_id=1170778024]
 z_index = 2
 position = Vector2(0, -12)
 script = ExtResource("2_pivot")
@@ -80,40 +78,40 @@ limit_enabled = true
 min_degrees = -22.0
 max_degrees = 22.0
 
-[node name="Head" type="Sprite2D" parent="BodyRoot/Posture/HeadPivot"]
+[node name="Head" type="Sprite2D" parent="BodyRoot/Posture/HeadPivot" unique_id=570500159]
 script = ExtResource("3_part")
 part_size = Vector2(14, 12)
 anchor = Vector2(0.5, 1)
 shade = 0.3
 
-[node name="HeadSlot" type="Node2D" parent="BodyRoot/Posture/HeadPivot"]
+[node name="HeadSlot" type="Node2D" parent="BodyRoot/Posture/HeadPivot" unique_id=2136283025]
 z_index = 1
 position = Vector2(0, -12)
 script = ExtResource("4_slot")
 slot_id = &"head"
 
-[node name="WeaponPivot" type="Node2D" parent="BodyRoot"]
+[node name="WeaponPivot" type="Node2D" parent="BodyRoot" unique_id=1268233496]
 z_index = 3
 position = Vector2(2, -4)
 script = ExtResource("2_pivot")
 
-[node name="FrontArm" type="Sprite2D" parent="BodyRoot/WeaponPivot"]
+[node name="FrontArm" type="Sprite2D" parent="BodyRoot/WeaponPivot" unique_id=1872210985]
 position = Vector2(1, 0)
 script = ExtResource("3_part")
 part_size = Vector2(16, 5)
 anchor = Vector2(0, 0.5)
 shade = -0.1
 
-[node name="WeaponHolder" type="Node2D" parent="BodyRoot/WeaponPivot"]
+[node name="WeaponHolder" type="Node2D" parent="BodyRoot/WeaponPivot" unique_id=231721329]
 position = Vector2(17, 0)
 script = ExtResource("4_slot")
 slot_id = &"weapon"
 
-[node name="MuzzlePoint" type="Marker2D" parent="BodyRoot/WeaponPivot/WeaponHolder"]
+[node name="MuzzlePoint" type="Marker2D" parent="BodyRoot/WeaponPivot/WeaponHolder" unique_id=941022928]
 position = Vector2(16, 0)
 
-[node name="Effects" type="Node2D" parent="."]
+[node name="Effects" type="Node2D" parent="." unique_id=1886227921]
 z_index = 10
 
-[node name="FeetPoint" type="Marker2D" parent="Effects"]
+[node name="FeetPoint" type="Marker2D" parent="Effects" unique_id=336463852]
 position = Vector2(0, 24)

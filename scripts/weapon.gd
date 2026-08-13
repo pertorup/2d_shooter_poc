@@ -530,7 +530,8 @@ func _push_sync(tick: int) -> void:
 		return
 
 	_sync_weapon.rpc_id(
-		owner_peer, state.slot, state.ammo(), state.state, state.last_event_tick
+		owner_peer, state.slot, state.ammo(), state.state, state.last_event_tick,
+		_recoil.amount_at(tick, _player.weapon_def()), tick
 	)
 
 
@@ -547,9 +548,24 @@ func _push_sync(tick: int) -> void:
 ## diferencia de munición es real. Si no coinciden, el servidor todavía está
 ## atrasado y el mensaje se descarta; ya vendrá otro medio segundo después.
 @rpc("authority", "reliable")
-func _sync_weapon(slot: int, ammo: int, weapon_state: int, last_event: int) -> void:
+func _sync_weapon(
+	slot: int, ammo: int, weapon_state: int, last_event: int,
+	recoil: float, recoil_tick: int
+) -> void:
 	if slot != state.slot or last_event != state.last_event_tick:
 		return
+
+	# [b]El retroceso también, y esto era un agujero.[/b] El acumulador vivía por
+	# separado en cada punta y no se sincronizaba nunca: bastaba **un** disparo
+	# que el servidor rechazara —el cliente lo acumula, el servidor no— para que
+	# los dos quedaran corridos para siempre. A partir de ahí cada bala salía con
+	# un ángulo distinto en cada máquina, y al llegar la reconciliación se veían
+	# doblando en el aire. Con la SMG, que es la que más acumula, era constante.
+	#
+	# Se aplica en el mismo mensaje que la munición y con la misma condición: solo
+	# cuando los dos coinciden en cuál fue el último evento, o sea cuando están
+	# hablando del mismo instante.
+	_recoil.adopt(recoil, recoil_tick)
 
 	if ammo == state.ammo() and weapon_state == state.state:
 		return

@@ -70,9 +70,15 @@
       "el hipervisor le llega a quitar el 75% de la CPU, y con el servidor",
       "atrasado los clientes no pueden ni sincronizar el reloj (se ve como",
       "'no puedo conectar').",
-      "Los lugares que ocupan personas nunca se sacan: solo se ajustan los bots."
+      "Los lugares que ocupan personas nunca se sacan: solo se ajustan los bots.",
+      "",
+      "MEDIDO 2026-08-11 en la E2.1.Micro: con 10 el servidor NO llega a los 60",
+      "ticks/s y el ajuste automatico oscila entre 3 y 6 bots. Mientras oscila, el",
+      "juego se rompe entero: teletransportes, balas que doblan, objetos que se",
+      "levantan solos. Con 5 se sostiene sin una sola caida. Subirlo requiere una instancia con CPU",
+      "dedicada, no una optimizacion: el hipervisor le llega a sacar el 78%."
     ],
-    "match_size": 10,
+    "match_size": 6,
     "fill_with_bots": 1
   },
 

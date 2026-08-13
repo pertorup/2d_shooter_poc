@@ -290,6 +290,12 @@ func set_aim(aim: Vector2, recoil: float = 0.0) -> void:
 ## con el brazo de atrás mientras tira con el otro — que es lo que se pidió y lo
 ## que hace que la escalera sea una posición jugable y no una pausa.
 func set_climbing(climbing: bool, phase: float) -> void:
+	# La fase solo significa algo trepando. Comparándola siempre, como la saca de
+	# la altura del personaje, cambiaba en cada tick y rehacía la pose completa
+	# aunque estuviera caminando por el piso.
+	if not climbing and not _climbing:
+		return
+
 	if climbing == _climbing and is_equal_approx(phase, _climb_phase):
 		return
 

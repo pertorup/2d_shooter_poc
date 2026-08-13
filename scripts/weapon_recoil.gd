@@ -60,6 +60,17 @@ func punch(tick: int, def: Dictionary) -> float:
 	return _amount
 
 
+## Toma el acumulado autoritativo del servidor.
+##
+## Existe porque el retroceso es estado predicho igual que la munición: se
+## calcula en las dos puntas a partir de los mismos disparos, y alcanza con que
+## una vea un disparo que la otra no —un tiro rechazado— para que queden corridos
+## sin forma de volver a juntarse solos. Ver `Weapon._sync_weapon`.
+func adopt(amount: float, tick: int) -> void:
+	_amount = amount
+	_tick = tick
+
+
 ## Vuelve a cero. Se llama al cambiar de arma y al reaparecer: el retroceso
 ## acumulado es del arma que se estaba usando, no del jugador.
 func reset(tick: int = 0) -> void:

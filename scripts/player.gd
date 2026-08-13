@@ -267,6 +267,20 @@ var _last_true: Vector2 = Vector2.ZERO
 ## Profundidad máxima del rollback, en ticks.
 var _diag_depth_max: int = 0
 
+## Si este proceso dibuja algo. Un servidor dedicado no, y entonces **no tiene
+## por qué gastar un solo ciclo en el rig, el disimulo de correcciones ni las
+## partículas**.
+##
+## [b]Medido, y era el problema.[/b] Sin esta separación el servidor aplicaba la
+## pose completa del personaje dos veces por jugador y por tick —una por el
+## apuntado y otra por el ciclo de trepado— más las partículas del jetpack de
+## cada uno. En la instancia de Oracle eso alcanzaba para no llegar a los 60
+## ticks/s con diez jugadores: el build anterior a las armas sostenía el ritmo sin
+## una sola caída y este bajaba de diez bots a tres en cien segundos. Cuando el
+## servidor se atrasa del reloj compartido, netfox corrige sin parar y el juego se
+## rompe entero — teletransportes, balas que doblan, objetos que se levantan solos.
+var _draws: bool = DisplayServer.get_name() != "headless"
+
 ## Apaga el disimulo de correcciones (flag --no-smoothing), para medir el antes.
 var _no_smoothing: bool = OS.get_cmdline_user_args().has("--no-smoothing")
 
@@ -365,6 +379,10 @@ func _ready() -> void:
 	# en un tiroteo. Un servidor dedicado no dibuja nada, así que ni se molesta.
 	if DisplayServer.get_name() != "headless":
 		weapon.fired.connect(_on_weapon_fired)
+
+	# Un servidor dedicado no dibuja: nada de lo que hace _process le sirve, y
+	# ejecutarlo por jugador y por cuadro es justo lo que lo sacaba del ritmo.
+	set_process(_draws)
 
 	# El arma se maneja por tick de red y no dentro del rollback: un disparo es
 	# un evento único, re-simularlo dispararía varias veces la misma bala.
@@ -607,12 +625,13 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 	# mira y el cursor siguen donde el jugador los puso, y para qué lado mira el
 	# personaje también se deriva del apuntado limpio — si no, disparar recto
 	# arriba lo daría vuelta, porque ahí unos pocos grados deciden el lado.
-	_rig.set_aim(input.aim, weapon.visual_recoil(input.aim))
-	_rig.set_crouched(_crouched)
-	# El ciclo de trepado sale de la altura, no de un reloj: así se detiene solo
-	# cuando el jugador suelta la tecla y se queda quieto en la escalera.
-	_rig.set_climbing(on_ladder, position.y / 48.0)
-	_rig.set_thrusting(_thrusting)
+	if _draws:
+		_rig.set_aim(input.aim, weapon.visual_recoil(input.aim))
+		_rig.set_crouched(_crouched)
+		# El ciclo de trepado sale de la altura, no de un reloj: así se detiene
+		# solo cuando el jugador suelta la tecla y se queda quieto en la escalera.
+		_rig.set_climbing(on_ladder, position.y / 48.0)
+		_rig.set_thrusting(_thrusting)
 
 	# El cargador y la recarga avanzan en todas las máquinas, con el mismo input
 	# y los mismos ticks. El servidor sigue siendo el que decide si un disparo
@@ -814,7 +833,9 @@ func jetpack_level() -> float:
 ## Pone o saca la mochila del dibujo. Corre en todas las máquinas, disparado por
 ## el estado de rollback, así que un rival con jetpack se le ve a todo el mundo.
 func _refresh_jetpack() -> void:
-	if _rig == null:
+	# La mochila trae un emisor de partículas: instanciarla en un proceso que no
+	# dibuja es un nodo más procesándose por jugador a cambio de nada.
+	if _rig == null or not _draws:
 		return
 
 	_rig.set_jetpack(JETPACK_RIG if has_jetpack else null)
@@ -976,6 +997,9 @@ func respawn() -> void:
 ## rival muerto se le oculta a todo el mundo con el mismo criterio.
 func _apply_death_state() -> void:
 	var alive := not dead
+	# Esto sí corre también en el servidor dedicado, a diferencia del resto del
+	# dibujo: ocurre una vez por muerte, no una vez por tick, así que no pesa — y
+	# mantenerlo hace que la prueba headless siga comprobando algo real.
 
 	# Se ocultan las partes y no el nodo Visuals entero: de ahí también cuelga la
 	# cámara, y el jugador tiene que seguir viendo el mapa mientras espera.

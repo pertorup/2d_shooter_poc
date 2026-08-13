@@ -182,6 +182,17 @@ func _check_pickup() -> void:
 
 	_check(not _victim.has_jetpack, "el jugador todavía no tiene")
 
+	# Ningún jetpack puede aparecer donde alguien reaparece: si no, se levanta
+	# solo al respawnear, sin haberlo ido a buscar.
+	var choques: Array = []
+	for punto in known:
+		if _game.SPAWN_POINTS.has(punto):
+			choques.append(str(punto))
+
+	_check(choques.is_empty(), "ningún punto de aparición coincide con uno de respawn%s" % (
+		"" if choques.is_empty() else " (chocan: %s)" % ", ".join(choques)
+	))
+
 	# Encima del objeto: es todo lo que hace falta, sin tecla de agarrar.
 	#
 	# [b]Y acá se lo deja ahí.[/b] La simulación no se llama a mano a propósito:
