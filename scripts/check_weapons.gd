@@ -13,6 +13,7 @@ extends SceneTree
 
 const WeaponState := preload("res://scripts/weapon_state.gd")
 const Recoil := preload("res://scripts/weapon_recoil.gd")
+const Bloom := preload("res://scripts/weapon_bloom.gd")
 const Blast := preload("res://scripts/blast.gd")
 const Catalog := preload("res://scripts/weapons.gd")
 
@@ -27,6 +28,7 @@ func _process(_delta: float) -> bool:
 	_check_shell_reload()
 	_check_weapon_switch()
 	_check_recoil()
+	_check_bloom()
 	_check_determinism()
 	_check_blast()
 	_check_lifetime()
@@ -351,6 +353,187 @@ func _check_recoil() -> void:
 	weapons.free()
 
 
+## El bloom: primer disparo limpio, apertura acotada, balas libres de la ráfaga,
+## corte por pausa, castigo por moverse y recuperación exponencial.
+func _check_bloom() -> void:
+	print("Bloom:")
+
+	var dt := 1.0 / 60.0
+	var weapons := Catalog.new()
+	var pistol := weapons.get_def(0)
+	var smg := weapons.get_def(1)
+	var rocket := weapons.get_def(4)
+
+	# --- Primer disparo ----------------------------------------------------
+	var bloom := Bloom.new()
+	_check(is_zero_approx(bloom.next(0, pistol, dt, 0.0)),
+		"quieto, el primer disparo sale sin bloom")
+	_check(is_equal_approx(bloom.next(0, pistol, dt, 1.0), float(pistol["bloom_move"])),
+		"corriendo, el primer disparo ya paga %.1f° de entrada" % float(pistol["bloom_move"]))
+
+	# --- Spam de clicks ----------------------------------------------------
+	var step := int(pistol["cooldown_ticks"])
+	var opened := 0.0
+	for shot in 8:
+		opened = bloom.punch(step * shot, pistol, dt, 0.0)
+
+	_check(opened > 0.0, "spamear la pistola a su cadencia abre el cono (%.2f°)" % opened)
+	_check(opened <= float(pistol["bloom_max"]) + 0.001,
+		"y no pasa el techo de %.1f°" % float(pistol["bloom_max"]))
+
+	# Lo que se lee en `_spawn()` y lo que se acumula en `_after_fire()` tienen que
+	# ser el mismo número, igual que con el retroceso: si se separan, el cliente
+	# dibuja la bala con un ángulo y el servidor la resuelve con otro.
+	var paired := Bloom.new()
+	paired.punch(0, smg, dt, 0.0)
+	_check(is_equal_approx(paired.next(40, smg, dt, 0.5), paired.punch(40, smg, dt, 0.5)),
+		"next() y punch() dan el mismo cono para el mismo tick")
+
+	# --- Balas libres de la ráfaga (SMG) -----------------------------------
+	var free := int(smg["bloom_free_shots"])
+	var burst := Bloom.new()
+	var interval := int(smg["cooldown_ticks"])
+	var cones := PackedFloat32Array()
+	for shot in free + 3:
+		cones.append(burst.punch(interval * shot, smg, dt, 0.0))
+
+	for shot in free + 1:
+		_check_silent(is_zero_approx(cones[shot]),
+			"la bala %d del burst sale limpia" % (shot + 1))
+
+	_check(is_zero_approx(cones[free]),
+		"las primeras %d balas de la SMG salen sin bloom" % (free + 1))
+	_check(cones[free + 1] > 0.0,
+		"de la %d en adelante el cono se abre (%.2f°)" % [free + 2, cones[free + 1]])
+	_check(cones[free + 2] > cones[free + 1], "y sigue abriéndose tiro a tiro")
+
+	# --- Corte de la ráfaga por pausa --------------------------------------
+	var pause := int(smg["burst_reset_ticks"])
+	var last := interval * (free + 2)
+	burst.settle(last + pause - 1, smg, dt, true, 100000)
+	_check(burst.burst() > 0, "un tick antes del corte la ráfaga sigue contando")
+	burst.settle(last + pause, smg, dt, true, 100000)
+	_check(burst.burst() == 0, "tras %d ticks sin disparar la ráfaga se corta" % pause)
+
+	# Y con la ráfaga cortada las balas libres volvieron: el cono acumulado sigue
+	# ahí (lo cierra la recuperación, no el corte), pero el próximo tiro no suma.
+	var before := burst.amount_at(last + pause, smg, dt)
+	var after := burst.punch(last + pause, smg, dt, 0.0)
+	_check(is_equal_approx(after, before),
+		"cortada la ráfaga, el primer tiro nuevo no suma bloom")
+
+	# --- Recuperación exponencial ------------------------------------------
+	var recovering := Bloom.new()
+	for shot in 20:
+		recovering.punch(interval * shot, smg, dt, 0.0)
+
+	var hot := recovering.amount_at(interval * 19, smg, dt)
+	var half := recovering.amount_at(interval * 19 + 30, smg, dt)
+	var cold := recovering.amount_at(interval * 19 + 180, smg, dt)
+	print("    SMG tras 20 tiros: %.2f° · medio segundo después %.2f° · a los 3 s %.2f°" % [
+		hot, half, cold,
+	])
+	_check(half < hot * 0.5, "medio segundo sin disparar cierra más de la mitad del cono")
+	_check(is_zero_approx(cold), "tres segundos lo cierran del todo")
+
+	# [b]Independencia del frame rate.[/b] La forma cerrada que usa `amount_at` tiene
+	# que dar lo mismo que aplicar el paso por tick 60 veces: si no, un cliente con
+	# hipo recuperaría distinto que el servidor y los dos armarían otro ángulo.
+	var single := Bloom.new()
+	var stepped := Bloom.new()
+	single.punch(0, smg, dt, 0.0)
+	stepped.punch(0, smg, dt, 0.0)
+	for tick in range(1, 61):
+		stepped.settle(tick, smg, dt, true, 100000)
+
+	_check(is_equal_approx(single.amount_at(60, smg, dt), stepped.amount_at(60, smg, dt)),
+		"recuperar de a un tick y recuperar 60 de una dan el mismo cono")
+
+	# --- Primer disparo preciso -------------------------------------------
+	var quiet := 30
+	var settling := Bloom.new()
+	settling.punch(0, smg, dt, 0.0)
+	settling.punch(interval, smg, dt, 0.0)
+	settling.punch(interval * 2, smg, dt, 0.0)
+	settling.punch(interval * 3, smg, dt, 0.0)
+
+	settling.settle(interval * 3 + quiet, smg, dt, true, quiet)
+	_check(settling.amount_at(interval * 3 + quiet, smg, dt) > 0.0,
+		"moviéndose, esperar no limpia el cono de golpe")
+
+	settling.settle(interval * 3 + quiet, smg, dt, false, quiet)
+	_check(is_zero_approx(settling.amount_at(interval * 3 + quiet, smg, dt)),
+		"quieto y sin disparar %d ticks, el cono vuelve a cero" % quiet)
+
+	# --- Moverse ------------------------------------------------------------
+	var moving := Bloom.new()
+	var still_shot := moving.next(0, smg, dt, 0.0)
+	var walk_shot := moving.next(0, smg, dt, 0.5)
+	var run_shot := moving.next(0, smg, dt, 1.0)
+	_check(walk_shot > still_shot and run_shot > walk_shot,
+		"el cono crece con la velocidad (%.2f° / %.2f° / %.2f°)" % [
+			still_shot, walk_shot, run_shot,
+		])
+	_check(run_shot <= float(smg["bloom_move"]) + 0.001,
+		"y el castigo por moverse está acotado a %.1f°" % float(smg["bloom_move"]))
+	_check(is_equal_approx(moving.next(0, smg, dt, 0.0), still_shot),
+		"frenar lo saca en el mismo tick, sin recuperación de por medio")
+
+	# Los escalones de velocidad: dos máquinas con velocidades apenas distintas
+	# tienen que caer en el mismo cono, o la bala sale para dos lados.
+	_check(is_equal_approx(
+			Bloom.quantize_ratio(300.0, 420.0), Bloom.quantize_ratio(302.5, 420.0)),
+		"dos velocidades casi iguales dan el mismo escalón de bloom")
+	_check(is_equal_approx(Bloom.quantize_ratio(9999.0, 420.0), 1.0),
+		"la velocidad se acota al máximo del arma")
+
+	# --- Precisión absoluta del lanzacohetes --------------------------------
+	_check(rocket["pinpoint"], "el lanzacohetes está marcado como pinpoint")
+	for aim in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP]:
+		_check_silent(is_zero_approx(Recoil.offset(77, 5, 0, aim, 12.0, rocket, 9.0)),
+			"el cohete sale clavado a la mira apuntando a %s" % aim)
+
+	_check(is_zero_approx(Recoil.offset(77, 5, 0, Vector2.RIGHT, 12.0, rocket, 9.0)),
+		"ni el retroceso acumulado ni el bloom desvían al cohete")
+
+	# --- Invariante de diseño ----------------------------------------------
+	# El espejo del que ya existe para el retroceso, y hace falta por el mismo
+	# motivo: con la recuperación por encima de cierto punto el bloom "anda" y
+	# simplemente no llega a abrir nada. Es un cero silencioso — el sistema
+	# funciona, el número existe, y sostener el gatillo no cuesta nada.
+	#
+	# El régimen sale de la recurrencia `a' = a * kept + per_shot`, cuyo punto fijo
+	# es `per_shot / (1 - kept)`, acotado por el techo del arma. El cono que ve el
+	# jugador es el de **antes** de sumar el tiro, o sea ese punto fijo por `kept`.
+	# Estos son los grados que hay que mirar para ajustar el arma: `bloom_max` es un
+	# techo de seguridad y en la mayoría no se toca nunca.
+	for i in weapons.count():
+		var def := weapons.get_def(i)
+		if float(def["bloom_per_shot"]) <= 0.0:
+			# Un arma sin apertura por disparo no tiene régimen que comprobar. Hoy es
+			# solo el lanzacohetes, que es pinpoint.
+			continue
+
+		var kept: float = exp(-float(def["bloom_recovery"]) * float(int(def["cooldown_ticks"])) * dt)
+		var steady: float = minf(float(def["bloom_max"]), float(def["bloom_per_shot"]) / maxf(0.0001, 1.0 - kept))
+		var cone: float = steady * kept
+
+		print("    %-16s en régimen: cono +%.2f° sobre %.1f° de dispersión (techo %.1f°)" % [
+			def["id"], cone, float(def["spread_degrees"]), float(def["bloom_max"]),
+		])
+		# Medio grado: por debajo de eso, a la distancia a la que se pelea en este
+		# mapa el desvío es de unos pocos píxeles y el jugador no lo puede percibir
+		# ni administrar, así que el sistema no estaría haciendo nada.
+		_check(cone > 0.5,
+			"sostener el gatillo de %s abre el cono lo suficiente para notarse" % def["id"])
+		# Y tiene que poder cerrarse: un arma cuyo cono no se recupera es un arma
+		# que se rompe sola a los diez tiros y no vuelve nunca.
+		_check_silent(float(def["bloom_recovery"]) > 0.0,
+			"el cono de %s se recupera" % def["id"])
+
+	weapons.free()
+
+
 ## [b]Lo más importante de todo el archivo.[/b] Dos máquinas tienen que calcular
 ## exactamente el mismo desvío para el mismo perdigón del mismo disparo, sin
 ## consultarse: si no, el servidor resuelve impactos que el tirador nunca vio.
@@ -380,7 +563,10 @@ func _check_determinism() -> void:
 	# El retroceso empuja el caño hacia arriba de la pantalla para los dos lados.
 	# Sin el signo por facing, apuntando a la izquierda empujaba hacia abajo.
 	for direction in [Vector2.RIGHT, Vector2.LEFT]:
-		var pure := weapons.get_def(4)  # el cohete no tiene dispersión
+		# La pistola: dispersión chica y sin `pinpoint`. El cohete servía para esto
+		# cuando su desvío era solo retroceso, pero ahora sale clavado a la mira por
+		# diseño y con él este chequeo no comprobaría nada (ver _check_bloom).
+		var pure := weapons.get_def(0)
 		var angle: float = direction.angle() + Recoil.offset(99, 3, 0, direction, 8.0, pure)
 		var lifted := Vector2.RIGHT.rotated(angle)
 		_check(lifted.y < direction.y - 0.05,

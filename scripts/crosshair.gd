@@ -26,6 +26,15 @@ const CENTER_DOT: float = 1.5
 @export var color: Color = Color(1, 1, 1, 0.9)
 @export var shadow: Color = Color(0, 0, 0, 0.5)
 
+## Cuántos píxeles se abre el anillo por cada grado de cono del arma.
+##
+## [b]La mira tiene que mostrar el cono o el bloom no se puede administrar.[/b] Un
+## sistema de dispersión que no se ve se siente como que el juego falla tiros por
+## su cuenta; mostrándolo, cerrar el cono antes de tirar pasa a ser una decisión
+## del jugador. No es una medida exacta —el cono es angular y esto son píxeles de
+## pantalla— pero sí es monótona, que es lo que hace falta para leerla de reojo.
+@export var degrees_to_pixels: float = 2.6
+
 ## Personaje propio, buscado una vez y recordado. El nodo aparece cuando el
 ## servidor lo spawnea, que es después de que esta mira ya existe.
 var _player: Player = null
@@ -63,10 +72,10 @@ func _follows_pointer() -> bool:
 
 
 func _draw() -> void:
+	var player := _local_player()
 	var p := get_local_mouse_position()
 
 	if not _follows_pointer():
-		var player := _local_player()
 		if player == null:
 			return
 
@@ -78,8 +87,15 @@ func _draw() -> void:
 		var target := from + player.input.aim * DISTANCE
 		p = get_viewport().get_canvas_transform() * target - global_position
 
+	# El anillo se abre con el cono del arma: dispersión propia + bloom acumulado +
+	# lo que suma estar corriendo. Con el lanzacohetes queda clavado en el radio
+	# mínimo, que es exactamente lo que informa —ese tiro sale donde se apunta.
+	var radius := RADIUS
+	if player != null:
+		radius += player.weapon.cone_degrees() * degrees_to_pixels
+
 	# El contorno oscuro es lo que la hace visible tanto sobre el fondo como
 	# sobre una plataforma clara.
-	draw_arc(p, RADIUS, 0.0, TAU, 32, shadow, THICKNESS + 2.0, true)
-	draw_arc(p, RADIUS, 0.0, TAU, 32, color, THICKNESS, true)
+	draw_arc(p, radius, 0.0, TAU, 32, shadow, THICKNESS + 2.0, true)
+	draw_arc(p, radius, 0.0, TAU, 32, color, THICKNESS, true)
 	draw_circle(p, CENTER_DOT, color)

@@ -128,6 +128,12 @@ var _visual_origin: Vector2 = Vector2.ZERO
 ## Avanza un tick de simulación. Se llama por señal en el tick normal, y a mano
 ## desde el arma para recuperar los ticks perdidos por latencia.
 func simulate_tick(delta: float, _tick: int) -> void:
+	# Un proyectil que ya estalló o que ya está de salida no simula más. `queue_free`
+	# libera al final del frame, así que la señal del tick todavía puede llegarle:
+	# sin este corte seguiría avanzando y resolviendo impactos después de muerto.
+	if _exploded or is_queued_for_deletion():
+		return
+
 	# La dirección es el eje X propio, así que alcanza con sincronizar la
 	# transform para que todos los peers la manden al mismo lado.
 	var from := global_position
@@ -152,7 +158,7 @@ func simulate_tick(delta: float, _tick: int) -> void:
 		# que es lento y se ve venir, todavía más.
 		_note_death("alcance")
 		if multiplayer.is_server():
-			_apply_damage(global_position, {})
+			explode(global_position, {})
 		queue_free()
 	elif _age_ticks >= lifetime_ticks:
 		_note_death("vejez")
@@ -227,7 +233,7 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 		var hit := _first_player_hit(from, to, reach)
 		if not hit.is_empty():
 			_note_death("headshot" if hit["headshot"] else "impacto")
-			_apply_damage(global_position, hit)
+			explode(global_position, hit)
 			_despawn_everywhere()
 			return true
 
@@ -239,7 +245,7 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 
 		if multiplayer.is_server():
 			_note_death("pared")
-			_apply_damage(global_position, {})
+			explode(global_position, {})
 			# El aviso se manda igual aunque los clientes ya la hayan descartado
 			# solos: es idempotente, y cubre el caso de una bala cuyo origen
 			# difiera lo suficiente como para no haber chocado del mismo lado.
@@ -250,6 +256,31 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 		return true
 
 	return false
+
+
+## Si este proyectil ya repartió su daño. Ver [method explode].
+var _exploded: bool = false
+
+
+## Cierre del proyectil: reparte el daño del impacto y, si es explosivo, la onda.
+##
+## [b]Corre una sola vez y esa garantía es de acá, no de quien llama.[/b] Hay tres
+## caminos que terminan un proyectil —le pegó a alguien, chocó el escenario, se
+## quedó sin alcance— y encima el arma lo adelanta a mano varios ticks al compensar
+## latencia mientras la señal del tick de red también le llega. Alcanza con que dos
+## de esos caminos se cruzen en el mismo frame para que un cohete haga su daño de
+## área dos veces, que con 70 de explosión es la diferencia entre herir y matar.
+## Con la guarda acá, el segundo intento es un no-op sin que ninguno de los tres
+## caminos tenga que saber de los otros dos.
+##
+## [param direct] es el resultado de `_first_player_hit`, o vacío si el proyectil
+## no le pegó a nadie de lleno.
+func explode(at: Vector2, direct: Dictionary = {}) -> void:
+	if _exploded:
+		return
+
+	_exploded = true
+	_apply_damage(at, direct)
 
 
 ## Reparte todo el daño de este impacto de una sola vez.

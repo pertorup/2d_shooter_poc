@@ -7,9 +7,9 @@ class_name Weapon
 ## la cadencia, la munición y desde dónde sale; si cierra, la acepta y la replica
 ## a todos. Si no, la rechaza y la bala del cliente desaparece.
 ##
-## [b]Dónde vive el estado del arma.[/b] El cargador, la recarga y el retroceso
-## están en dos objetos de aritmética pura ([WeaponState] y el retroceso de
-## weapon_recoil.gd) que **corren igual en todas las máquinas**, alimentados por
+## [b]Dónde vive el estado del arma.[/b] El cargador, la recarga, el retroceso y
+## el cono están en tres objetos de aritmética pura ([WeaponState], weapon_recoil.gd
+## y weapon_bloom.gd) que **corren igual en todas las máquinas**, alimentados por
 ## el mismo input replicado y por los mismos ticks de disparo. Es el mismo
 ## argumento por el que el impacto contra el escenario lo resuelve cada peer por
 ## su cuenta: todos tienen la misma información, así que todos llegan a la misma
@@ -37,9 +37,42 @@ signal reload_finished(def: Dictionary, tick: int)
 const BULLET_SCENE: PackedScene = preload("res://scenes/bullet.tscn")
 const WeaponState := preload("res://scripts/weapon_state.gd")
 const Recoil := preload("res://scripts/weapon_recoil.gd")
+const Bloom := preload("res://scripts/weapon_bloom.gd")
 
 ## Compensación de lag. Se puede apagar para comparar el efecto.
 @export var lag_compensation: bool = true
+
+## [b]Ajustes del cono que son del jugador y no del arma.[/b] Lo que cambia de un
+## arma a otra vive en el catálogo (`Weapons.FIELDS`, que además es lo que se
+## puede tocar sin recompilar y lo que el servidor manda al entrar); estos tres
+## describen cómo responde el personaje y valen igual con cualquier arma en la
+## mano, así que van acá y se ajustan desde el Inspector.
+
+## A partir de qué velocidad, en px/s, se considera que el jugador se está
+## moviendo. Por debajo cuenta como quieto: caminar no puede ser gratis pero
+## tampoco puede castigar el paso de acomodarse.
+@export_range(0.0, 400.0, 5.0) var move_speed_threshold: float = 40.0
+
+## Velocidad, en px/s, a la que el bloom por movimiento llega a su máximo. Es la
+## velocidad de carrera del personaje (`Tuning.speed`): correr a fondo paga todo
+## el `bloom_move` del arma, y la mitad de eso paga la mitad.
+@export_range(50.0, 1200.0, 10.0) var move_speed_reference: float = 420.0
+
+## Ticks quieto y sin disparar tras los que el cono vuelve a cero de golpe, para
+## que el tiro de apertura salga clavado. 30 ticks son medio segundo: alcanza para
+## premiar al que se detiene a tirar y no tanto como para que se sienta una espera.
+@export_range(0, 180, 1) var first_shot_reset_delay: int = 30
+
+## Ticks que un click de un arma semiautomática queda esperando a que se libere el
+## enfriamiento.
+##
+## [b]Es lo que hace que el arma no se sienta sorda.[/b] Sin esto, un click que cae
+## dos ticks antes de que termine el cooldown se pierde entero y el jugador tiene
+## que volver a apretar: a 300 RPM eso es un tiro perdido cada tanto sin ninguna
+## razón visible. Con el buffer, el disparo sale en el primer tick en que es
+## legal. No regala cadencia —`WeaponState.can_fire` sigue siendo el que manda— ni
+## convierte el arma en automática, porque solo se arma en el flanco de apretar.
+@export_range(0, 20, 1) var trigger_buffer_ticks: int = 6
 
 ## Techo de rebobinado. Es hasta qué ping el servidor está dispuesto a darle la
 ## razón al tirador; más allá, el jugador con lag tiene que liderar el tiro. Sin
@@ -59,10 +92,15 @@ const DECLINE_WATCH_TICKS: int = 90
 
 var state := WeaponState.new()
 var _recoil := Recoil.new()
+var _bloom := Bloom.new()
 
 ## Si el gatillo venía apretado el tick anterior. Solo lo usa el dueño, para
 ## distinguir un disparo suelto de uno sostenido en las armas semiautomáticas.
 var _shoot_was_held: bool = false
+
+## Tick del click que todavía está esperando que se libere el enfriamiento, o
+## NEVER si no hay ninguno. Solo lo usa el dueño: ver `trigger_buffer_ticks`.
+var _trigger_tick: int = WeaponState.NEVER
 
 ## Perdigones que no son el proyectil que netfox sigue, agrupados por el id del
 ## disparo. Ver [method _sweep_declined].
@@ -133,6 +171,12 @@ func advance_state(tick: int) -> void:
 	if was_reloading and state.state != WeaponState.RELOADING:
 		reload_finished.emit(def, tick)
 
+	# El cono se cierra y la ráfaga se corta en todas las máquinas, con los mismos
+	# ticks y la misma velocidad replicada: es el mismo argumento que el cargador.
+	_bloom.settle(
+		tick, def, NetworkTime.ticktime, _is_moving(), first_shot_reset_delay
+	)
+
 	# Las dos solo tienen algo que hacer en la máquina del tirador y en el
 	# servidor respectivamente, y las dos recorren o arman cosas: se preguntan
 	# antes de entrar para no pagarlas una vez por jugador y por tick.
@@ -150,13 +194,36 @@ func advance_state(tick: int) -> void:
 ## el gatillo de un arma semiautomática daría la misma cadencia que ya se
 ## consigue apretando rápido, y `_can_fire()` la acota igual del lado del
 ## servidor.
+##
+## La automática no necesita buffer: el pedido llega en cada tick mientras el
+## gatillo esté apretado, así que ya sale en el primer tick legal. La
+## semiautomática sí, porque su pedido es un flanco que ocurre una sola vez —ver
+## `trigger_buffer_ticks`.
 func try_fire(held: bool) -> void:
-	var automatic: bool = _player.weapon_def()["automatic"]
-	var wants := held and (automatic or not _shoot_was_held)
+	var def := _player.weapon_def()
+	var pressed := held and not _shoot_was_held
 	_shoot_was_held = held
 
-	if wants:
-		fire()
+	if def["automatic"]:
+		if held:
+			fire()
+		return
+
+	if pressed:
+		_trigger_tick = NetworkTime.tick
+
+	if _trigger_tick == WeaponState.NEVER:
+		return
+
+	# El click vence solo. Sin esto, un click hecho con el cargador vacío quedaría
+	# guardado y saldría solo al terminar la recarga, que es un disparo que el
+	# jugador no pidió en ese momento.
+	if NetworkTime.tick - _trigger_tick > trigger_buffer_ticks:
+		_trigger_tick = WeaponState.NEVER
+		return
+
+	if fire() != null:
+		_trigger_tick = WeaponState.NEVER
 
 
 ## Pedido de recarga sostenido (la tecla R apretada).
@@ -180,7 +247,9 @@ func request_reload(tick: int, wanted: bool) -> void:
 func on_respawn() -> void:
 	state.refill(Weapons.magazine_sizes())
 	_recoil.reset(NetworkTime.tick)
+	_bloom.reset(NetworkTime.tick)
 	_shoot_was_held = false
+	_trigger_tick = WeaponState.NEVER
 
 
 ## El personaje cambió de arma. Cancela la recarga y borra el retroceso: lo
@@ -188,12 +257,35 @@ func on_respawn() -> void:
 func on_weapon_changed(slot: int, tick: int) -> void:
 	state.select(slot, tick)
 	_recoil.reset(tick)
+	_bloom.reset(tick)
 	_shoot_was_held = false
+	_trigger_tick = WeaponState.NEVER
 
 
 ## Retroceso acumulado ahora mismo, en grados. Para el HUD y el panel de debug.
 func recoil_degrees() -> float:
 	return _recoil.amount_at(NetworkTime.tick, _player.weapon_def())
+
+
+## Bloom acumulado ahora mismo, en grados, sin la parte del movimiento.
+func bloom_degrees() -> float:
+	return _bloom.amount_at(NetworkTime.tick, _player.weapon_def(), NetworkTime.ticktime)
+
+
+## Semiángulo del cono con el que saldría un disparo hecho ahora, en grados.
+##
+## Es el número que abre la mira: dispersión propia del arma + bloom acumulado +
+## lo que suma estar corriendo. Que la mira muestre exactamente esto es lo que
+## vuelve el sistema **predecible** — sin verlo, el bloom se siente como que el
+## juego falla los tiros por su cuenta.
+func cone_degrees() -> float:
+	var def := _player.weapon_def()
+	if def.get("pinpoint", false):
+		return 0.0
+
+	return float(def["spread_degrees"]) + _bloom.next(
+		NetworkTime.tick, def, NetworkTime.ticktime, _move_ratio()
+	)
 
 
 ## El mismo retroceso pero en radianes y con el signo que le toca según a qué
@@ -215,6 +307,10 @@ func hud_state() -> Dictionary:
 	return {
 		"name": def["name"],
 		"ammo": state.ammo(),
+		"bloom": bloom_degrees(),
+		"bloom_max": float(def["bloom_max"]),
+		"cone": cone_degrees(),
+		"burst": _bloom.burst(),
 		"magazine": int(def["magazine_size"]),
 		"state": state.state,
 		"reloading": state.state == WeaponState.RELOADING,
@@ -224,6 +320,24 @@ func hud_state() -> Dictionary:
 		"recoil": recoil_degrees(),
 		"recoil_max": float(def["recoil_max"]),
 	}
+
+
+## Si el personaje se está moviendo lo suficiente como para que el cono lo note.
+##
+## Sale de la velocidad simulada, que es estado de rollback y por lo tanto la
+## tienen todas las máquinas: no hace falta que viaje nada.
+func _is_moving() -> bool:
+	return _player.velocity.length() > move_speed_threshold
+
+
+## Cuánto pesa el movimiento en el cono de este disparo, en [0, 1] y en escalones.
+##
+## Los escalones no son opcionales: ver `MOVE_STEPS` en weapon_bloom.gd. La
+## velocidad es estado predicho y dos máquinas no tienen el mismo float para el
+## mismo tick; redondeando, las dos caen en el mismo escalón y arman el mismo
+## ángulo.
+func _move_ratio() -> float:
+	return Bloom.quantize_ratio(_player.velocity.length(), move_speed_reference)
 
 
 ## Solo el dueño del personaje puede disparar con esta arma.
@@ -278,8 +392,11 @@ func _spawn() -> Node2D:
 	# hace en `_after_fire`, que solo corre cuando el disparo se dio por bueno, y
 	# devuelve exactamente este mismo número.
 	var recoil := _recoil.next(tick, def)
+	# Lo mismo para el cono, y por el mismo motivo: `next()` lee sin registrar, y
+	# `_after_fire` devuelve este mismo número cuando el disparo se dio por bueno.
+	var bloom := _bloom.next(tick, def, NetworkTime.ticktime, _move_ratio())
 
-	return _make_projectile(def, tick, 0, recoil)
+	return _make_projectile(def, tick, 0, recoil, bloom)
 
 
 ## Arma un proyectil del disparo hecho en [param tick].
@@ -287,7 +404,7 @@ func _spawn() -> Node2D:
 ## [param index] distingue los perdigones de un mismo tiro. Entra en el cálculo
 ## del desvío, así que cada uno sale con su ángulo propio — el mismo en todas las
 ## máquinas, porque el desvío se deriva del tick y del peer y no de un random.
-func _make_projectile(def: Dictionary, tick: int, index: int, recoil: float) -> Bullet:
+func _make_projectile(def: Dictionary, tick: int, index: int, recoil: float, bloom: float) -> Bullet:
 	var bullet: Bullet = BULLET_SCENE.instantiate()
 	bullet.shooter = _player
 	bullet.compensation_tick = _resolve_compensation_tick()
@@ -308,7 +425,7 @@ func _make_projectile(def: Dictionary, tick: int, index: int, recoil: float) -> 
 	# la reconciliación la rechaza.
 	var aim := _player.aim_at_tick(tick)
 	var peer := _player.input.get_multiplayer_authority()
-	var angle := aim.angle() + Recoil.offset(tick, peer, index, aim, recoil, def)
+	var angle := aim.angle() + Recoil.offset(tick, peer, index, aim, recoil, def, bloom)
 	var direction := Vector2.RIGHT.rotated(angle)
 	bullet.global_rotation = angle
 
@@ -413,6 +530,11 @@ func _after_fire(projectile: Node2D) -> void:
 	# Devuelve el retroceso de antes de este tiro, que es el que ya usó `_spawn()`
 	# para el primer proyectil, y deja acumulado el de los que vengan.
 	var recoil := _recoil.punch(tick, def)
+	# El cono va por el mismo camino y en el mismo lugar: acá es donde el disparo
+	# ya existe, así que es el único punto honesto donde abrirlo. La velocidad se
+	# lee del mismo instante que en `_spawn()` —netfox llama a las dos cosas
+	# seguidas, sin tick en el medio— así que los dos números coinciden.
+	var bloom := _bloom.punch(tick, def, NetworkTime.ticktime, _move_ratio())
 
 	# La bala nace en el pasado: en el tick del tirador si somos un peer que la
 	# recibe replicada, o en el tick rebobinado si somos el servidor
@@ -421,7 +543,7 @@ func _after_fire(projectile: Node2D) -> void:
 	var start_tick: int = projectile.compensation_tick if multiplayer.is_server() else tick
 
 	var shot := [projectile]
-	shot.append_array(_spawn_pellets(def, projectile, tick, recoil))
+	shot.append_array(_spawn_pellets(def, projectile, tick, recoil, bloom))
 
 	for bullet in shot:
 		_catch_up(bullet, start_tick)
@@ -439,7 +561,9 @@ func _after_fire(projectile: Node2D) -> void:
 ## todos, y no del nombre del nodo, que Godot puede renumerar distinto en cada
 ## máquina si ya hay otra bala con ese nombre. Sin eso, el aviso de despawn del
 ## servidor buscaría un nodo que en el cliente se llama de otra forma.
-func _spawn_pellets(def: Dictionary, first: Node2D, tick: int, recoil: float) -> Array:
+func _spawn_pellets(
+	def: Dictionary, first: Node2D, tick: int, recoil: float, bloom: float
+) -> Array:
 	var pellets: Array = []
 	var count := int(def["pellets"])
 	if count <= 1:
@@ -447,7 +571,7 @@ func _spawn_pellets(def: Dictionary, first: Node2D, tick: int, recoil: float) ->
 
 	var id := _shot_id(first)
 	for i in range(1, count):
-		var bullet := _make_projectile(def, tick, i, recoil)
+		var bullet := _make_projectile(def, tick, i, recoil, bloom)
 		# Se resuelven contra el mismo instante que el proyectil principal: son
 		# el mismo disparo, y compensarlos por separado los haría pegar contra
 		# mundos distintos.
@@ -529,9 +653,11 @@ func _push_sync(tick: int) -> void:
 	if owner_peer <= 0 or owner_peer == multiplayer.get_unique_id():
 		return
 
+	var def := _player.weapon_def()
 	_sync_weapon.rpc_id(
 		owner_peer, state.slot, state.ammo(), state.state, state.last_event_tick,
-		_recoil.amount_at(tick, _player.weapon_def()), tick
+		_recoil.amount_at(tick, def), tick,
+		_bloom.amount_at(tick, def, NetworkTime.ticktime), _bloom.burst()
 	)
 
 
@@ -550,7 +676,7 @@ func _push_sync(tick: int) -> void:
 @rpc("authority", "reliable")
 func _sync_weapon(
 	slot: int, ammo: int, weapon_state: int, last_event: int,
-	recoil: float, recoil_tick: int
+	recoil: float, recoil_tick: int, bloom: float, burst: int
 ) -> void:
 	if slot != state.slot or last_event != state.last_event_tick:
 		return
@@ -566,6 +692,12 @@ func _sync_weapon(
 	# cuando los dos coinciden en cuál fue el último evento, o sea cuando están
 	# hablando del mismo instante.
 	_recoil.adopt(recoil, recoil_tick)
+	# El cono viaja en el mismo mensaje y con la misma condición, y por la misma
+	# razón: es estado predicho y un solo disparo rechazado lo deja corrido para
+	# siempre. Va también el contador de la ráfaga, porque de él dependen las balas
+	# libres: sin eso, un cliente que perdió un tiro tendría una bala limpia de
+	# regalo cada vez.
+	_bloom.adopt(bloom, burst, recoil_tick)
 
 	if ammo == state.ammo() and weapon_state == state.state:
 		return

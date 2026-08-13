@@ -86,27 +86,43 @@ func reset(tick: int = 0) -> void:
 ##   [b]retroceso horizontal[/b] una fracción del vertical, con signo al azar.
 ##                              Sin esto el patrón es una línea recta y se
 ##                              compensa bajando el mouse sin pensar.
-##   [b]dispersión[/b]          imprecisión propia del arma, no acumulativa. Es
-##                              lo que separa los perdigones de la escopeta.
+##   [b]cono[/b]                imprecisión del arma más el [param bloom] que
+##                              haya abierto el jugador disparando o moviéndose.
+##                              Es lo que separa los perdigones de la escopeta y
+##                              lo que castiga rociar (ver weapon_bloom.gd).
+##
+## El cono se pide en grados y sale de acá en radianes: los grados son para el
+## Inspector y para el archivo de configuración, donde los ajusta una persona.
 ##
 ## [b]El azar es determinístico y sale del tick del disparo.[/b] Todas las
 ## máquinas calculan el mismo desvío para el mismo proyectil del mismo disparo
 ## sin mandarse nada, que es el mismo argumento por el que el alcance máximo
-## tampoco viaja por red. Con un `randf()` los perdigones saldrían para lados
-## distintos en cada pantalla y el servidor resolvería impactos que el tirador
-## nunca vio.
+## tampoco viaja por red. Con un `randf_range()` —que es la forma habitual de
+## abrir un cono de perdigones— los ocho saldrían para lados distintos en cada
+## pantalla y el servidor resolvería impactos que el tirador nunca vio; [method
+## _unit] es su equivalente reproducible, con la misma distribución uniforme en
+## [-1, 1] y el mismo uso: `cono * unit` es exactamente `randf_range(-cono, cono)`.
 static func offset(
-	fired_tick: int, peer_id: int, index: int, aim: Vector2, recoil: float, def: Dictionary
+	fired_tick: int, peer_id: int, index: int, aim: Vector2, recoil: float,
+	def: Dictionary, bloom: float = 0.0
 ) -> float:
+	# Un arma de precisión absoluta manda el proyectil exactamente a donde apunta
+	# la mira, sin cono y sin desvío por retroceso. El caño **igual patea en
+	# pantalla** (eso es `Weapon.visual_recoil`, que no pasa por acá): se ve el
+	# culatazo y el cohete sale derecho, que es lo que se pidió para el
+	# lanzacohetes y lo que hace que un tiro errado sea culpa del jugador.
+	if def.get("pinpoint", false):
+		return 0.0
+
 	# Hacia dónde es "arriba" para este disparo. Apuntando a la derecha, subir el
 	# caño es restar ángulo; apuntando a la izquierda, sumarlo. Sin este signo el
 	# retroceso empujaría hacia abajo la mitad de las veces.
 	var facing := -1.0 if aim.x >= 0.0 else 1.0
 
 	var horizontal := recoil * float(def["recoil_horizontal"]) * _unit(fired_tick, peer_id, index, 1)
-	var spread := float(def["spread_degrees"]) * _unit(fired_tick, peer_id, index, 2)
+	var cone := (float(def["spread_degrees"]) + maxf(0.0, bloom)) * _unit(fired_tick, peer_id, index, 2)
 
-	return deg_to_rad(facing * recoil + horizontal + spread)
+	return deg_to_rad(facing * recoil + horizontal + cone)
 
 
 ## Ruido determinístico en [-1, 1]. Mismo generador entero que usa el bot

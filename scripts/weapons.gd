@@ -65,8 +65,32 @@ const FIELDS: Dictionary = {
 	## descontado, varios perdigones.
 	"pellets": 1,
 	## Imprecisión propia del arma, en grados, no acumulativa. Con varios
-	## perdigones es lo que los abre en abanico.
+	## perdigones es lo que los abre en abanico. Es el piso del cono: el bloom se
+	## le suma encima.
 	"spread_degrees": 0.6,
+	## Precisión absoluta: el proyectil sale exactamente por donde apunta la mira,
+	## sin cono y sin desvío por retroceso. El caño igual patea en pantalla.
+	"pinpoint": false,
+
+	# --- Bloom (ver weapon_bloom.gd) --------------------------------------
+	## Grados que abre el cono cada disparo, pasadas las balas libres.
+	"bloom_per_shot": 0.5,
+	## Techo de lo que puede abrir disparando.
+	"bloom_max": 4.0,
+	## Con qué rapidez se cierra, en grados por segundo y de forma exponencial: se
+	## asienta rápido al principio y cada vez más lento. 6.0 deja el cono al 5% en
+	## medio segundo.
+	"bloom_recovery": 6.0,
+	## Cuántos disparos de la ráfaga no abren el cono. Es la ventana de precisión
+	## de un arma automática: en tiros sueltos y ráfagas cortas no se paga bloom.
+	"bloom_free_shots": 0,
+	## Grados que suma disparar a la corrida, a velocidad máxima. Es inmediato y no
+	## se acumula: frenar lo saca en el mismo tick.
+	"bloom_move": 1.2,
+	## Ticks sin disparar tras los que se corta la ráfaga y se recuperan las balas
+	## libres. Corto a propósito: sostener el gatillo nunca llega a cumplirlo,
+	## soltarlo un instante sí.
+	"burst_reset_ticks": 24,
 
 	# --- Retroceso (ver weapon_recoil.gd) ---------------------------------
 	## Grados que sube el caño por disparo.
@@ -117,6 +141,14 @@ const DEFAULTS: Array[Dictionary] = [
 		"bullet_range": 900.0,
 		"muzzle_offset": 34.0,
 		"spread_degrees": 0.5,
+		# Spamear clicks abre el cono, pero moderado: sigue siendo el arma de
+		# precisión. Una pausa de 0,4 s corta la ráfaga.
+		"bloom_per_shot": 1.0,
+		"bloom_max": 2.5,
+		"bloom_recovery": 3.0,
+		"bloom_free_shots": 0,
+		"bloom_move": 1.1,
+		"burst_reset_ticks": 24,
 		"recoil_kick": 1.2,
 		"recoil_max": 5.0,
 		"recoil_recovery": 0.07,
@@ -138,6 +170,16 @@ const DEFAULTS: Array[Dictionary] = [
 		"bullet_range": 700.0,
 		"muzzle_offset": 38.0,
 		"spread_degrees": 1.6,
+		# Las tres primeras salen limpias y de la cuarta en adelante el cono se va
+		# de mano: es lo que hace que las ráfagas cortas sean la forma de usarla y
+		# sostener el gatillo, la forma de perder. `burst_reset_ticks` es 12 contra
+		# una cadencia de 4, o sea que hay que soltar de verdad para recuperarlas.
+		"bloom_per_shot": 1.2,
+		"bloom_max": 6.0,
+		"bloom_recovery": 5.0,
+		"bloom_free_shots": 3,
+		"bloom_move": 2.4,
+		"burst_reset_ticks": 12,
 		"recoil_kick": 1.1,
 		"recoil_max": 14.0,
 		"recoil_recovery": 0.14,
@@ -160,7 +202,16 @@ const DEFAULTS: Array[Dictionary] = [
 		"bullet_speed": 750.0,
 		"bullet_range": 420.0,
 		"muzzle_offset": 40.0,
+		# El cono de perdigones ya es enorme: el bloom acá es un agregado chico y
+		# lento, para que dos tiros seguidos abran un poco más sin volverla
+		# inservible.
 		"spread_degrees": 7.0,
+		"bloom_per_shot": 4.0,
+		"bloom_max": 4.0,
+		"bloom_recovery": 2.0,
+		"bloom_free_shots": 0,
+		"bloom_move": 1.6,
+		"burst_reset_ticks": 60,
 		"recoil_kick": 4.0,
 		"recoil_max": 11.0,
 		"recoil_recovery": 0.06,
@@ -182,6 +233,14 @@ const DEFAULTS: Array[Dictionary] = [
 		"bullet_range": 1400.0,
 		"muzzle_offset": 42.0,
 		"spread_degrees": 0.9,
+		# Dos balas libres y una apertura menor que la SMG: aguanta ráfagas de
+		# cuatro o cinco antes de empezar a rociar.
+		"bloom_per_shot": 1.5,
+		"bloom_max": 4.5,
+		"bloom_recovery": 5.0,
+		"bloom_free_shots": 2,
+		"bloom_move": 1.7,
+		"burst_reset_ticks": 15,
 		"recoil_kick": 1.6,
 		"recoil_max": 9.0,
 		"recoil_recovery": 0.17,
@@ -201,7 +260,17 @@ const DEFAULTS: Array[Dictionary] = [
 		"bullet_speed": 420.0,
 		"bullet_range": 1200.0,
 		"muzzle_offset": 46.0,
+		# Precisión absoluta: el cohete sale clavado a la mira, corriendo, saltando
+		# o con el caño en el cielo. Errar es culpa del jugador y de nadie más — es
+		# lo único que justifica que un solo tiro haga 45 + 70.
 		"spread_degrees": 0.0,
+		"pinpoint": true,
+		"bloom_per_shot": 0.0,
+		"bloom_max": 0.0,
+		"bloom_recovery": 0.0,
+		"bloom_free_shots": 0,
+		"bloom_move": 0.0,
+		"burst_reset_ticks": 60,
 		"recoil_kick": 6.0,
 		"recoil_max": 12.0,
 		"recoil_recovery": 0.4,

@@ -106,6 +106,14 @@ func _debug_lines(info: Dictionary) -> PackedStringArray:
 	lines.append("[color=#7fd1ff][font_size=13]retroceso %.1f° / %.1f°[/font_size][/color]" % [
 		float(info["recoil"]), float(info["recoil_max"]),
 	])
+	# El cono es el número que hay que mirar para ajustar el bloom: `bloom` es lo
+	# acumulado disparando y `cono` es lo que sale de verdad, o sea con la
+	# dispersión propia del arma y con lo que suma estar corriendo. La diferencia
+	# entre los dos es justamente el costo de moverse.
+	lines.append("[color=#7fd1ff][font_size=13]bloom %.1f° / %.1f° · cono %.1f° · rafaga %d[/font_size][/color]" % [
+		float(info["bloom"]), float(info["bloom_max"]),
+		float(info["cone"]), int(info["burst"]),
+	])
 
 	return lines
 
