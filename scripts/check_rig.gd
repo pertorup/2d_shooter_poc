@@ -77,16 +77,75 @@ func _check_parts(rig: PlayerRig) -> void:
 		)
 		_check(head.part_size.is_equal_approx(Parts.HEAD_SIZE), "la cabeza mide HEAD_SIZE")
 
-	# Las dos piernas juntas tienen que cubrir la franja "Legs" de la silueta,
-	# que es la que verifica check_geometry.gd contra el hitbox del cuerpo.
-	var front := rig.find_child("FrontLeg", true, false) as BodyPart
-	var back := rig.find_child("BackLeg", true, false) as BodyPart
-	if front != null and back != null:
-		var span: float = absf(
-			(front.global_position.x + front.placeholder_rect().end.x)
-			- (back.global_position.x + back.placeholder_rect().position.x)
-		)
-		_check(is_equal_approx(span, 20.0), "las dos piernas cubren el ancho de la silueta (%.1f)" % span)
+	_check_legs_cover_silhouette(rig)
+
+
+## Las dos piernas juntas tienen que cubrir la franja "Legs" de la silueta, que es
+## la que verifica check_geometry.gd contra el hitbox del cuerpo, y ninguna parte de
+## ellas puede sobresalir del cuerpo.
+##
+## [b]Se mide el ancho **dibujado**, sacado de la transform.[/b] Antes se sumaba el
+## borde del rectángulo a la posición del nodo, que daba lo mismo mientras las
+## piernas fueran bloques sin rotar: con articulaciones, el muslo es un segmento
+## girado 90° y ese cálculo devuelve su **largo** en vez de su ancho. La prueba
+## seguía en verde por casualidad y se rompió al cambiar el rig, que es exactamente
+## cuando tenía que hablar.
+func _check_legs_cover_silhouette(rig: PlayerRig) -> void:
+	var strip := 0.0
+	for part in Parts.PARTS:
+		if part["name"] == "Legs":
+			strip = part["size"].x
+
+	# [b]Cubrir es un piso, no una igualdad.[/b] Parado, la rodilla queda con unos 10°
+	# de flexión —a propósito: ver THIGH_LENGTH— así que el muslo va apenas
+	# inclinado y su ancho dibujado da un poco más que el de la franja. Lo que no
+	# puede es quedar **corto**, que dejaría un hueco entre lo que se ve y lo que se
+	# golpea, ni pasarse tanto como para que la silueta ya no describa al personaje.
+	const SLACK: float = 2.0
+	var thighs := _drawn_span(rig, ["FrontLeg", "BackLeg"])
+	var width: float = thighs.y - thighs.x
+	_check(
+		width >= strip - 0.01 and width <= strip + SLACK,
+		"los muslos cubren el ancho de la silueta (%.1f, franja %.1f)" % [width, strip]
+	)
+
+	# Los segmentos de abajo y los pies pueden pasarse de la franja —un pie apunta
+	# hacia adelante— pero no del cuerpo: lo que sobresale del hitbox se ve y no se
+	# puede golpear.
+	var legs := _drawn_span(rig, [
+		"FrontLeg", "BackLeg", "FrontShin", "BackShin", "FrontFoot", "BackFoot",
+	])
+	var half: float = Parts.BODY_SIZE.x * 0.5
+	print("  piernas dibujadas de x %.1f a %.1f (cuerpo ±%.0f)" % [legs.x, legs.y, half])
+	_check(
+		legs.x >= -half and legs.y <= half,
+		"ninguna parte de las piernas se sale del hitbox del cuerpo"
+	)
+
+
+## Franja horizontal que ocupan varias partes, ya dibujadas: (x mínimo, x máximo).
+##
+## Sale de pasar las cuatro esquinas del rectángulo por la transform, así que vale
+## para una parte girada, espejada o achatada.
+func _drawn_span(rig: PlayerRig, part_names: Array) -> Vector2:
+	var low := INF
+	var high := -INF
+
+	for part_name in part_names:
+		var part := rig.find_child(part_name, true, false) as BodyPart
+		if part == null:
+			continue
+
+		var rect: Rect2 = part.placeholder_rect()
+		for corner in [
+			rect.position, rect.end,
+			Vector2(rect.position.x, rect.end.y), Vector2(rect.end.x, rect.position.y),
+		]:
+			var x: float = (part.global_transform * corner).x
+			low = minf(low, x)
+			high = maxf(high, x)
+
+	return Vector2(low, high)
 
 
 func _check_slots(rig: PlayerRig) -> void:
@@ -107,10 +166,14 @@ func _check_slots(rig: PlayerRig) -> void:
 ## la regla más fácil de romper sin darse cuenta al mover cosas en el editor.
 func _check_no_scaled_pivots(rig: PlayerRig) -> void:
 	for node in rig.find_children("*", "Node2D", true, false):
-		if node is RigPivot:
+		# Los huesos entran en la misma regla y por un motivo más fuerte: la IK
+		# resuelve con los largos de body_parts.gd, así que un hueso escalado dibuja
+		# un miembro de otro largo que el que se calculó — y la mano deja de llegar
+		# al arma sin que nada avise.
+		if node is RigPivot or node is Bone2D:
 			_check(
-				(node as RigPivot).scale.is_equal_approx(Vector2.ONE),
-				"el pivote %s no escala" % node.name
+				(node as Node2D).scale.is_equal_approx(Vector2.ONE),
+				"la articulación %s no escala" % node.name
 			)
 
 

@@ -1,117 +1,214 @@
-[gd_scene format=3 uid="uid://clkv8wnb15avj"]
+[gd_scene load_steps=6 format=3 uid="uid://clkv8wnb15avj"]
 
 [ext_resource type="Script" uid="uid://diwuba4upnvtt" path="res://scripts/player_rig.gd" id="1_rig"]
 [ext_resource type="Script" uid="uid://bwcs6duoyapjp" path="res://scripts/rig/rig_pivot.gd" id="2_pivot"]
 [ext_resource type="Script" uid="uid://dmv535imwphf8" path="res://scripts/rig/body_part.gd" id="3_part"]
 [ext_resource type="Script" uid="uid://chrhs3j1smrav" path="res://scripts/rig/rig_slot.gd" id="4_slot"]
+[ext_resource type="Script" path="res://scripts/rig/limb_segment.gd" id="5_limb"]
 
-[node name="Rig" type="Node2D" unique_id=1091485678]
+[node name="Rig" type="Node2D"]
 z_index = 5
 script = ExtResource("1_rig")
 
-[node name="BodyRoot" type="Node2D" parent="." unique_id=1625649727]
+[node name="BodyRoot" type="Node2D" parent="."]
 
-[node name="Posture" type="Node2D" parent="BodyRoot" unique_id=1717584157]
+[node name="Posture" type="Node2D" parent="BodyRoot"]
 
-[node name="BackArmPivot" type="Node2D" parent="BodyRoot/Posture" unique_id=685469961]
-z_index = -3
-position = Vector2(-3, -4)
-rotation = 1.2217305
-script = ExtResource("2_pivot")
-rest_degrees = 70.0
+[node name="LegSkeleton" type="Skeleton2D" parent="BodyRoot/Posture"]
 
-[node name="BackArm" type="Sprite2D" parent="BodyRoot/Posture/BackArmPivot" unique_id=269350650]
-script = ExtResource("3_part")
-part_size = Vector2(14, 5)
-anchor = Vector2(0, 0.5)
-shade = -0.35
-
-[node name="BackLegPivot" type="Node2D" parent="BodyRoot/Posture" unique_id=93400319]
+[node name="BackHip" type="Bone2D" parent="BodyRoot/Posture/LegSkeleton"]
 z_index = -2
-position = Vector2(-5.5, 10)
-script = ExtResource("2_pivot")
-limit_enabled = true
-min_degrees = -75.0
-max_degrees = 75.0
+position = Vector2(-6, 10)
+rotation = 1.5707963
+rest = Transform2D(0, 1, -1, 0, -6, 10)
+auto_calculate_length_and_angle = false
+length = 7.1
 
-[node name="BackLeg" type="Sprite2D" parent="BodyRoot/Posture/BackLegPivot" unique_id=1339395862]
-script = ExtResource("3_part")
-part_size = Vector2(9, 14)
-anchor = Vector2(0.5, 0)
+[node name="BackLeg" type="Sprite2D" parent="BodyRoot/Posture/LegSkeleton/BackHip"]
+script = ExtResource("5_limb")
+part_size = Vector2(7.1, 6)
+anchor = Vector2(0, 0.5)
 shade = -0.4
 
-[node name="BackSlot" type="Node2D" parent="BodyRoot/Posture" unique_id=983968274]
+[node name="BackKnee" type="Bone2D" parent="BodyRoot/Posture/LegSkeleton/BackHip"]
+position = Vector2(7.1, 0)
+rest = Transform2D(1, 0, 0, 1, 7.1, 0)
+auto_calculate_length_and_angle = false
+length = 7.1
+
+[node name="BackShin" type="Sprite2D" parent="BodyRoot/Posture/LegSkeleton/BackHip/BackKnee"]
+script = ExtResource("5_limb")
+part_size = Vector2(7.1, 5)
+anchor = Vector2(0, 0.5)
+shade = -0.47
+
+[node name="BackAnkle" type="Bone2D" parent="BodyRoot/Posture/LegSkeleton/BackHip/BackKnee"]
+position = Vector2(7.1, 0)
+rotation = -1.5707963
+rest = Transform2D(0, -1, 1, 0, 7.1, 0)
+auto_calculate_length_and_angle = false
+length = 5.0
+
+[node name="BackFoot" type="Sprite2D" parent="BodyRoot/Posture/LegSkeleton/BackHip/BackKnee/BackAnkle"]
+script = ExtResource("5_limb")
+part_size = Vector2(5, 2.6)
+anchor = Vector2(0, 0.5)
+shade = -0.55
+
+[node name="FrontHip" type="Bone2D" parent="BodyRoot/Posture/LegSkeleton"]
+z_index = 1
+position = Vector2(6, 10)
+rotation = 1.5707963
+rest = Transform2D(0, 1, -1, 0, 6, 10)
+auto_calculate_length_and_angle = false
+length = 7.1
+
+[node name="FrontLeg" type="Sprite2D" parent="BodyRoot/Posture/LegSkeleton/FrontHip"]
+script = ExtResource("5_limb")
+part_size = Vector2(7.1, 6)
+anchor = Vector2(0, 0.5)
+shade = -0.25
+
+[node name="FrontKnee" type="Bone2D" parent="BodyRoot/Posture/LegSkeleton/FrontHip"]
+position = Vector2(7.1, 0)
+rest = Transform2D(1, 0, 0, 1, 7.1, 0)
+auto_calculate_length_and_angle = false
+length = 7.1
+
+[node name="FrontShin" type="Sprite2D" parent="BodyRoot/Posture/LegSkeleton/FrontHip/FrontKnee"]
+script = ExtResource("5_limb")
+part_size = Vector2(7.1, 5)
+anchor = Vector2(0, 0.5)
+shade = -0.32
+
+[node name="FrontAnkle" type="Bone2D" parent="BodyRoot/Posture/LegSkeleton/FrontHip/FrontKnee"]
+position = Vector2(7.1, 0)
+rotation = -1.5707963
+rest = Transform2D(0, -1, 1, 0, 7.1, 0)
+auto_calculate_length_and_angle = false
+length = 5.0
+
+[node name="FrontFoot" type="Sprite2D" parent="BodyRoot/Posture/LegSkeleton/FrontHip/FrontKnee/FrontAnkle"]
+script = ExtResource("5_limb")
+part_size = Vector2(5, 2.6)
+anchor = Vector2(0, 0.5)
+shade = -0.42
+
+[node name="BackSlot" type="Node2D" parent="BodyRoot/Posture"]
 z_index = -4
 position = Vector2(-10, -4)
 script = ExtResource("4_slot")
 slot_id = &"back"
 
-[node name="Torso" type="Sprite2D" parent="BodyRoot/Posture" unique_id=24507339]
-position = Vector2(0, -1)
-script = ExtResource("3_part")
-part_size = Vector2(24, 22)
+[node name="ChestPivot" type="Node2D" parent="BodyRoot/Posture"]
+position = Vector2(0, 8)
+script = ExtResource("2_pivot")
+limit_enabled = true
+min_degrees = -25.0
+max_degrees = 25.0
 
-[node name="TorsoSlot" type="Node2D" parent="BodyRoot/Posture/Torso" unique_id=984946890]
+[node name="Torso" type="Sprite2D" parent="BodyRoot/Posture/ChestPivot"]
+position = Vector2(0, -20)
+rotation = 1.5707963
+script = ExtResource("5_limb")
+part_size = Vector2(22, 20)
+anchor = Vector2(0, 0.5)
+taper = 0.82
+
+[node name="TorsoSlot" type="Node2D" parent="BodyRoot/Posture/ChestPivot/Torso"]
 z_index = 1
+rotation = -1.5707963
+position = Vector2(11, 0)
 script = ExtResource("4_slot")
 slot_id = &"torso"
 
-[node name="FrontLegPivot" type="Node2D" parent="BodyRoot/Posture" unique_id=1529314121]
-z_index = 1
-position = Vector2(5.5, 10)
-script = ExtResource("2_pivot")
-limit_enabled = true
-min_degrees = -75.0
-max_degrees = 75.0
-
-[node name="FrontLeg" type="Sprite2D" parent="BodyRoot/Posture/FrontLegPivot" unique_id=57794043]
-script = ExtResource("3_part")
-part_size = Vector2(9, 14)
-anchor = Vector2(0.5, 0)
-shade = -0.25
-
-[node name="HeadPivot" type="Node2D" parent="BodyRoot/Posture" unique_id=1170778024]
+[node name="HeadPivot" type="Node2D" parent="BodyRoot/Posture"]
 z_index = 2
 position = Vector2(0, -12)
 script = ExtResource("2_pivot")
 limit_enabled = true
-min_degrees = -22.0
-max_degrees = 22.0
+min_degrees = -28.0
+max_degrees = 28.0
 
-[node name="Head" type="Sprite2D" parent="BodyRoot/Posture/HeadPivot" unique_id=570500159]
+[node name="Head" type="Sprite2D" parent="BodyRoot/Posture/HeadPivot"]
 script = ExtResource("3_part")
 part_size = Vector2(14, 12)
 anchor = Vector2(0.5, 1)
 shade = 0.3
 
-[node name="HeadSlot" type="Node2D" parent="BodyRoot/Posture/HeadPivot" unique_id=2136283025]
+[node name="HeadSlot" type="Node2D" parent="BodyRoot/Posture/HeadPivot"]
 z_index = 1
 position = Vector2(0, -12)
 script = ExtResource("4_slot")
 slot_id = &"head"
 
-[node name="WeaponPivot" type="Node2D" parent="BodyRoot" unique_id=1268233496]
+[node name="ArmSkeleton" type="Skeleton2D" parent="BodyRoot"]
+
+[node name="BackShoulder" type="Bone2D" parent="BodyRoot/ArmSkeleton"]
+z_index = -3
+position = Vector2(-3, -4)
+rest = Transform2D(1, 0, 0, 1, -3, -4)
+auto_calculate_length_and_angle = false
+length = 8.6
+
+[node name="BackArm" type="Sprite2D" parent="BodyRoot/ArmSkeleton/BackShoulder"]
+script = ExtResource("5_limb")
+part_size = Vector2(8.6, 5)
+anchor = Vector2(0, 0.5)
+shade = -0.35
+
+[node name="BackElbow" type="Bone2D" parent="BodyRoot/ArmSkeleton/BackShoulder"]
+position = Vector2(8.6, 0)
+rest = Transform2D(1, 0, 0, 1, 8.6, 0)
+auto_calculate_length_and_angle = false
+length = 8.6
+
+[node name="BackForearm" type="Sprite2D" parent="BodyRoot/ArmSkeleton/BackShoulder/BackElbow"]
+script = ExtResource("5_limb")
+part_size = Vector2(8.6, 4.2)
+anchor = Vector2(0, 0.5)
+shade = -0.42
+
+[node name="FrontShoulder" type="Bone2D" parent="BodyRoot/ArmSkeleton"]
+z_index = 4
+position = Vector2(2, -4)
+rest = Transform2D(1, 0, 0, 1, 2, -4)
+auto_calculate_length_and_angle = false
+length = 8.6
+
+[node name="FrontArm" type="Sprite2D" parent="BodyRoot/ArmSkeleton/FrontShoulder"]
+script = ExtResource("5_limb")
+part_size = Vector2(8.6, 5)
+anchor = Vector2(0, 0.5)
+shade = -0.2
+
+[node name="FrontElbow" type="Bone2D" parent="BodyRoot/ArmSkeleton/FrontShoulder"]
+position = Vector2(8.6, 0)
+rest = Transform2D(1, 0, 0, 1, 8.6, 0)
+auto_calculate_length_and_angle = false
+length = 8.6
+
+[node name="FrontForearm" type="Sprite2D" parent="BodyRoot/ArmSkeleton/FrontShoulder/FrontElbow"]
+script = ExtResource("5_limb")
+part_size = Vector2(8.6, 4.2)
+anchor = Vector2(0, 0.5)
+shade = -0.28
+
+[node name="WeaponPivot" type="Node2D" parent="BodyRoot"]
 z_index = 3
 position = Vector2(2, -4)
 script = ExtResource("2_pivot")
 
-[node name="FrontArm" type="Sprite2D" parent="BodyRoot/WeaponPivot" unique_id=1872210985]
-position = Vector2(1, 0)
-script = ExtResource("3_part")
-part_size = Vector2(16, 5)
-anchor = Vector2(0, 0.5)
-shade = -0.1
-
-[node name="WeaponHolder" type="Node2D" parent="BodyRoot/WeaponPivot" unique_id=231721329]
+[node name="WeaponHolder" type="Node2D" parent="BodyRoot/WeaponPivot"]
 position = Vector2(17, 0)
 script = ExtResource("4_slot")
 slot_id = &"weapon"
 
-[node name="MuzzlePoint" type="Marker2D" parent="BodyRoot/WeaponPivot/WeaponHolder" unique_id=941022928]
+[node name="MuzzlePoint" type="Marker2D" parent="BodyRoot/WeaponPivot/WeaponHolder"]
 position = Vector2(16, 0)
 
-[node name="Effects" type="Node2D" parent="." unique_id=1886227921]
+[node name="Effects" type="Node2D" parent="."]
 z_index = 10
 
-[node name="FeetPoint" type="Marker2D" parent="Effects" unique_id=336463852]
+[node name="FeetPoint" type="Marker2D" parent="Effects"]
 position = Vector2(0, 24)

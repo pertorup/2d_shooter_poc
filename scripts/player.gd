@@ -210,6 +210,12 @@ var _thrusting: bool = false
 ## el mismo argumento por el que el impacto contra una pared tampoco se avisa.
 var _ladders: Array[Rect2] = []
 
+## Si el último tick simulado tenía piso debajo. **Solo para el dibujo**: lo pone
+## `_apply_gravity`, que ya lo consulta, y lo lee el rig para elegir entre el ciclo
+## de paso y la pose de salto. La simulación no lo usa — sigue preguntándole a
+## física en cada lugar donde la respuesta tiene que ser exacta.
+var _grounded_draw: bool = true
+
 ## Si este tick está agachado. Es un valor **derivado**: se recalcula en cada
 ## tick a partir del input y de la posición, así que no va por red ni por
 ## rollback. Lo que viaja es el pedido (Input:crouch), y cada máquina llega a la
@@ -632,6 +638,11 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 		# solo cuando el jugador suelta la tecla y se queda quieto en la escalera.
 		_rig.set_climbing(on_ladder, position.y / 48.0)
 		_rig.set_thrusting(_thrusting)
+		# Caminar, correr, saltar y aterrizar salen de estas tres cosas y de nada
+		# más. Las tres son estado de la simulación —replicado o derivado de él— así
+		# que el rig llega a la misma pose para el personaje propio y para los
+		# ajenos, sin que viaje un solo dato de animación.
+		_rig.set_locomotion(velocity, _grounded_draw, Tuning.speed)
 
 	# El cargador y la recarga avanzan en todas las máquinas, con el mismo input
 	# y los mismos ticks. El servidor sigue siendo el que decide si un disparo
@@ -1221,7 +1232,13 @@ func _set_crouched(value: bool) -> void:
 
 
 func _apply_gravity(delta: float) -> void:
-	if _is_grounded() and input.jump:
+	# Se guarda el resultado en vez de volver a preguntarlo: el dibujo necesita saber
+	# si hay piso para elegir entre el ciclo de paso y la pose de salto, y
+	# `_is_grounded()` es una consulta a física. Preguntarla de nuevo desde el rig
+	# sería una por jugador y por tick de más, en el proceso que ya va más justo.
+	_grounded_draw = _is_grounded()
+
+	if _grounded_draw and input.jump:
 		# Tuning lo guarda positivo para que el slider sea intuitivo.
 		_thrusting = false
 		velocity.y = -Tuning.jump_velocity

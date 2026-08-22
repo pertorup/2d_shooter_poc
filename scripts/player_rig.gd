@@ -26,12 +26,25 @@ extends Node2D
 ##
 ## [b]Qué se anima desde dónde[/b]
 ##
-## Lo que responde al input tick a tick —apuntado, lado, postura— entra por acá,
-## porque tiene que quedar resuelto en el mismo tick en que el input llega y
-## valer igual para el personaje propio y para los replicados. Lo cíclico
-## —caminar, saltar, retroceso, recarga— va en un AnimationPlayer sobre las
-## rotaciones de los pivotes de piernas y del brazo de apoyo, que este script no
-## toca justamente para dejárselos libres.
+## Todo lo que se ve sale del estado de la simulación: apuntado, lado, postura,
+## velocidad y contacto con el piso. No hay AnimationPlayer y no es por falta de
+## ganas — es la única forma de que un rival se mueva igual en todas las pantallas
+## **sin replicar un solo dato de animación**. La velocidad y la posición ya viajan
+## porque la simulación las necesita; derivar la pose de ellas sale gratis, y un
+## AnimationPlayer habría necesitado que alguien mandara en qué estado y en qué
+## cuadro está cada personaje.
+##
+## Eso no significa que la pose esté escrita acá. Las dos cuentas que la definen
+## viven en archivos de aritmética pura —[Locomotion] para el ciclo y [LimbIK] para
+## las articulaciones— por el mismo motivo que el retroceso y el daño de área: así
+## se pueden probar en headless (check_locomotion.gd) en vez de mirarlas y opinar.
+## Acá queda solo el cableado: qué hueso recibe qué ángulo.
+##
+## [b]El esqueleto son dos [Skeleton2D], y la división tiene un motivo.[/b] Las
+## piernas cuelgan de Posture, así que se achatan al agacharse igual que el torso y
+## la cabeza —es lo que mantiene el dibujo pegado al hitbox—. Los brazos cuelgan de
+## BodyRoot, fuera del achatado, porque sostienen el arma y el arma no cambia de
+## tamaño al agacharse. Es la misma razón por la que WeaponPivot ya vivía afuera.
 
 const Parts := preload("res://scripts/body_parts.gd")
 
@@ -69,13 +82,56 @@ var _tint: Color = Color.WHITE
 
 var _skin: PlayerSkin = null
 
+## Velocidad, contacto con el piso y tope de velocidad, tal como los ve la
+## simulación. De estos tres sale toda la locomoción.
+var _velocity: Vector2 = Vector2.ZERO
+var _grounded: bool = true
+var _top_speed: float = 420.0
+
+## Fase del ciclo de paso, en vueltas [0, 1).
+##
+## Se **integra a partir de la velocidad**, no se saca del reloj. Es lo que hace
+## que las piernas se detengan en el mismo instante en que el personaje frena, que
+## un rival corra igual en todas las pantallas sin replicar animación, y que
+## acelerar o frenar no produzca saltos de fase: la velocidad es continua, y la
+## posición —que sería la otra opción— pega saltos cada vez que llega una
+## corrección del servidor.
+var _phase: float = 0.0
+
+## Aterrizaje en curso: hace cuánto y con cuánta velocidad se tocó el piso.
+var _landing_age: float = Locomotion.LANDING_TIME
+var _landing_impact: float = 0.0
+
+## La pose de este cuadro. Se crea una sola vez por rig y se reescribe: ver
+## [Locomotion.Pose].
+var _pose := Locomotion.Pose.new()
+
 @onready var _body_root: Node2D = $BodyRoot
 @onready var _posture: Node2D = $BodyRoot/Posture
 @onready var _weapon_pivot: RigPivot = $BodyRoot/WeaponPivot
 @onready var _head_pivot: RigPivot = $BodyRoot/Posture/HeadPivot
+@onready var _chest_pivot: RigPivot = $BodyRoot/Posture/ChestPivot
 @onready var _weapon_holder: RigSlot = $BodyRoot/WeaponPivot/WeaponHolder
 @onready var _muzzle_point: Marker2D = $BodyRoot/WeaponPivot/WeaponHolder/MuzzlePoint
 @onready var _effects: Node2D = $Effects
+
+## Los dos esqueletos y sus articulaciones. Se buscan una vez: la pose se escribe
+## una vez por tick y por personaje, y `find_child` ahí sería recorrer el árbol
+## sesenta veces por segundo por cada jugador de la partida.
+@onready var _leg_skeleton: Skeleton2D = $BodyRoot/Posture/LegSkeleton
+@onready var _arm_skeleton: Skeleton2D = $BodyRoot/ArmSkeleton
+
+@onready var _front_hip: Bone2D = $BodyRoot/Posture/LegSkeleton/FrontHip
+@onready var _front_knee: Bone2D = $BodyRoot/Posture/LegSkeleton/FrontHip/FrontKnee
+@onready var _front_ankle: Bone2D = $BodyRoot/Posture/LegSkeleton/FrontHip/FrontKnee/FrontAnkle
+@onready var _back_hip: Bone2D = $BodyRoot/Posture/LegSkeleton/BackHip
+@onready var _back_knee: Bone2D = $BodyRoot/Posture/LegSkeleton/BackHip/BackKnee
+@onready var _back_ankle: Bone2D = $BodyRoot/Posture/LegSkeleton/BackHip/BackKnee/BackAnkle
+
+@onready var _front_shoulder: Bone2D = $BodyRoot/ArmSkeleton/FrontShoulder
+@onready var _front_elbow: Bone2D = $BodyRoot/ArmSkeleton/FrontShoulder/FrontElbow
+@onready var _back_shoulder: Bone2D = $BodyRoot/ArmSkeleton/BackShoulder
+@onready var _back_elbow: Bone2D = $BodyRoot/ArmSkeleton/BackShoulder/BackElbow
 
 ## Todas las partes dibujables, por nombre de nodo. Se arma recorriendo el árbol
 ## en vez de listarlas: agregar una parte a la escena es agregarla al sistema,
@@ -108,6 +164,12 @@ func _ready() -> void:
 	_weapon_placeholder.tintable = false
 	_weapon_holder.attach_node(_weapon_placeholder)
 
+	# El ciclo de paso solo tiene sentido donde hay pantalla. En un servidor
+	# dedicado el rig existe —el personaje es la misma escena en todas las
+	# máquinas— pero no se dibuja, y resolver cuatro IK por jugador y por cuadro
+	# ahí sería gastar la CPU que justamente anda escasa.
+	set_process(DisplayServer.get_name() != "headless")
+
 	_apply_pose()
 
 
@@ -131,19 +193,43 @@ func _collect(node: Node) -> void:
 ## no se notan hasta que alguien se queja de que no le pegó un tiro claro.
 func _apply_geometry() -> void:
 	_place(&"HeadPivot", Parts.NECK)
-	_place(&"Torso", Parts.TORSO_OFFSET)
-	_place(&"FrontLegPivot", Parts.HIP_FRONT)
-	_place(&"BackLegPivot", Parts.HIP_BACK)
-	_place(&"BackArmPivot", Parts.BACK_SHOULDER)
-	_place(&"WeaponPivot", Parts.SHOULDER)
+	# El torso se vuelca desde la cintura pero **nace en el cuello**: es un segmento
+	# que baja de uno al otro, así que su posición es la del cuello medida desde la
+	# cintura, que es su padre.
+	_place(&"ChestPivot", Parts.WAIST)
+	_place(&"Torso", Parts.NECK - Parts.WAIST)
 	_place(&"BackSlot", Parts.BACK_ANCHOR)
+
+	# Articulaciones. Cada una en el punto exacto por el que gira lo que le cuelga,
+	# y las del medio a la distancia que mide el segmento de arriba: si el codo no
+	# está a UPPER_ARM_LENGTH del hombro, la IK resuelve para un brazo que no es el
+	# que se dibuja y la mano no llega al arma.
+	_place(&"FrontHip", Parts.HIP_FRONT)
+	_place(&"BackHip", Parts.HIP_BACK)
+	_place(&"FrontKnee", Vector2(Parts.THIGH_LENGTH, 0.0))
+	_place(&"BackKnee", Vector2(Parts.THIGH_LENGTH, 0.0))
+	_place(&"FrontAnkle", Vector2(Parts.SHIN_LENGTH, 0.0))
+	_place(&"BackAnkle", Vector2(Parts.SHIN_LENGTH, 0.0))
+
+	_place(&"FrontShoulder", Parts.SHOULDER)
+	_place(&"BackShoulder", Parts.BACK_SHOULDER)
+	_place(&"FrontElbow", Vector2(Parts.UPPER_ARM_LENGTH, 0.0))
+	_place(&"BackElbow", Vector2(Parts.UPPER_ARM_LENGTH, 0.0))
+
+	_place(&"WeaponPivot", Parts.SHOULDER)
 
 	_resize(&"Head", Parts.HEAD_SIZE)
 	_resize(&"Torso", Parts.TORSO_SIZE)
-	_resize(&"FrontLeg", Parts.LEG_SIZE)
-	_resize(&"BackLeg", Parts.LEG_SIZE)
-	_resize(&"FrontArm", Parts.ARM_SIZE)
-	_resize(&"BackArm", Parts.BACK_ARM_SIZE)
+	_resize(&"FrontLeg", Parts.THIGH_SIZE)
+	_resize(&"BackLeg", Parts.THIGH_SIZE)
+	_resize(&"FrontShin", Parts.SHIN_SIZE)
+	_resize(&"BackShin", Parts.SHIN_SIZE)
+	_resize(&"FrontFoot", Parts.FOOT_SIZE)
+	_resize(&"BackFoot", Parts.FOOT_SIZE)
+	_resize(&"FrontArm", Parts.UPPER_ARM_SIZE)
+	_resize(&"BackArm", Parts.UPPER_ARM_SIZE)
+	_resize(&"FrontForearm", Parts.FOREARM_SIZE)
+	_resize(&"BackForearm", Parts.FOREARM_SIZE)
 
 	for part_name in _parts:
 		var part: BodyPart = _parts[part_name]
@@ -151,10 +237,17 @@ func _apply_geometry() -> void:
 			part.anchor = Parts.ANCHORS[part_name]
 		if Parts.SHADES.has(part_name):
 			part.shade = Parts.SHADES[part_name]
+		# El afinado también sale de body_parts.gd: la escena es preview y el .gd es
+		# la verdad, igual que con las anclas y los tintes.
+		if part is LimbSegment and Parts.TAPERS.has(part_name):
+			(part as LimbSegment).taper = Parts.TAPERS[part_name]
 
-	var arm: BodyPart = _parts.get(&"FrontArm")
-	if arm != null:
-		arm.position = Parts.ARM_ROOT
+	# El torso es el único segmento con las puntas achatadas, y por eso va suelto en
+	# vez de en una tabla: en los miembros la punta redonda **es** la articulación,
+	# en una parte de 20 de ancho es una cúpula que tapa la cabeza.
+	var torso: BodyPart = _parts.get(&"Torso")
+	if torso is LimbSegment:
+		(torso as LimbSegment).cap = Parts.TORSO_CAP
 
 	_weapon_holder.position = Parts.GRIP
 
@@ -177,42 +270,15 @@ func _apply_geometry() -> void:
 			node.z_index = Parts.Z_ORDER[node_name]
 
 
-## Cuánto se abre cada pierna y cuánto sube el brazo libre al trepar. Grados.
-const CLIMB_LEG_SWING: float = 26.0
-const CLIMB_ARM_UP: float = -95.0
-const CLIMB_ARM_SWING: float = 18.0
-
-
-## El brazo de apoyo y las piernas, alternando con el ciclo de subida.
+## Cuánto se separa cada pie del travesaño y cuánto sube la mano libre al trepar.
 ##
-## Estos tres pivotes son justamente los que `_apply_pose` no toca en el resto de
-## las poses, para dejárselos libres a un AnimationPlayer (ver la cabecera). Acá
-## se escriben porque todavía no hay ninguno; el día que lo haya, esto se
-## reemplaza por una animación y nada más de este archivo cambia.
-func _apply_climb_pose() -> void:
-	var back_arm := find_child("BackArmPivot", true, false) as RigPivot
-	var front_leg := find_child("FrontLegPivot", true, false) as RigPivot
-	var back_leg := find_child("BackLegPivot", true, false) as RigPivot
-
-	if not _climbing:
-		if back_arm != null:
-			back_arm.reset()
-		if front_leg != null:
-			front_leg.reset()
-		if back_leg != null:
-			back_leg.reset()
-		return
-
-	var swing := sin(_climb_phase * TAU)
-
-	if back_arm != null:
-		# Estirado hacia arriba, agarrando un travesaño, subiendo y bajando con el
-		# ciclo. El de adelante queda libre para el arma.
-		back_arm.set_local_angle(deg_to_rad(CLIMB_ARM_UP + CLIMB_ARM_SWING * swing))
-	if front_leg != null:
-		front_leg.set_local_angle(deg_to_rad(CLIMB_LEG_SWING * swing))
-	if back_leg != null:
-		back_leg.set_local_angle(deg_to_rad(-CLIMB_LEG_SWING * swing))
+## Los pies van bastante recogidos —11 de los 14 que da la pierna— porque trepando
+## las rodillas están flexionadas: con los pies estirados el personaje se ve
+## colgando de la escalera en vez de subiéndola.
+const CLIMB_FOOT_REACH: float = 11.0
+const CLIMB_FOOT_SWING: float = 3.2
+const CLIMB_HAND_UP: float = 14.0
+const CLIMB_HAND_SWING: float = 2.2
 
 
 func _place(node_name: StringName, where: Vector2) -> void:
@@ -280,6 +346,58 @@ func set_aim(aim: Vector2, recoil: float = 0.0) -> void:
 	# Se deriva del aim y no del movimiento porque esto corre también para los
 	# personajes de los demás, de los que solo llega el aim replicado.
 	_facing = AimFacing.from_aim(aim, _facing)
+	_apply_pose()
+
+
+## Estado de movimiento del personaje, tal como lo dejó la simulación.
+##
+## [param velocity] y [param grounded] son estado de rollback o derivado de él, o
+## sea que valen igual en todas las máquinas y para todos los personajes: de ahí
+## sale que un rival corra, salte y aterrice igual en todas las pantallas **sin que
+## viaje un solo dato de animación**.
+##
+## Se aplica en el acto y además se sigue refrescando por cuadro (ver [method
+## _process]): el estado cambia sesenta veces por segundo, pero la pose se
+## interpola entre medio, que es lo que hace que a 144 Hz no se vea a saltos.
+func set_locomotion(velocity: Vector2, grounded: bool, top_speed: float) -> void:
+	# El aterrizaje se detecta acá y no en el personaje porque es puro dibujo: es el
+	# cuadro en que `grounded` pasa a true, y la fuerza del golpe es la velocidad
+	# vertical que traía justo antes. Después de aplicarla ya no está.
+	if grounded and not _grounded:
+		_landing_age = 0.0
+		_landing_impact = maxf(0.0, _velocity.y)
+
+	_velocity = velocity
+	_grounded = grounded
+	_top_speed = top_speed
+	_apply_pose()
+
+
+## Avanza el ciclo de paso y el amortiguado del aterrizaje.
+##
+## [b]Corre por cuadro y no por tick, y eso no rompe nada.[/b] Lo que avanza acá no
+## es estado: es la fase de un ciclo cuya velocidad la dicta la velocidad replicada
+## del personaje. Dos máquinas con distinta cantidad de cuadros por segundo llegan a
+## la misma fase porque integran la misma velocidad —el paso es
+## `velocidad * delta`— y si una se desviara medio paso, lo único que se vería
+## distinto es con qué pierna arrancó la corrida.
+func _process(delta: float) -> void:
+	_phase = fposmod(_phase + Locomotion.phase_step(_velocity.x, _top_speed, delta), 1.0)
+
+	if _landing_age < Locomotion.LANDING_TIME:
+		_landing_age += delta
+
+	_apply_pose()
+
+
+## Clava el ciclo de paso en [param phase] y deja de avanzarlo.
+##
+## Es para la vista previa y las pruebas, que necesitan una pose fija y
+## reproducible: en el juego el ciclo lo mueve la velocidad del personaje y nadie
+## elige la fase.
+func freeze_gait(phase: float) -> void:
+	_phase = fposmod(phase, 1.0)
+	set_process(false)
 	_apply_pose()
 
 
@@ -423,26 +541,143 @@ func _apply_pose() -> void:
 	# mira nadie.
 	_body_root.scale.x = facing
 
+	_resolve_pose()
+	var drop := _pose.body_drop
+
 	# Achatar hacia el piso, no hacia el centro: sin bajar el nodo el mismo tanto,
 	# el personaje se encogería levantando los pies.
+	#
+	# El hundimiento del paso se suma acá, o sea que baja el cuerpo **y las
+	# caderas**: es lo que le permite al pie de adelante llegar al piso con la
+	# pierna casi estirada. Los pies ya vienen compensados (ver Locomotion._foot).
 	_posture.scale.y = Parts.CROUCH_SQUASH if _crouched else 1.0
-	_posture.position.y = Parts.CROUCH_DROP if _crouched else 0.0
+	_posture.position.y = (Parts.CROUCH_DROP if _crouched else 0.0) + drop
 
-	# El brazo del arma cuelga de BodyRoot y no de Posture, así que le llega el
-	# espejado pero no el achatado: agachado hay que bajarlo a mano. Es a
+	# Los brazos y el arma cuelgan de BodyRoot y no de Posture, así que les llega el
+	# espejado pero no el achatado: agachado hay que bajarlos a mano. Es a
 	# propósito — el arma no cambia de tamaño al agacharse.
-	_weapon_pivot.position = (
-		Parts.crouched_point(Parts.SHOULDER) if _crouched else Parts.SHOULDER
-	)
-	# El único lugar donde entra el retroceso: el brazo del arma, y nada más.
-	_weapon_pivot.aim_at(_aim.rotated(_recoil), _facing)
+	var shoulder := Parts.crouched_point(Parts.SHOULDER) if _crouched else Parts.SHOULDER
+	_arm_skeleton.position.y = shoulder.y - Parts.SHOULDER.y + drop
 
-	_apply_climb_pose()
+	_weapon_pivot.position = shoulder + Vector2(0.0, drop) + _pose.weapon_offset
+	# El único lugar donde entran el retroceso y el balanceo del paso: el arma, y de
+	# ahí los brazos, que van a buscarla.
+	var aimed := _aim.rotated(_recoil + _pose.weapon_sway)
+	_weapon_pivot.aim_at(aimed, _facing)
+
+	# El torso se vuelca desde la cintura. El factor de facing está porque bajo el
+	# espejado una rotación local se dibuja invertida.
+	_chest_pivot.set_local_angle(_pose.lean * facing)
+
+	_apply_legs()
+	_apply_arms(aimed, facing)
 
 	# La cabeza acompaña el apuntado en vertical, recortada por el tope del
-	# pivote. El factor de facing está porque bajo el espejado una rotación
-	# local se dibuja invertida: sin él, mirando a la izquierda la cabeza se
-	# inclinaría al revés que el arma.
+	# pivote. El factor de facing está por lo mismo que el torso: sin él, mirando a
+	# la izquierda la cabeza se inclinaría al revés que el arma.
+	#
+	# [b]La cabeza no se vuelca con el torso a propósito.[/b] El hitbox de headshot es
+	# un rectángulo fijo alrededor de HEAD_OFFSET; si la cabeza se inclinara con la
+	# corrida, se dibujaría en un lugar y se golpearía en otro, que es exactamente lo
+	# que body_parts.gd existe para impedir.
 	_head_pivot.set_local_angle(
 		deg_to_rad(Parts.HEAD_MAX_TILT_DEGREES) * clampf(_aim.y, -1.0, 1.0) * facing
 	)
+
+
+## Qué está haciendo el personaje, y por lo tanto qué pose le toca.
+##
+## El orden importa y no es arbitrario: trepar gana porque mientras se trepa no hay
+## piso ni velocidad horizontal que signifiquen nada, y el aire gana sobre el paso
+## porque un personaje que salta corriendo tiene que saltar, no seguir corriendo en
+## el aire.
+func _resolve_pose() -> void:
+	if _climbing:
+		_climb_pose()
+		return
+
+	if not _grounded:
+		Locomotion.airborne(_pose, _velocity.y)
+		return
+
+	var ratio := Locomotion.speed_ratio(_velocity.x, _top_speed)
+	if ratio < Locomotion.IDLE_RATIO:
+		Locomotion.standing(_pose)
+	else:
+		Locomotion.running(_pose, _phase, ratio)
+
+	# El amortiguado del aterrizaje se suma a lo que ya haga el paso: se puede caer
+	# en movimiento, y ahí las dos cosas ocurren juntas.
+	_pose.body_drop += Locomotion.landing_dip(_landing_age, _landing_impact)
+
+
+## Pose de trepar: los pies en travesaños alternos y el cuerpo derecho.
+##
+## [b]El brazo del arma no se toca.[/b] Sigue apuntando a donde apunta el jugador,
+## así que trepando se dispara igual y el personaje queda sosteniéndose con el brazo
+## de atrás mientras tira con el otro — que es lo que se pidió y lo que hace que la
+## escalera sea una posición jugable y no una pausa.
+func _climb_pose() -> void:
+	var swing := sin(_climb_phase * TAU)
+
+	_pose.front_foot = Vector2(2.0, CLIMB_FOOT_REACH + CLIMB_FOOT_SWING * swing)
+	_pose.back_foot = Vector2(-2.0, CLIMB_FOOT_REACH - CLIMB_FOOT_SWING * swing)
+	_pose.body_drop = 0.0
+	_pose.lean = 0.0
+	_pose.weapon_offset = Vector2.ZERO
+	_pose.weapon_sway = 0.0
+
+
+## Las dos piernas, resueltas por IK hacia donde va cada pie.
+func _apply_legs() -> void:
+	_solve_leg(_front_hip, _front_knee, _front_ankle, _pose.front_foot)
+	_solve_leg(_back_hip, _back_knee, _back_ankle, _pose.back_foot)
+
+
+## Una pierna. [param target] es dónde va la planta del pie, medido desde la cadera.
+func _solve_leg(hip: Bone2D, knee: Bone2D, ankle: Bone2D, target: Vector2) -> void:
+	var angles := LimbIK.solve(target, Parts.THIGH_LENGTH, Parts.SHIN_LENGTH, Parts.KNEE_BEND)
+	hip.rotation = angles.x
+	knee.rotation = angles.y
+	# El pie se mantiene horizontal sin importar cómo quedó la pierna: se le resta
+	# todo lo que rotaron el muslo y la pantorrilla. Es lo que hace que la planta
+	# apoye plana en el piso en vez de acompañar el ángulo de la pantorrilla, que es
+	# lo que delata a un rig sin tobillo.
+	ankle.rotation = -(angles.x + angles.y)
+
+
+## Los dos brazos, resueltos por IK hacia el arma.
+##
+## [b]Ninguno de los dos tiene pose propia: los dos van a buscar el arma.[/b] El de
+## adelante al puño y el de atrás al guardamanos, así que el personaje la sostiene
+## con las dos manos y los brazos acompañan solos el apuntado, el retroceso y el
+## balanceo del paso — sin una sola línea que los anime.
+func _apply_arms(aimed: Vector2, facing: float) -> void:
+	# El apuntado, pasado al espacio del cuerpo: adentro de BodyRoot el +X es
+	# "adelante" para los dos lados, porque el espejado ya está aplicado ahí.
+	var forward := Vector2(aimed.x * facing, aimed.y)
+
+	if _climbing:
+		# Trepando, la mano de atrás agarra el travesaño de arriba en vez del arma.
+		var swing := sin(_climb_phase * TAU)
+		_solve_arm(
+			_back_shoulder, _back_elbow,
+			Vector2(2.0, -CLIMB_HAND_UP + CLIMB_HAND_SWING * swing)
+		)
+	else:
+		var foregrip := Parts.SHOULDER + forward * Parts.FOREGRIP + _pose.weapon_offset
+		_solve_arm(_back_shoulder, _back_elbow, foregrip - Parts.BACK_SHOULDER)
+
+	# El puño de adelante cae exactamente donde está el arma: el mismo GRIP que usa
+	# WeaponHolder, para que la mano no quede flotando al lado de la culata.
+	var grip := Parts.SHOULDER + forward * Parts.GRIP.x + _pose.weapon_offset
+	_solve_arm(_front_shoulder, _front_elbow, grip - Parts.SHOULDER)
+
+
+## Un brazo. [param target] es dónde va la mano, medido desde el hombro.
+func _solve_arm(shoulder: Bone2D, elbow: Bone2D, target: Vector2) -> void:
+	var angles := LimbIK.solve(
+		target, Parts.UPPER_ARM_LENGTH, Parts.FOREARM_LENGTH, Parts.ELBOW_BEND
+	)
+	shoulder.rotation = angles.x
+	elbow.rotation = angles.y
