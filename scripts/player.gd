@@ -385,6 +385,11 @@ func _ready() -> void:
 	# en un tiroteo. Un servidor dedicado no dibuja nada, así que ni se molesta.
 	if DisplayServer.get_name() != "headless":
 		weapon.fired.connect(_on_weapon_fired)
+		# Los golpes de la recarga los avisa el rig y no el arma: el arma sabe
+		# cuándo empieza y cuándo termina, pero cuándo sale el cargador es un
+		# instante de la animación (ver reload_choreography.gd).
+		_rig.reload_beat.connect(_on_reload_beat)
+		_rig.footstep.connect(_on_footstep)
 
 	# Un servidor dedicado no dibuja: nada de lo que hace _process le sirve, y
 	# ejecutarlo por jugador y por cuadro es justo lo que lo sacaba del ritmo.
@@ -643,6 +648,24 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 		# que el rig llega a la misma pose para el personaje propio y para los
 		# ajenos, sin que viaje un solo dato de animación.
 		_rig.set_locomotion(velocity, _grounded_draw, Tuning.speed)
+		# La recarga sale de WeaponState, que ya avanzó en todas las máquinas con el
+		# mismo input y los mismos ticks: por eso la recarga de un rival se ve igual
+		# en todas las pantallas sin replicar un dato de animación. Se pregunta en
+		# consultas sueltas y no en un diccionario para no asignar nada por tick.
+		#
+		# Qué coreografía le toca se decide acá y no en el rig: depende de la
+		# munición —si quedó en seco, si es el último cartucho— y el rig no mira el
+		# cargador. Solo se resuelve mientras haya una recarga en curso; el resto del
+		# tiempo no hay nada que elegir.
+		var reloading := weapon.reload_active()
+		_rig.set_reloading(
+			reloading,
+			weapon.reload_progress(),
+			weapon.reload_stage_seconds(),
+			Choreo.stage_style(
+				weapon_def(), weapon.reload_last_stage(), weapon.reload_from_empty()
+			) if reloading else &""
+		)
 
 	# El cargador y la recarga avanzan en todas las máquinas, con el mismo input
 	# y los mismos ticks. El servidor sigue siendo el que decide si un disparo
@@ -656,9 +679,13 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 
 const MUZZLE_FLASH := preload("res://scripts/muzzle_flash.gd")
 const CASING := preload("res://scripts/shell_casing.gd")
+const MAGAZINE := preload("res://scripts/magazine_drop.gd")
+const AUDIO := preload("res://scripts/weapon_audio.gd")
+const Choreo := preload("res://scripts/reload_choreography.gd")
 
 
-## Todo lo que se ve de un disparo: el fogonazo en el caño y el casquillo saltando.
+## Todo lo que se ve y se escucha de un disparo: el fogonazo en el caño, el
+## casquillo saltando y el estampido.
 ##
 ## El fogonazo sale del rig y no del nodo Weapon a propósito: Weapon es simulación
 ## y vive fuera de Visuals, así que durante una corrección está en otro lugar que
@@ -685,6 +712,93 @@ func _on_weapon_fired(def: Dictionary, _tick: int) -> void:
 	# las explosiones, que es lo que se limpia al salir de la partida.
 	if def["casing"]:
 		CASING.spawn(_effects_parent(), barrel, angle, scale_hint)
+
+	# El disparo suena desde el personaje y no desde el caño: son 40 px de
+	# diferencia contra 2200 de alcance, o sea nada, y el caño se mueve con el
+	# retroceso mientras el sonido ya salió.
+	#
+	# [b]Cada arma tiene su propio archivo, al revés que la recarga.[/b] El tono
+	# derivado del tamaño alcanza para diferenciar mecanismos, pero no disparos: una
+	# escopeta no es una pistola en grave. Ver la nota en WeaponAudio.PITCH_HIGH.
+	AUDIO.play(_effects_parent(), global_position, AUDIO.SHOT, AUDIO.FIRE, def)
+
+
+## Lo que se ve y se escucha de un golpe de la recarga.
+##
+## Los tres canales salen de la misma señal y cada uno atiende lo suyo: **el
+## sonido** lo pide todo golpe que tenga un archivo con su nombre, **el cargador que
+## cae** solo `mag_out`, y **el temblor** solo los golpes con una pieza metálica
+## llegando al final de su recorrido. Es lo que hace que agregar un golpe a la
+## coreografía sea gratis: si tiene sonido suena, y si no, no.
+##
+## El cargador sale del mismo lugar que el casquillo y no cuelga del personaje,
+## porque algo que ya está en el piso tiene que quedarse donde cayó y no irse
+## caminando con el que recargó.
+func _on_reload_beat(beat: StringName) -> void:
+	if not is_inside_tree():
+		return
+
+	var def := weapon_def()
+	AUDIO.play(_effects_parent(), global_position, AUDIO.RELOAD, beat, def)
+
+	if beat == Choreo.MAG_OUT and def["reload_drop_mag"]:
+		MAGAZINE.spawn(
+			_effects_parent(), _rig.mag_drop_position(), def, float(_rig.facing())
+		)
+
+	# Solo los golpes que son un impacto de verdad. Si temblara en todos, el temblor
+	# dejaría de marcar nada y la recarga entera se volvería un zarandeo. Cuáles son
+	# lo decide la coreografía, que es la dueña de los nombres.
+	if beat in Choreo.IMPACTS:
+		_shake_reload()
+
+
+const RELOAD_SHAKE: ScreenShake = preload("res://resources/shake_reload.tres")
+
+
+## Sacude la cámara con el golpe de la recarga.
+##
+## [b]Se le pide a la cámara que está mirando y se atenúa por distancia[/b], igual
+## que la explosión (ver `Explosion._request_shake`). Eso resuelve solo el problema
+## que parecía necesitar un "¿este soy yo?": la recarga propia ocurre donde está la
+## cámara y se siente entera, y la de un rival a veinte metros no se siente. No hay
+## una sola línea que pregunte de quién es el personaje, y el día que haya cámara
+## de espectador funciona sin tocar nada.
+func _shake_reload() -> void:
+	var camera := get_viewport().get_camera_2d()
+	if camera == null or not camera.has_method("play"):
+		return
+
+	camera.play(RELOAD_SHAKE, RELOAD_SHAKE.strength_at(
+		global_position.distance_to(camera.get_screen_center_position())
+	))
+
+
+## Cuánto por debajo de los pies se busca el piso para saber qué se pisó, en píxeles.
+##
+## Corto: el personaje está apoyado, así que la superficie está a un par de píxeles.
+## Con un rayo largo, saltando sobre una chapa se escucharían pasos de chapa mientras
+## se cae hacia el concreto de abajo.
+const STEP_PROBE: float = 8.0
+
+
+## Una pisada: suena el material que hay abajo.
+##
+## Suena para todos los personajes, no solo el propio: escuchar de qué lado viene
+## alguien es la información que hace que valga la pena que los pasos existan. Lo que
+## los mantiene manejables con seis jugadores es la mezcla, no un filtro de quién es
+## quién — ver la categoría `step` en weapon_audio.gd.
+func _on_footstep() -> void:
+	if not is_inside_tree():
+		return
+
+	var from := global_position + Parts.FEET
+	var material := Surface.below(self, from, STEP_PROBE)
+
+	AUDIO.play(
+		_effects_parent(), from, AUDIO.STEP, material,
+		{}, Surface.volume_db(material)
+	)
 
 
 ## Dónde viven los efectos que se quedan en el mundo. Es el mismo contenedor que

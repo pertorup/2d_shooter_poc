@@ -35,6 +35,31 @@ const CENTER_DOT: float = 1.5
 ## pantalla— pero sí es monótona, que es lo que hace falta para leerla de reojo.
 @export var degrees_to_pixels: float = 2.6
 
+## Cuánto se abre el anillo mientras se recarga, en píxeles, y cuánto se apaga.
+##
+## [b]Es la única señal honesta de que el arma no está lista.[/b] El contador de
+## balas ya dice cuántas hay y el personaje ya baja el arma, pero las dos cosas
+## están afuera del punto donde el jugador tiene los ojos: en un tiroteo se mira la
+## mira. Abrirla es además la forma correcta de decirlo, porque es el mismo lenguaje
+## que ya usa para el cono — anillo grande, tiro que no es confiable.
+const RELOAD_OPEN: float = 10.0
+const RELOAD_FADE: float = 0.45
+
+## Con cuánta rapidez se abre y se cierra, en unidades por segundo. Abre más rápido
+## de lo que cierra, igual que la pose del rig y por el mismo motivo: bajar el arma
+## es una decisión y volver a la mira es un acomodarse. Con los dos iguales, la mira
+## se cerraba antes de que el personaje terminara de levantar el arma y quedaba
+## diciendo que estaba listo cuando todavía no.
+const RELOAD_ATTACK: float = 14.0
+const RELOAD_RELEASE: float = 6.0
+
+## Cuánto pesa la apertura por recarga ahora mismo, en [0, 1].
+##
+## Se integra por cuadro en vez de leerse del estado directo porque el estado es un
+## booleano: sin suavizar, la mira pega un salto de 10 px al empezar y otro al
+## terminar, y eso se lee como un parpadeo y no como el arma volviendo a la mira.
+var _reload_open: float = 0.0
+
 ## Personaje propio, buscado una vez y recordado. El nodo aparece cuando el
 ## servidor lo spawnea, que es después de que esta mira ya existe.
 var _player: Player = null
@@ -47,7 +72,15 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var player := _local_player()
+	var reloading := player != null and player.weapon.reload_active()
+	_reload_open = move_toward(
+		_reload_open,
+		1.0 if reloading else 0.0,
+		delta * (RELOAD_ATTACK if reloading else RELOAD_RELEASE)
+	)
+
 	queue_redraw()
 
 
@@ -94,8 +127,15 @@ func _draw() -> void:
 	if player != null:
 		radius += player.weapon.cone_degrees() * degrees_to_pixels
 
+	# Recargando se abre y se apaga. Se suma al cono en vez de reemplazarlo porque
+	# las dos cosas son verdad a la vez: el arma tiene el cono que tiene y además no
+	# está lista.
+	radius += RELOAD_OPEN * _reload_open
+	var fade := 1.0 - RELOAD_FADE * _reload_open
+	var ring := Color(color, color.a * fade)
+
 	# El contorno oscuro es lo que la hace visible tanto sobre el fondo como
 	# sobre una plataforma clara.
-	draw_arc(p, radius, 0.0, TAU, 32, shadow, THICKNESS + 2.0, true)
-	draw_arc(p, radius, 0.0, TAU, 32, color, THICKNESS, true)
-	draw_circle(p, CENTER_DOT, color)
+	draw_arc(p, radius, 0.0, TAU, 32, Color(shadow, shadow.a * fade), THICKNESS + 2.0, true)
+	draw_arc(p, radius, 0.0, TAU, 32, ring, THICKNESS, true)
+	draw_circle(p, CENTER_DOT, ring)

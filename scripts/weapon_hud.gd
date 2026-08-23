@@ -7,8 +7,9 @@ extends RichTextLabel
 ## la corrección llega por `Weapon._sync_weapon` y el número se acomoda solo.
 ##
 ## El combustible del jetpack no está acá: es una barra dibujada aparte
-## (jetpack_gauge.gd). Contar caracteres `=` no sirve para algo que hay que mirar
-## de reojo mientras se vuela y se dispara.
+## (jetpack_gauge.gd). Contar caracteres no sirve para algo que hay que mirar
+## de reojo mientras se vuela y se dispara — por eso el cargador tampoco se cuenta
+## acá con caracteres, sino con celdas de color (ver [method _ammo_bar]).
 ##
 ## [b]La reserva es infinita a propósito.[/b] En esta etapa hay cargador, hay que
 ## recargar y quedarse en seco cuesta, pero no hay que administrar munición: eso
@@ -21,7 +22,24 @@ extends RichTextLabel
 ## dispara**, y el panel suelta el mouse y detiene el juego.
 const DEBUG_KEY: Key = KEY_F2
 
-const RELOAD_BAR_CELLS: int = 12
+## Cuántas celdas tiene la barra del cargador como máximo.
+##
+## Un cargador de 12 o menos se dibuja **bala por bala**: cada celda es un tiro y
+## la cuenta se lee sin leer el número. De ahí para arriba la barra pasa a ser
+## proporcional, porque 30 celdas ya no se cuentan de un vistazo y encima ocupan
+## media pantalla.
+const AMMO_CELLS: int = 12
+
+## Colores de la barra según cuánto queda. Es la información que la barra existe
+## para dar: si conviene recargar ahora o si todavía hay para un intercambio.
+const AMMO_FULL := Color("#7fe08a")
+const AMMO_LOW := Color("#ffd166")
+const AMMO_CRITICAL := Color("#ff7b6b")
+const AMMO_EMPTY_CELL := Color("#2f2f38")
+
+## Debajo de estas fracciones del cargador la barra cambia de color.
+const LOW_RATIO: float = 0.5
+const CRITICAL_RATIO: float = 0.25
 
 var _debug: bool = false
 var _player: Player = null
@@ -57,11 +75,14 @@ func _process(_delta: float) -> void:
 		String(info["name"]).to_upper(), _slot_strip(player.weapon_index)
 	])
 	lines.append("[font_size=30]%d[/font_size] / ∞" % int(info["ammo"]))
+	lines.append(_ammo_bar(int(info["ammo"]), int(info["magazine"]), info["reloading"]))
 
 	if info["reloading"]:
-		lines.append("[color=#ffd166]RECARGANDO %s[/color]" % _bar(info["reload_progress"]))
+		lines.append("[color=#ffd166]RECARGANDO[/color]")
 	elif int(info["ammo"]) <= 0:
 		lines.append("[color=#ff7b6b]SIN BALAS — R para recargar[/color]")
+	else:
+		lines.append(_reload_cost(info))
 
 	if _debug:
 		lines.append_array(_debug_lines(info))
@@ -87,9 +108,78 @@ func _slot_strip(active: int) -> String:
 	return " ".join(parts)
 
 
-func _bar(progress: float) -> String:
-	var filled := roundi(clampf(progress, 0.0, 1.0) * RELOAD_BAR_CELLS)
-	return "[%s%s]" % ["=".repeat(filled), ".".repeat(RELOAD_BAR_CELLS - filled)]
+## El cargador como barra de celdas.
+##
+## [b]Reemplaza a la barra de progreso de recarga, y el cambio es de fondo.[/b] La
+## barra vieja contestaba "cuánto falta para que termine algo que ya empecé", que
+## es una pregunta que el jugador no tiene mientras la mira: ya sabe que está
+## recargando, lo está mirando y no puede hacer nada al respecto. La pregunta que sí
+## tiene, y que un número solo contesta mal, es **si le conviene recargar ahora**, y
+## eso es cuánto queda del cargador.
+##
+## Recargando de a una bala, además, esta barra es la que muestra el progreso de
+## verdad: se llena de a un cartucho, que es exactamente lo que está pasando.
+##
+## Las celdas se dibujan con `bgcolor` sobre espacios y no con caracteres de
+## bloque: un `█` depende de que la fuente lo tenga, y una fuente que no lo tenga
+## dibuja un cuadrito vacío que se lee como un bug. Un fondo de color no depende de
+## nada.
+func _ammo_bar(ammo: int, magazine: int, reloading: bool) -> String:
+	if magazine <= 0:
+		return ""
+
+	var cells := mini(magazine, AMMO_CELLS)
+	var ratio := clampf(float(ammo) / float(magazine), 0.0, 1.0)
+
+	# Bala por bala mientras entren; de ahí para arriba, proporcional y redondeando
+	# para arriba: con una bala en el cargador tiene que quedar una celda prendida,
+	# porque una barra vacía con un tiro adentro es la peor información posible.
+	var filled := ammo if magazine <= cells else ceili(ratio * cells)
+	filled = clampi(filled, 0, cells)
+
+	var color := AMMO_FULL
+	if ratio <= CRITICAL_RATIO:
+		color = AMMO_CRITICAL
+	elif ratio <= LOW_RATIO:
+		color = AMMO_LOW
+
+	# Recargando se apaga un poco: la munición que se ve es la que hay ahora, y
+	# ahora el arma no está lista. Es la misma información con menos peso visual.
+	if reloading:
+		color = color.darkened(0.35)
+
+	var on := color.to_html(false)
+	var off := AMMO_EMPTY_CELL.to_html(false)
+	var parts := PackedStringArray()
+	for i in cells:
+		parts.append("[bgcolor=#%s]  [/bgcolor]" % (on if i < filled else off))
+
+	return " ".join(parts)
+
+
+## Cuánto costaría recargar **ahora**, en segundos.
+##
+## [b]Es la forma de enseñar la recarga táctica sin un tutorial.[/b] Recargar con
+## bala en recámara es 25% más rápido (ver WeaponState.stage_ticks), y hasta acá eso
+## no lo decía nada: se descubría jugando o no se descubría. Un cartel que explique
+## la mecánica sería ruido permanente; un número que **cambia cuando te quedás en
+## seco** enseña la misma cosa por contraste y sin decir una palabra.
+##
+## Se muestra solo cuando recargar tiene sentido: con el cargador lleno no aparece
+## —apretar R no haría nada— y en seco el lugar lo ocupa el aviso de sin balas, que
+## ahí es más urgente. Las armas que no distinguen muestran su único número, que
+## sigue siendo información: cuánto vas a estar sin poder disparar.
+func _reload_cost(info: Dictionary) -> String:
+	if int(info["ammo"]) >= int(info["magazine"]):
+		return ""
+
+	var seconds := float(info["reload_stage_ticks"]) / 60.0
+	var suffix := " por bala" if info["reload_per_shell"] else ""
+	var color := "#7fe08a" if info["reload_tactical"] else "#8a8a95"
+
+	return "[color=%s][font_size=14]R · %.2f s%s[/font_size][/color]" % [
+		color, seconds, suffix,
+	]
 
 
 ## Lo que hace falta para ajustar números mirando la pantalla: en qué estado está
@@ -102,6 +192,10 @@ func _debug_lines(info: Dictionary) -> PackedStringArray:
 	lines.append("[color=#7fd1ff][font_size=13]estado %s · cooldown %d/%d ticks[/font_size][/color]" % [
 		names[clampi(int(info["state"]), 0, 2)],
 		int(info["cooldown_left"]), int(info["cooldown_ticks"]),
+	])
+	lines.append("[color=#7fd1ff][font_size=13]recarga %.2f de %d ticks · %s[/font_size][/color]" % [
+		float(info["reload_progress"]), int(info["reload_stage_ticks"]),
+		"tactica" if info["reload_tactical"] else "en seco",
 	])
 	lines.append("[color=#7fd1ff][font_size=13]retroceso %.1f° / %.1f°[/font_size][/color]" % [
 		float(info["recoil"]), float(info["recoil_max"]),

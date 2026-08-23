@@ -47,6 +47,51 @@ extends Node2D
 ## tamaño al agacharse. Es la misma razón por la que WeaponPivot ya vivía afuera.
 
 const Parts := preload("res://scripts/body_parts.gd")
+const Choreo := preload("res://scripts/reload_choreography.gd")
+
+## Un golpe de la recarga: el cargador que sale, el que entra, la corredera, el
+## bombeo. Ver [ReloadChoreography].
+##
+## [b]El rig avisa, no actúa.[/b] Un cargador que cae al piso se queda en el
+## mundo y no colgado del personaje —igual que un casquillo— así que quien lo
+## instancia es el personaje (ver `Player._on_reload_beat`), que es el que sabe
+## dónde vive lo que se queda en el escenario. Acá está el reloj de la animación,
+## que es lo único que sabe cuándo ocurre cada golpe.
+##
+## Sale para todos los personajes y no solo para el propio: ver la recarga de un
+## rival es información de tiroteo, igual que su fogonazo. Cuando haya sonido, es
+## esta señal la que lo dispara y no hay que tocar nada de la pose.
+signal reload_beat(beat: StringName)
+
+## Un pie que toca el piso.
+##
+## [b]Sale del ciclo de paso, no de un temporizador.[/b] La fase 0 y la fase 0,5 son
+## los dos momentos de doble apoyo del ciclo —un pie bien adelante y el otro bien
+## atrás, ver [method Locomotion.running]— o sea que son exactamente cuándo un pie
+## está apoyado. Un reloj aparte se desfasaría del dibujo en cuanto el personaje
+## acelera o frena, y se escucharía la pisada separada de la pierna.
+##
+## Como la fase se integra de la velocidad replicada, esto ocurre en el mismo
+## instante en todas las máquinas y para todos los personajes, sin replicar nada. Es
+## el mismo argumento que la pose entera.
+signal footstep()
+
+## Con cuánta rapidez entra y sale la pose de recarga, en unidades de peso por
+## segundo. Entrar es más rápido que salir: el arma se baja de golpe —es un
+## movimiento decidido— y volver a la mira es un acomodarse.
+const RELOAD_ATTACK: float = 16.0
+const RELOAD_RELEASE: float = 7.0
+
+## Hacia dónde se acerca el arma al cuerpo durante la recarga, en el espacio del
+## cuerpo (+X es adelante). Atrás y un poco abajo: es el gesto de descolgarla de la
+## mira, no de bajarla como una palanca.
+const RELOAD_PULL_DIR := Vector2(-0.94, 0.34)
+
+## Cuánto tiene que caer el progreso para tomarlo como una etapa nueva y no como
+## una corrección. Solo pasa cargando de a una bala, donde cada bala reinicia el
+## ciclo: media etapa es de sobra —una corrección nunca es tan grande— y no puede
+## confundirse con el reloj local yendo unos ticks adelante.
+const RELOAD_STAGE_RESET: float = 0.5
 
 ## Última orientación horizontal. Se guarda porque apuntando recto arriba o
 ## abajo el aim no dice para qué lado mirar, y hay que conservar la anterior.
@@ -67,6 +112,56 @@ var _aim: Vector2 = Vector2.RIGHT
 ## Desvío del arma por retroceso, en radianes. Se guarda por el mismo motivo que
 ## el aim, y se aplica en el mismo lugar.
 var _recoil: float = 0.0
+
+# ---------------------------------------------------------------------------
+# Recarga
+#
+# [b]El reloj de la animación es local y por cuadro; el de la simulación es
+# autoritativo y por tick.[/b] Los dos existen y no es redundancia: la recarga
+# avanza de a ticks enteros en todas las máquinas —es lo que hace que dos
+# pantallas lleguen al mismo cargador— pero una pose que solo se actualiza 60
+# veces por segundo se ve a escalones a 144 Hz, y los golpes secos de la
+# coreografía duran menos que dos ticks.
+#
+# Así que el rig integra su propio progreso por cuadro y el tick lo corrige. Es
+# exactamente lo mismo que ya hace `_phase` con el ciclo de paso, y por el mismo
+# motivo.
+# ---------------------------------------------------------------------------
+
+## Si la simulación dice que está recargando, y cuánto de la etapa en curso pasó.
+var _reloading: bool = false
+var _reload_progress: float = 0.0
+
+## Cuánto avanza el progreso por segundo, y cuánto dura la etapa. Lo segundo se
+## guarda porque la coreografía necesita segundos de verdad para que un chasquido
+## dure lo mismo en la pistola y en el lanzacohetes.
+var _reload_rate: float = 0.0
+var _reload_stage_seconds: float = 1.0
+
+## Cuánto pesa la pose de recarga, en [0, 1].
+##
+## [b]No es un booleano, y eso es lo que evita el salto.[/b] Disparar corta la
+## recarga en el mismo tick (ver WeaponState.note_fire), así que con la escopeta
+## el arma pasa de estar abajo cargando a tener que estar en la mira de un cuadro
+## al otro. Con un peso que sube y baja, vuelve a la mira en un instante corto pero
+## visible, que es lo que se lee como que el personaje la levantó.
+var _reload_weight: float = 0.0
+
+## Coreografía de la etapa en curso y los números del arma que la escalan.
+var _reload_style: StringName = &""
+var _reload_dip: float = 0.0
+var _reload_pull: float = 0.0
+
+## Hasta dónde ya se avisaron los golpes. Arranca negativo para que el golpe que
+## está en 0.0 —el cargador saliendo— también salga.
+var _beat_cursor: float = -1.0
+
+## Dónde va la mano de apoyo por la recarga y cuánto pesa contra el guardamanos.
+var _reload_hand: Vector2 = Vector2.ZERO
+var _reload_hand_weight: float = 0.0
+
+## La pose de recarga de este cuadro. Se reescribe, igual que `_pose`.
+var _motion := Choreo.Motion.new()
 
 ## Si está trepando una escalera, y en qué punto del ciclo.
 ##
@@ -105,6 +200,15 @@ var _landing_impact: float = 0.0
 ## La pose de este cuadro. Se crea una sola vez por rig y se reescribe: ver
 ## [Locomotion.Pose].
 var _pose := Locomotion.Pose.new()
+
+## Cuánto está desplazado el esqueleto de los brazos respecto de la geometría de
+## body_parts.gd: el achatado del agachado más el hundimiento del paso.
+##
+## Los objetivos de la IK **no** lo necesitan —van medidos desde el hombro, y el
+## desplazamiento del esqueleto ya los lleva— pero sí lo necesita cualquiera que
+## quiera saber dónde cayó una mano en el mundo, que es de donde tiene que salir
+## el cargador que se suelta.
+var _hand_offset: Vector2 = Vector2.ZERO
 
 @onready var _body_root: Node2D = $BodyRoot
 @onready var _posture: Node2D = $BodyRoot/Posture
@@ -317,6 +421,12 @@ func set_weapon(def: Dictionary) -> void:
 	if _weapon_placeholder == null:
 		return
 
+	# Los dos números que escalan la pose de recarga se guardan acá y no se
+	# consultan por cuadro: el arma cambia cuando el jugador aprieta una tecla, la
+	# pose se resuelve sesenta veces por segundo o más.
+	_reload_dip = float(def.get("reload_dip_degrees", 0.0))
+	_reload_pull = float(def.get("reload_pull", 0.0))
+
 	var size: Vector2 = def.get("sprite_size", Vector2(16, 5))
 	_weapon_placeholder.part_size = size
 	_weapon_placeholder.self_modulate = def.get("sprite_color", Color.WHITE)
@@ -382,12 +492,35 @@ func set_locomotion(velocity: Vector2, grounded: bool, top_speed: float) -> void
 ## `velocidad * delta`— y si una se desviara medio paso, lo único que se vería
 ## distinto es con qué pierna arrancó la corrida.
 func _process(delta: float) -> void:
-	_phase = fposmod(_phase + Locomotion.phase_step(_velocity.x, _top_speed, delta), 1.0)
+	# La fase se envuelve para guardarla, pero el paso se busca **antes** de
+	# envolver: entre 0,98 y 0,02 el ciclo pasó por el apoyo, y con el número ya
+	# envuelto eso se ve como que retrocedió.
+	var step := Locomotion.phase_step(_velocity.x, _top_speed, delta)
+	var advanced := _phase + step
+	_phase = fposmod(advanced, 1.0)
+
+	if step > 0.0:
+		_check_footstep(advanced - step, advanced)
 
 	if _landing_age < Locomotion.LANDING_TIME:
 		_landing_age += delta
 
+	_advance_reload(delta)
 	_apply_pose()
+
+
+## Avisa una pisada si el ciclo cruzó uno de sus dos apoyos.
+##
+## Los apoyos están en 0 y en 0,5 del ciclo; como acá se mira el tramo sin envolver,
+## el de 0 se busca como 1,0. No hace falta filtrar por velocidad: `phase_step`
+## devuelve 0 por debajo del umbral de quieto, y con paso 0 no se llega hasta acá.
+func _check_footstep(from: float, to: float) -> void:
+	# Trepando los pies no golpean nada, y en el aire tampoco hay piso que pisar.
+	if not _grounded or _climbing:
+		return
+
+	if (from < 0.5 and to >= 0.5) or to >= 1.0:
+		footstep.emit()
 
 
 ## Clava el ciclo de paso en [param phase] y deja de avanzarlo.
@@ -458,6 +591,56 @@ func set_crouched(crouched: bool) -> void:
 
 	_crouched = crouched
 	_apply_pose()
+
+
+## Estado de la recarga, tal como lo dejó la simulación.
+##
+## [param progress] es cuánto de la **etapa en curso** ya pasó, en [0, 1]: con
+## recarga de a una bala, la etapa es cada bala. [param stage_seconds] es cuánto
+## dura esa etapa.
+##
+## [param style] es la coreografía que le toca (ver [ReloadChoreography]). Viene
+## decidida de afuera y no se resuelve acá porque depende de la munición —si el
+## arma quedó en seco, si es el último cartucho— y el rig no mira el cargador: mira
+## poses. Quien la elige es el personaje, que tiene el arma y el estado a mano.
+##
+## Todo sale de WeaponState, que corre igual en todas las máquinas: por eso la
+## recarga de un rival se ve igual en todas las pantallas sin que viaje un solo
+## dato de animación. Es el mismo argumento que la locomoción.
+func set_reloading(
+	active: bool, progress: float, stage_seconds: float, style: StringName
+) -> void:
+	_reload_stage_seconds = maxf(0.0001, stage_seconds)
+	_reload_rate = 1.0 / _reload_stage_seconds
+
+	if not active:
+		_reloading = false
+		return
+
+	# Etapa nueva: la primera de una recarga, o la bala siguiente de una que carga
+	# de a una. Ahí se toma la coreografía nueva, porque el último cartucho de la
+	# escopeta no se carga como los del medio.
+	if not _reloading or progress < _reload_progress - RELOAD_STAGE_RESET:
+		_reload_style = style
+		_reload_progress = progress
+		_beat_cursor = -1.0
+	else:
+		# El reloj local va por cuadro y este por tick, así que lo normal es que el
+		# local esté adelante por menos de un tick. Solo se lo empuja cuando se
+		# atrasó —un tirón de cuadros—: hacerlo retroceder repetiría un golpe.
+		_reload_progress = maxf(_reload_progress, progress)
+
+	_reloading = true
+
+
+## Desde dónde cae el cargador vacío, en coordenadas globales. Es la boca del
+## cargador del arma tal como está dibujada ahora: bajada por la recarga, agachada
+## si el personaje está agachado y espejada según para dónde mira.
+func mag_drop_position() -> Vector2:
+	if _body_root == null:
+		return global_position
+
+	return _body_root.to_global(Parts.MAG_WELL + _pose.weapon_offset + _hand_offset)
 
 
 ## Reemplaza el arte de las partes que la skin defina, y deja las demás como
@@ -542,6 +725,11 @@ func _apply_pose() -> void:
 	_body_root.scale.x = facing
 
 	_resolve_pose()
+	# La recarga se suma **encima** de lo que haya resuelto la locomoción, no en su
+	# lugar: se puede recargar corriendo, saltando o cayendo, y en todos esos casos
+	# el cuerpo sigue haciendo lo suyo mientras el arma está abajo.
+	_apply_reload_pose()
+
 	var drop := _pose.body_drop
 
 	# Achatar hacia el piso, no hacia el centro: sin bajar el nodo el mismo tanto,
@@ -558,6 +746,7 @@ func _apply_pose() -> void:
 	# propósito — el arma no cambia de tamaño al agacharse.
 	var shoulder := Parts.crouched_point(Parts.SHOULDER) if _crouched else Parts.SHOULDER
 	_arm_skeleton.position.y = shoulder.y - Parts.SHOULDER.y + drop
+	_hand_offset = Vector2(0.0, _arm_skeleton.position.y)
 
 	_weapon_pivot.position = shoulder + Vector2(0.0, drop) + _pose.weapon_offset
 	# El único lugar donde entran el retroceso y el balanceo del paso: el arma, y de
@@ -583,6 +772,56 @@ func _apply_pose() -> void:
 	_head_pivot.set_local_angle(
 		deg_to_rad(Parts.HEAD_MAX_TILT_DEGREES) * clampf(_aim.y, -1.0, 1.0) * facing
 	)
+
+
+## Avanza el reloj de la recarga y el peso de su pose. Corre por cuadro.
+##
+## El progreso solo sube: la simulación lo corrige hacia arriba cuando el reloj
+## local se atrasó, y una etapa nueva lo reinicia desde [method set_reloading].
+## Hacerlo retroceder acá repetiría un golpe ya avisado.
+func _advance_reload(delta: float) -> void:
+	_reload_weight = move_toward(
+		_reload_weight,
+		1.0 if _reloading else 0.0,
+		delta * (RELOAD_ATTACK if _reloading else RELOAD_RELEASE)
+	)
+
+	if not _reloading:
+		return
+
+	_reload_progress = minf(1.0, _reload_progress + delta * _reload_rate)
+
+	for beat in Choreo.beats_between(_reload_style, _beat_cursor, _reload_progress):
+		reload_beat.emit(beat)
+
+	_beat_cursor = _reload_progress
+
+
+## Baja el arma y suelta la mano de apoyo según en qué instante de la recarga esté.
+##
+## [b]El caño baja del lado del cuerpo y no de la pantalla.[/b] El desvío se aplica
+## rotando el apuntado, así que el signo depende de para qué lado mira el
+## personaje: con el mismo ángulo, mirando a la izquierda el arma subiría. Se usa
+## `_facing` y no el signo del aim porque apuntando casi vertical el aim cambia de
+## signo con unos pocos grados y el arma se daría vuelta sola, mientras el cuerpo
+## sigue mirando para el mismo lado.
+func _apply_reload_pose() -> void:
+	_reload_hand_weight = 0.0
+	if _reload_weight <= 0.0:
+		return
+
+	Choreo.sample(_motion, _reload_style, _reload_progress, _reload_stage_seconds)
+
+	var side := 1.0 if _facing == AimFacing.RIGHT else -1.0
+	_pose.weapon_sway += side * deg_to_rad(_reload_dip * _motion.dip) * _reload_weight
+	_pose.weapon_offset += RELOAD_PULL_DIR * (_reload_pull * _motion.pull * _reload_weight)
+
+	# Trepando, la mano de atrás está agarrada del travesaño y no hay mano libre
+	# para el cargador (ver _apply_arms). El arma igual se descuelga: el personaje
+	# está recargando y tiene que verse.
+	if not _climbing:
+		_reload_hand = _motion.hand
+		_reload_hand_weight = _motion.grip * _reload_weight
 
 
 ## Qué está haciendo el personaje, y por lo tanto qué pose le toca.
@@ -666,6 +905,17 @@ func _apply_arms(aimed: Vector2, facing: float) -> void:
 		)
 	else:
 		var foregrip := Parts.SHOULDER + forward * Parts.FOREGRIP + _pose.weapon_offset
+		# Recargando, la mano de apoyo se va del guardamanos a lo que esté haciendo:
+		# el cinturón, la boca del cargador, la palanca de carga. Es una mezcla y no
+		# un cambio seco para que el brazo viaje entre los dos puntos en vez de
+		# aparecer en el otro.
+		# El punto va crudo, sin compensar el agachado: el esqueleto de brazos ya
+		# está desplazado por el achatado (ver _apply_pose), así que sumárselo acá
+		# lo contaría dos veces y agachado la mano se iría 10 px abajo del cinturón.
+		# Es la misma razón por la que el guardamanos se mide desde el hombro de pie.
+		if _reload_hand_weight > 0.0:
+			foregrip = foregrip.lerp(_reload_hand, _reload_hand_weight)
+
 		_solve_arm(_back_shoulder, _back_elbow, foregrip - Parts.BACK_SHOULDER)
 
 	# El puño de adelante cae exactamente donde está el arma: el mismo GRIP que usa

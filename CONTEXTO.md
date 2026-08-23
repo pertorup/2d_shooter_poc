@@ -214,6 +214,14 @@ godot --headless --script res://scripts/check_jetpack.gd
 ```
 
 ```bash
+godot --headless --script res://scripts/check_reload.gd
+```
+
+```bash
+godot --headless --script res://scripts/check_audio.gd
+```
+
+```bash
 godot --script res://scripts/preview_rig.gd
 ```
 
@@ -254,6 +262,11 @@ Ningún suavizado los elimina, solo los disimula.
 
 Los números de balance (daño, cadencia, cargador, recarga, retroceso, radio de
 explosión) están en `config/game_config.json` y **se cambian sin recompilar**.
+
+El material de cada superficie del escenario se declara con una metadata `surface`
+en el cuerpo (`"concreto"`, `"metal"`, `"madera"`, `"goma"`): decide a qué suena una
+bala que le pega y un pie que la pisa, y qué tan lejos se escucha. La goma es el
+material sigiloso. Ver `scripts/surface.gd`.
 Esa es la razón de que las armas sean datos y no una escena cada una: en esta
 etapa el ciclo de ajuste importa más que el polimorfismo.
 

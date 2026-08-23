@@ -243,6 +243,8 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 		# que el tiro se quedó corto.
 		global_position = world_hit["position"]
 
+		_play_impact(world_hit)
+
 		if multiplayer.is_server():
 			_note_death("pared")
 			explode(global_position, {})
@@ -256,6 +258,36 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 		return true
 
 	return false
+
+
+const AUDIO := preload("res://scripts/weapon_audio.gd")
+
+
+## El golpe contra el escenario, con el sonido del material que se golpeó.
+##
+## [b]Suena en todas las máquinas y sin que viaje nada.[/b] El impacto contra el
+## escenario lo resuelve cada peer por su cuenta —es la razón por la que la bala
+## muere en la pared sin esperar el RPC del servidor— así que el sonido sale del
+## mismo hecho local. Un servidor dedicado no suena porque el banco se cierra en la
+## puerta (ver `WeaponAudio._audible`), no porque acá haya un `if`.
+##
+## [b]Un proyectil explosivo no suena a material.[/b] Una explosión no consulta de
+## qué está hecha la pared, y encima taparía el impacto: el lanzacohetes suena a lo
+## suyo desde `explosion.gd`, pegue donde pegue.
+##
+## [b]Contra el cuerpo de un jugador no suena nada, y es por construcción.[/b] Este
+## camino es el del choque con el escenario; el impacto en un jugador se resuelve en
+## `_first_player_hit`, que sale por otra rama y no pasa por acá. No hay un `if` que
+## lo excluya porque no hace falta: son dos caminos distintos.
+func _play_impact(world_hit: Dictionary) -> void:
+	if explosion_radius > 0.0:
+		return
+
+	var material := Surface.of(world_hit.get("collider"))
+	AUDIO.play(
+		get_parent(), global_position, AUDIO.IMPACT, material,
+		{}, Surface.volume_db(material)
+	)
 
 
 ## Si este proyectil ya repartió su daño. Ver [method explode].

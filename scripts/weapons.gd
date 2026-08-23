@@ -50,10 +50,42 @@ const FIELDS: Dictionary = {
 	## Ticks de red entre dos disparos. A 60 Hz: RPM = 3600 / cooldown_ticks.
 	"cooldown_ticks": 12,
 	"magazine_size": 12,
-	## Recarga completa: cuánto tarda toda la operación.
+	## Recarga completa: cuánto tarda toda la operación, **en seco**.
 	## Recarga bala por bala: cuánto tarda **cada** bala.
 	"reload_ticks": 48,
+	## Lo que tarda la misma recarga hecha con bala en recámara. En 0 no hay
+	## distinción y tarda lo mismo que en seco.
+	##
+	## [b]Es la decisión táctica del género: recargar temprano sale más barato.[/b]
+	## En seco hay que montar el arma, y eso cuesta tiempo — la animación ya lo
+	## muestra (ver reload_choreography.gd) y este número es lo que lo hace pesar.
+	## `reload_ticks` sigue siendo el caso en seco, así que agregar esto no empeora
+	## ninguna arma respecto de como estaba: solo premia llegar cargado.
+	##
+	## Las armas que cargan de a una bala lo ignoran: cada cartucho tarda lo que
+	## tarda y no hay un cerrojo que montar una vez al final.
+	"reload_ticks_tactical": 0,
 	"reload_per_shell": false,
+
+	# --- Coreografía de la recarga (ver reload_choreography.gd) -----------
+	## Qué gestos tiene la recarga y en qué orden: "pistol", "smg", "rifle",
+	## "shell" (de a un cartucho, con bombeo en el último) o "tube".
+	##
+	## Es lo único del arma que elige una forma en vez de un número, y es a
+	## propósito: los tiempos y el peso se ajustan desde acá, pero la secuencia de
+	## gestos es animación y vive en código, donde se puede probar en headless. Un
+	## estilo que no exista deja al arma sin animación de recarga y no rompe nada.
+	"reload_style": "pistol",
+	## Cuánto baja el caño en el punto más hondo de la recarga, en grados. Es lo
+	## que hace que un arma se sienta liviana o pesada: la pistola apenas se
+	## descuelga de la mira y el lanzacohetes se baja entero.
+	"reload_dip_degrees": 26.0,
+	## Cuánto se acerca el arma al cuerpo en ese mismo punto, en píxeles.
+	"reload_pull": 4.0,
+	## Si la recarga suelta un cargador al piso (ver magazine_drop.gd). Es visual y
+	## no toca la simulación; está acá por lo mismo que `casing`: una escopeta que
+	## carga de a un cartucho y un lanzacohetes no tiran cargador.
+	"reload_drop_mag": true,
 	## Si sostener el gatillo sigue disparando. Se resuelve en la máquina del
 	## tirador (ver Player._on_network_tick): no es una validación de servidor
 	## porque no da ventaja — sostener el gatillo de un arma semiautomática le
@@ -142,7 +174,11 @@ const DEFAULTS: Array[Dictionary] = [
 		"damage": 20,
 		"cooldown_ticks": 12,   # 300 RPM
 		"magazine_size": 12,
-		"reload_ticks": 48,     # 0,80 s
+		"reload_ticks": 48,     # 0,80 s en seco
+		"reload_ticks_tactical": 36,  # 0,60 s con bala en recámara
+		"reload_style": "pistol",
+		"reload_dip_degrees": 22.0,
+		"reload_pull": 3.0,
 		"bullet_speed": 900.0,
 		"bullet_range": 900.0,
 		"muzzle_offset": 34.0,
@@ -170,7 +206,11 @@ const DEFAULTS: Array[Dictionary] = [
 		"damage": 9,
 		"cooldown_ticks": 4,    # 900 RPM
 		"magazine_size": 30,
-		"reload_ticks": 72,     # 1,20 s
+		"reload_ticks": 72,     # 1,20 s en seco
+		"reload_ticks_tactical": 54,  # 0,90 s con bala en recámara
+		"reload_style": "smg",
+		"reload_dip_degrees": 28.0,
+		"reload_pull": 4.5,
 		"automatic": true,
 		"bullet_speed": 1250.0,
 		"bullet_range": 700.0,
@@ -204,6 +244,13 @@ const DEFAULTS: Array[Dictionary] = [
 		# Bala por bala: 20 ticks cada una, o sea 2,0 s el cargador entero.
 		"reload_ticks": 20,
 		"reload_per_shell": true,
+		# De a un cartucho: el arma se queda abajo entre uno y otro y solo sube al
+		# final, bombeando. El hundimiento es el más chico del catálogo porque este
+		# gesto se repite seis veces seguidas.
+		"reload_style": "shell",
+		"reload_dip_degrees": 16.0,
+		"reload_pull": 3.0,
+		"reload_drop_mag": false,
 		"pellets": 8,
 		"bullet_speed": 750.0,
 		"bullet_range": 420.0,
@@ -233,7 +280,11 @@ const DEFAULTS: Array[Dictionary] = [
 		"damage": 16,
 		"cooldown_ticks": 7,    # ~514 RPM
 		"magazine_size": 20,
-		"reload_ticks": 84,     # 1,40 s
+		"reload_ticks": 84,     # 1,40 s en seco
+		"reload_ticks_tactical": 62,  # 1,03 s con bala en recámara
+		"reload_style": "rifle",
+		"reload_dip_degrees": 30.0,
+		"reload_pull": 5.0,
 		"automatic": true,
 		"bullet_speed": 1500.0,
 		"bullet_range": 1400.0,
@@ -255,15 +306,28 @@ const DEFAULTS: Array[Dictionary] = [
 		"sprite_color": Color(0.6, 0.72, 0.55),
 	},
 	{
-		# 5 — Explosión. Proyectil lento y un solo tiro antes de recargar: el
-		# costo de errar es la recarga entera.
+		# 5 — Explosión. Proyectil lento —el más lento del catálogo— y un solo tiro
+		# antes de recargar: el costo de errar es la recarga entera.
 		"id": "rocket",
 		"name": "Rocket Launcher",
 		"damage": 45,           # impacto directo, aparte de la explosión
 		"cooldown_ticks": 90,   # 40 RPM
 		"magazine_size": 1,
 		"reload_ticks": 150,    # 2,50 s
-		"bullet_speed": 420.0,
+		# La recarga más grande del catálogo: el arma baja del hombro entera y el
+		# cohete entra por atrás. No tira cargador — no hay cargador que tirar.
+		"reload_style": "tube",
+		"reload_dip_degrees": 38.0,
+		"reload_pull": 8.0,
+		"reload_drop_mag": false,
+		# [b]Lento, pero no tanto como para que se le pueda ganar corriendo.[/b] Estaba
+		# en 420, que es **exactamente** `player.speed`: un jugador que huía en línea
+		# recta viajaba a la par del cohete y nunca lo alcanzaba, así que a media
+		# distancia el arma no podía pegarle a nadie que estuviera corriendo. Sigue
+		# siendo el proyectil más lento del catálogo —la mitad que la pistola— y por lo
+		# tanto sigue siendo esquivable de costado, que es lo que se quería; lo que ya
+		# no se puede es escaparle de frente.
+		"bullet_speed": 850.0,
 		"bullet_range": 1200.0,
 		"muzzle_offset": 46.0,
 		# Precisión absoluta: el cohete sale clavado a la mira, corriendo, saltando
@@ -309,9 +373,9 @@ const LIFETIME_MARGIN_TICKS: int = 30
 ## distancia recorrida deja de crecer y el corte por alcance nunca llega.
 ##
 ## Por eso se deriva de la velocidad y el alcance del arma en vez de ser una
-## constante. Con 120 ticks fijos, el lanzacohetes —7 px por tick, el único
-## proyectil lento del catálogo— moría de viejo a los 840 px de los 1200 que le
-## tocaban: desaparecía en el aire sin explotar y sin hacerle daño a nadie. Las
+## constante. Con 120 ticks fijos, el lanzacohetes —el proyectil más lento del
+## catálogo, y en su día 7 px por tick— moría de viejo a los 840 px de los 1200 que
+## le tocaban: desaparecía en el aire sin explotar y sin hacerle daño a nadie. Las
 ## demás armas van al doble o al triple de velocidad y nunca se acercaron al
 ## techo, así que el problema era invisible salvo con el cohete.
 static func lifetime_ticks(speed: float, max_range: float, ticktime: float) -> int:
@@ -438,6 +502,13 @@ static func _coerce(value: Variant, prototype: Variant) -> Variant:
 			return int(value) if typeof(value) in [TYPE_INT, TYPE_FLOAT] else prototype
 		TYPE_FLOAT:
 			return float(value) if typeof(value) in [TYPE_INT, TYPE_FLOAT] else prototype
+		TYPE_STRING:
+			# Un número donde se esperaba un nombre no se convierte: "26" no es un
+			# estilo de recarga, es un campo mal escrito, y caer en el de fábrica es
+			# lo que hace que el arma siga siendo jugable.
+			if typeof(value) in [TYPE_STRING, TYPE_STRING_NAME]:
+				return str(value)
+			return prototype
 
 	return value
 

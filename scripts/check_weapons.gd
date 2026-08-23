@@ -26,6 +26,7 @@ func _process(_delta: float) -> bool:
 	_check_magazine()
 	_check_reload()
 	_check_shell_reload()
+	_check_tactical_reload()
 	_check_weapon_switch()
 	_check_recoil()
 	_check_bloom()
@@ -83,6 +84,80 @@ func _check_catalog() -> void:
 		# magnitud por un cero de más en el archivo.
 		_check(absf(actual - wanted) / wanted < 0.1,
 			"la cadencia de %s cae dentro del 10%% de lo pedido" % def["id"])
+
+	weapons.free()
+
+
+## Recargar con bala en recámara tiene que tardar menos que recargar en seco.
+##
+## Es la única parte de la recarga que es una decisión y no un trámite, así que lo
+## que hay que verificar no es solo que los números sean distintos: es que la
+## recarga en seco siga tardando **exactamente** lo que tardaba antes de que esto
+## existiera. Si al agregar la variante táctica se hubiera acelerado también la de
+## en seco, el catálogo entero quedaría rebalanceado en silencio.
+func _check_tactical_reload() -> void:
+	print("Recarga táctica:")
+
+	var weapons := Catalog.new()
+	var state := WeaponState.new()
+	state.configure(weapons.count(), weapons.magazine_sizes())
+
+	for i in weapons.count():
+		var def := weapons.get_def(i)
+		var dry := WeaponState.stage_ticks(def, true)
+		var loaded := WeaponState.stage_ticks(def, false)
+
+		_check_silent(dry == maxi(1, int(def["reload_ticks"])),
+			"%s en seco tarda lo que dice reload_ticks" % def["id"])
+		_check_silent(loaded <= dry,
+			"%s cargado no puede tardar más que en seco" % def["id"])
+
+		var tactical := int(def["reload_ticks_tactical"])
+		if def["reload_per_shell"] or tactical <= 0:
+			# Sin distinción: la escopeta carga de a una y el cohete tiene cargador
+			# de una sola bala, así que toda recarga suya es en seco.
+			_check_silent(loaded == dry,
+				"%s no distingue y tarda siempre lo mismo" % def["id"])
+			print("    %-16s %5.2f s, sin distinción" % [def["id"], dry / 60.0])
+			continue
+
+		_check_silent(loaded == tactical,
+			"%s cargado tarda lo que dice reload_ticks_tactical" % def["id"])
+		print("    %-16s %5.2f s en seco · %5.2f s cargado (%.0f%% menos)" % [
+			def["id"], dry / 60.0, loaded / 60.0,
+			100.0 * (1.0 - float(loaded) / float(dry)),
+		])
+
+	_check(true, "las duraciones del catálogo son consistentes")
+
+	# Y lo que importa de verdad: que la recarga termine en el tick que le toca.
+	var rifle := weapons.get_def(3)
+	var dry := WeaponState.stage_ticks(rifle, true)
+	var loaded := WeaponState.stage_ticks(rifle, false)
+
+	state.select(3, 0)
+	state.set_ammo(5)
+	state.request_reload(100, rifle)
+	_check(state.reload_ends == 100 + loaded,
+		"con 5 balas el rifle recarga en %d ticks y no en %d" % [loaded, dry])
+	state.advance(100 + loaded, rifle)
+	_check(state.ammo() == int(rifle["magazine_size"]),
+		"la recarga táctica llena el cargador igual")
+
+	state.set_ammo(0)
+	state.request_reload(500, rifle)
+	_check(state.reload_ends == 500 + dry,
+		"en seco el rifle vuelve a tardar los %d ticks de siempre" % dry)
+
+	# La barra de progreso tiene que medir contra la etapa que está corriendo. Con
+	# la táctica midiendo contra la de en seco, arrancaba por la mitad.
+	state.set_ammo(5)
+	state.state = WeaponState.IDLE
+	state.request_reload(1000, rifle)
+	_check(is_zero_approx(state.reload_progress(1000, rifle)),
+		"la recarga táctica arranca en 0 y no por la mitad")
+	_check(is_equal_approx(state.reload_progress(1000 + loaded, rifle), 1.0),
+		"y llega a 1 justo cuando termina")
 
 	weapons.free()
 
@@ -163,7 +238,14 @@ func _check_reload() -> void:
 	_check(state.request_reload(100, rifle), "R con el cargador a medias arranca la recarga")
 	_check(not state.request_reload(101, rifle), "R durante la recarga no reinicia el temporizador")
 
-	var ticks := int(rifle["reload_ticks"])
+	# La duración se le pregunta al estado en vez de leerla del catálogo: con tres
+	# balas adentro esta es una recarga **táctica**, o sea más corta que
+	# `reload_ticks` (ver WeaponState.stage_ticks). Antes de que existiera esa
+	# distinción las dos eran lo mismo y acá había un número fijo; dejarlo así hacía
+	# que este chequeo midiera 22 ticks después de que la recarga ya había
+	# terminado. Lo que se prueba es la regla —el cargador no sube hasta el final y
+	# no se puede disparar mientras dura—, y esa regla no depende de cuánto dure.
+	var ticks := WeaponState.stage_ticks(rifle, false)
 	state.advance(100 + ticks - 1, rifle)
 	_check(state.state == WeaponState.RELOADING, "un tick antes sigue recargando")
 	_check(not state.can_fire(100 + ticks - 1, rifle), "recargando no se puede disparar")
@@ -177,10 +259,11 @@ func _check_reload() -> void:
 	_check(not state.request_reload(500, rifle), "R con el cargador lleno no hace nada")
 
 	# Un cliente que se cuelga medio segundo tiene que ponerse al día de una,
-	# no quedarse a medio recargar para siempre.
+	# no quedarse a medio recargar para siempre. Esta arranca en seco, así que dura
+	# lo otro: se pide de nuevo en vez de reusar el número de arriba.
 	state.set_ammo(0)
 	state.request_reload(1000, rifle)
-	state.advance(1000 + ticks * 3, rifle)
+	state.advance(1000 + WeaponState.stage_ticks(rifle, true) * 3, rifle)
 	_check(state.ammo() == int(rifle["magazine_size"]),
 		"un salto grande de ticks no deja la recarga colgada")
 

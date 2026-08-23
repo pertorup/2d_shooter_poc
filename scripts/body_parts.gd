@@ -38,8 +38,13 @@ const SHADES := {
 	&"Torso": 0.0,
 	&"FrontArm": -0.2,
 	&"FrontForearm": -0.28,
-	&"BackArm": -0.35,
-	&"BackForearm": -0.42,
+	# El brazo de apoyo va más oscuro que la pierna de atrás, y no por gusto: es el
+	# único miembro que se mueve **por delante y por encima del torso**, y ahí un
+	# tinte parecido lo hace desaparecer contra el cuerpo. Se vio recargando, que es
+	# justo cuando ese brazo tiene toda la animación encima: la mano iba al cinturón
+	# y a la boca del cargador y el gesto no se leía.
+	&"BackArm": -0.52,
+	&"BackForearm": -0.6,
 	&"FrontLeg": -0.25,
 	&"FrontShin": -0.32,
 	&"FrontFoot": -0.42,
@@ -89,6 +94,50 @@ const GRIP := Vector2(17, 0)
 ## así que acompaña el apuntado solo y queda siempre sobre el guardamanos. Está
 ## adelante del codo del brazo del arma para que los dos brazos no se superpongan.
 const FOREGRIP: float = 11.0
+
+
+# ---------------------------------------------------------------------------
+# Puntos de recarga
+#
+# Dónde va la mano de apoyo en cada etapa de una recarga. Están acá, al lado de
+# GRIP y FOREGRIP, porque son la misma clase de dato: adónde tiene que llegar una
+# mano. La diferencia es que estos **no siguen el apuntado**.
+#
+# Es una decisión, no una simplificación. El guardamanos está sobre el arma y por
+# lo tanto gira con ella; el cargador de repuesto está en el cinturón del
+# personaje y se queda quieto aunque el caño apunte al cielo. Además, durante la
+# recarga el arma está bajada a una posición casi fija (ver reload_choreography.gd),
+# así que un punto fijo en el cuerpo cae donde tiene que caer sin depender del aim.
+#
+# [b]Todos tienen que quedar dentro del alcance del brazo de apoyo[/b], que son
+# UPPER_ARM_LENGTH + FOREARM_LENGTH = 17,2 px medidos desde BACK_SHOULDER. Un
+# punto más lejos no rompe nada —LimbIK lo recorta— pero el brazo queda estirado
+# y clavado, y la etapa se deja de leer.
+# ---------------------------------------------------------------------------
+
+## Boca del cargador, abajo del arma bajada. Es donde la mano saca el cargador
+## vacío y mete el nuevo.
+const MAG_WELL := Vector2(12, 2)
+
+## Cinturón: de acá salen los cargadores y los cartuchos. Bien abajo y pegado al
+## cuerpo, que es lo que hace legible el gesto de ir a buscar munición.
+const POUCH := Vector2(2, 10)
+
+## Palanca de carga, atrás y arriba del arma. Es el gesto de montar: corredera de
+## la pistola, cerrojo del rifle.
+const CHARGE_HANDLE := Vector2(9, -8)
+
+## Portilla de carga de la escopeta, donde entra cada cartucho. Casi el mismo
+## lugar que MAG_WELL —las dos son "abajo del receptor"— pero un punto aparte
+## porque son gestos distintos y van a querer separarse.
+const LOADING_PORT := Vector2(11, 3)
+
+## Las dos posiciones del bombeo de la escopeta: atrás y adelante.
+const PUMP_BACK := Vector2(9, -2)
+const PUMP_FORWARD := Vector2(14, -4)
+
+## Boca del tubo del lanzacohetes, atrás del hombro. Es por donde entra el cohete.
+const TUBE_MOUTH := Vector2(3, -7)
 
 
 # ---------------------------------------------------------------------------

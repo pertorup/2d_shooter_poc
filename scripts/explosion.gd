@@ -35,6 +35,23 @@ func _ready() -> void:
 	# árbol (ver `Game.play_explosion`), y el temblor depende de a qué distancia
 	# ocurrió: pedido acá y ahora, mediría desde el origen del mapa.
 	_request_shake.call_deferred()
+	# El estampido tiene el mismo problema de orden y la misma solución: también
+	# depende de dónde ocurrió, para atenuarlo por distancia y por altura.
+	_play_boom.call_deferred()
+
+
+const AUDIO := preload("res://scripts/weapon_audio.gd")
+
+
+## El estampido.
+##
+## [b]Es el único sonido del juego que no depende de contra qué pegó.[/b] Una
+## explosión no consulta el material de la pared: pegue en chapa, en madera o en el
+## aire, suena a explosión. Por eso la categoría `blast` tiene un solo evento — y
+## por eso un proyectil explosivo se saltea el sonido de impacto por material (ver
+## `Bullet._play_impact`).
+func _play_boom() -> void:
+	AUDIO.play(get_parent(), global_position, AUDIO.BLAST, AUDIO.EXPLOSION)
 
 
 ## Le pide el temblor a la cámara que está mirando, si hay alguna.

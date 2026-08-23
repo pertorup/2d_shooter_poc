@@ -96,6 +96,37 @@ static func interruptible(def: Dictionary) -> bool:
 	return def["reload_per_shell"]
 
 
+## Cuántos ticks dura la etapa de recarga que arranca ahora.
+##
+## [b]Recargar con bala en recámara es más rápido que recargar en seco.[/b] Es la
+## decisión táctica clásica del género y la razón por la que un jugador aprieta R
+## cuando le quedan tres balas en vez de gastarlas: en seco hay que montar el arma
+## y eso cuesta tiempo. `reload_ticks` es el caso en seco —el número que ya estaba
+## balanceado— y `reload_ticks_tactical` es la rebaja por llegar cargado, así que
+## esto no empeora ninguna arma respecto de antes: solo premia recargar temprano.
+##
+## En 0 no hay distinción y las dos tardan lo mismo. Las armas que cargan de a una
+## bala la ignoran por completo: cada cartucho tarda lo que tarda, y no hay un
+## cerrojo que montar una sola vez al final.
+##
+## [b]No hace falta recordar si estaba en seco al arrancar.[/b] Una recarga completa
+## no toca el cargador hasta que termina —entra todo de una vez, ver [method
+## advance]— y no se puede interrumpir disparando, así que mientras dura, la
+## munición es la que había al empezar: preguntar "¿está en cero?" ahora es lo mismo
+## que preguntar "¿estaba en cero al arrancar?". Por eso la duración se deriva en vez
+## de guardarse, y por eso no hay un campo más que sincronizar entre cliente y
+## servidor. (Una corrección del servidor que cambie la munición en medio de una
+## recarga puede correr la barra de progreso; es dibujo, y la recarga termina en el
+## tick que corresponde igual, porque el que manda es `reload_ends`.)
+static func stage_ticks(def: Dictionary, empty: bool) -> int:
+	var dry := maxi(1, int(def["reload_ticks"]))
+	if def["reload_per_shell"]:
+		return dry
+
+	var tactical := int(def["reload_ticks_tactical"])
+	return dry if empty or tactical <= 0 else maxi(1, tactical)
+
+
 ## Si el arma equipada puede disparar en [param tick].
 ##
 ## Recargando de a una se puede disparar mientras haya al menos una bala; con
@@ -141,7 +172,9 @@ func request_reload(tick: int, def: Dictionary) -> bool:
 		return false
 
 	state = RELOADING
-	reload_ends = tick + int(def["reload_ticks"])
+	# La duración se decide acá, con la munición que hay **antes** de recargar: es
+	# lo que distingue la recarga táctica de la que se hace en seco.
+	reload_ends = tick + stage_ticks(def, ammo() <= 0)
 	last_event_tick = maxi(last_event_tick, tick)
 	return true
 
@@ -161,7 +194,7 @@ func advance(tick: int, def: Dictionary) -> void:
 
 	var size := int(def["magazine_size"])
 	var per_shell: bool = def["reload_per_shell"]
-	var step := maxi(1, int(def["reload_ticks"]))
+	var step := stage_ticks(def, ammo() <= 0)
 
 	while state == RELOADING and tick >= reload_ends:
 		if per_shell:
@@ -213,7 +246,10 @@ func reload_progress(tick: int, def: Dictionary) -> float:
 	if state != RELOADING:
 		return 0.0
 
-	var step := maxf(1.0, float(int(def["reload_ticks"])))
+	# Contra la duración de **esta** etapa y no contra `reload_ticks`: con una
+	# recarga táctica, medir contra la de en seco daría una barra que arranca por la
+	# mitad y una animación que llega tarde a su último golpe.
+	var step := maxf(1.0, float(stage_ticks(def, ammo() <= 0)))
 	return clampf(1.0 - float(reload_ends - tick) / step, 0.0, 1.0)
 
 

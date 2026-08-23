@@ -149,6 +149,11 @@ func _ready() -> void:
 	# Se fija la identidad del build al arrancar, antes de que haya red.
 	print("[net] build ", GameVersion.full())
 
+	# Cada superficie se tiñe según su material. Es lo que hace que un rincón de goma
+	# —donde los pasos casi no suenan— se pueda reconocer antes de pisarlo: un
+	# material sigiloso invisible no es una mecánica, es una trampa. Ver [Surface].
+	Surface.paint(self)
+
 	_spawner.spawn_function = _spawn_player
 	$PickupSpawner.spawn_function = _spawn_pickup
 	$UI/Menu/HostButton.pressed.connect(func(): host())

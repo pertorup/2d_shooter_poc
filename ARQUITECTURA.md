@@ -362,6 +362,300 @@ estado ignora el pedido si ya está recargando o si el cargador está lleno— y
 la escopeta, que carga bala por bala, dejar la tecla apretada sigue metiendo
 balas sin tener que zapatearla.
 
+### La recarga se ve sin replicar animación
+
+La recarga es una **coreografía derivada** (`reload_choreography.gd`): cada arma
+declara un estilo —`pistol`, `smg`, `rifle`, `shell`, `tube`— que es una lista de
+instantes con nombre (cargador afuera, cargador adentro, palmada, cerrojo,
+bombeo) y una pose asociada. El rig muestrea esa lista con el progreso de la
+etapa en curso y de ahí sale cuánto baja el caño, cuánto se acerca el arma al
+cuerpo y adónde va la mano de apoyo.
+
+Lo importante es de dónde sale el progreso: de `WeaponState`, que ya avanza de a
+ticks enteros en todas las máquinas con el mismo input replicado. **No viaja un
+solo dato de animación**, y sin embargo la recarga de un rival se ve igual en
+todas las pantallas. Es exactamente el mismo argumento que la locomoción, y por
+eso la coreografía es aritmética pura en su propio archivo: se prueba en headless
+(`check_reload.gd`) en vez de mirarla y opinar.
+
+Dos relojes, y no es redundancia. El de la simulación es autoritativo y va por
+tick; el del rig es local y va por cuadro, porque una pose que se actualiza 60
+veces por segundo se ve a escalones a 144 Hz y los golpes secos duran menos que
+dos ticks. El tick corrige al cuadro hacia arriba y nunca lo hace retroceder:
+retroceder repetiría un golpe ya avisado, y un golpe avisado dos veces son dos
+cargadores cayendo de una sola recarga.
+
+El peso de la pose sube y baja en vez de prenderse y apagarse. Es lo que hace
+falta porque disparar **corta** la recarga en el mismo tick (`note_fire`), así
+que con la escopeta el arma pasa de estar abajo cargando a tener que estar en la
+mira de un cuadro al otro: con un peso que decae, el personaje la levanta en un
+instante corto pero visible.
+
+Nada de esto toca la simulación. El estilo, cuánto se hunde el arma y si tira un
+cargador al piso son campos del catálogo como cualquier otro, ajustables desde
+`game_config.json` sin recompilar, y cambiarlos no cambia cuánto tarda una
+recarga ni cuántas balas entran.
+
+### Dos recargas por arma: táctica y en seco
+
+Cada estilo puede tener variantes, y se eligen por sufijo: `_empty` cuando el
+arma se quedó sin balas, `_last` para la última etapa de las que cargan de a una.
+Si la variante no está declarada se usa el estilo base, así que un arma que no
+distingue no necesita decir nada — el lanzacohetes tiene cargador de una sola
+bala, toda recarga es en seco y la distinción no significa nada para él.
+
+La diferencia concreta es **montar el arma**: la corredera de la pistola y el
+cerrojo de la SMG y el rifle existen solo si el arma quedó trabada. Antes estaban
+en todas las recargas, que es incorrecto —si nunca se trabó no hay nada que
+montar— y además desperdiciaba la única oportunidad de que la misma arma se
+sintiera distinta según cómo llegaste a la recarga.
+
+No hace falta recordar si el cargador estaba vacío al empezar, y vale la pena
+anotar por qué: una recarga completa no toca el cargador hasta que termina y no se
+puede interrumpir disparando, así que mientras dura, la munición que se ve es la
+que había al arrancar. `state.ammo() <= 0` **ahora** responde la pregunta de
+**antes**.
+
+Quién elige la coreografía es el personaje y no el rig. La decisión depende de la
+munición y el rig no mira el cargador: mira poses. Recibe el estilo ya elegido.
+
+### La recarga táctica es más rápida, y por eso es una decisión
+
+`reload_ticks` es lo que tarda una recarga **en seco** y `reload_ticks_tactical`
+lo que tarda la misma recarga hecha con bala en recámara: 25% menos en las tres
+armas de cargador (pistola 0,80 → 0,60 s; SMG 1,20 → 0,90; rifle 1,40 → 1,03).
+En 0 no hay distinción, y las armas que cargan de a una la ignoran — cada
+cartucho tarda lo que tarda y no hay un cerrojo que montar una vez al final.
+
+El sentido de que el número base sea el de en seco, y no al revés, es que
+**ninguna arma quedó peor que antes**: los tiempos que estaban balanceados siguen
+siendo los que se pagan al quedarse sin balas, y lo nuevo es la rebaja por
+recargar temprano. Un cambio de balance que solo agrega un premio es mucho más
+fácil de evaluar que uno que mueve las dos puntas a la vez.
+
+Esto sí es simulación: la duración entra en `reload_ends`, que es lo que decide en
+qué tick vuelve a haber un arma cargada, y tiene que dar lo mismo en el cliente y
+en el servidor. Dio gratis, igual que la variante visual: la duración **se deriva**
+de `ammo() <= 0` en vez de guardarse, porque una recarga completa no toca el
+cargador hasta terminar y no se puede interrumpir disparando. No hay un campo más
+que sincronizar, y `WeaponState` sigue siendo aritmética pura sin estado nuevo.
+
+Un detalle que costó un chequeo: `reload_progress` tiene que medir contra la
+duración de la etapa que está corriendo. Midiendo contra `reload_ticks`, una
+recarga táctica arrancaba la barra por la mitad y la animación llegaba tarde a su
+último golpe.
+
+### El cohete iba a la velocidad exacta del jugador
+
+`bullet_speed` del lanzacohetes era 420 y `player.speed` es 420. Un jugador que huía
+en línea recta viajaba **a la par** del cohete: a media distancia el arma no podía
+pegarle a nadie que estuviera corriendo, y el proyectil moría de alcance justo detrás
+de su blanco. Ahora son 850, poco más del doble de lo que corre un personaje.
+
+Sigue siendo el proyectil más lento del catálogo —la mitad que la pistola— así que
+sigue siendo esquivable **de costado**, que es lo que el arma quiere ser. Lo que ya no
+se puede es escaparle de frente, que no era un diseño sino una coincidencia numérica.
+
+### El golpe se siente en la cámara
+
+Los instantes con una pieza metálica llegando al final de su recorrido —`mag_in`,
+`slap`, `slide`, `bolt`, `shell_in`, `pump_forward`, `tube_seat`— piden un temblor
+corto (`resources/shake_reload.tres`: 1,2 px, 90 ms). Los que son solo movimiento
+de la mano no piden nada: si temblaran todos, el temblor dejaría de marcar nada.
+
+Se le pide **a la cámara que está mirando** y se atenúa por distancia, igual que
+la explosión. Eso resuelve solo lo que parecía necesitar un "¿este personaje soy
+yo?": la recarga propia ocurre donde está la cámara y se siente entera, la de un
+rival a doscientos píxeles no se siente. No hay una línea que pregunte de quién es
+el personaje, y el día que haya cámara de espectador funciona sin tocarla.
+
+La mira hace la otra mitad: se abre 10 px y se apaga mientras el arma no esté
+lista, sumándose a lo que ya muestra del cono. Abre rápido y cierra lento, con las
+mismas proporciones que la pose del rig — si cerrara a la misma velocidad que
+abre, diría "listo" antes de que el personaje termine de levantar el arma.
+
+Y el HUD dice el costo en vez de explicar la mecánica: debajo del cargador aparece
+`R · 0,60 s` —el tiempo que tardaría recargar **ahora**— y ese número empeora a
+`R · 0,80 s` cuando te quedaste en seco. Es la forma de enseñar la recarga táctica
+sin un cartel: un número que cambia enseña por contraste, un tutorial es ruido
+permanente.
+
+### El sonido: un archivo por evento, y nada más
+
+`weapon_audio.gd` indexa el banco por nombre: el golpe `mag_in` de la recarga suena
+`res://audio/reload/mag_in.wav` y el disparo de la pistola suena
+`res://audio/shot/pistola_fire.wav`. Esa es toda la convención. Reemplazar un sonido es
+reemplazar el archivo — no hay tabla que actualizar, escena que reimportar ni
+código que tocar— y un golpe sin archivo simplemente no suena, así que agregar un
+golpe a la coreografía no rompe nada y borrar un `.wav` es una decisión válida.
+
+**Un sonido que suena no es lo mismo que un sonido que se escucha.** La primera
+versión de los placeholders tenía 14-35 ms de cuerpo audible y -20 dB de RMS: el
+sistema funcionaba entero —los golpes salían, los streams cargaban, `playing` era
+true— y en la práctica no se oía nada. Un golpe mecánico necesita dos cosas que la
+intuición no da: **estructura temporal** (un cargador que entra son tres eventos
+separados por milisegundos, no uno) y **saturación**, porque un transitorio tiene un
+factor de cresta enorme y al normalizarlo contra el techo queda con una energía
+ridícula. Los archivos de hoy tienen 60-200 ms de cuerpo y -12 a -15 dB de RMS, y el
+nivel medido en la salida es -17,6 dBFS de pico. Si alguien reemplaza estos
+placeholders, esos son los números a igualar.
+
+**Los veintinueve archivos de hoy son placeholders sintetizados**
+(`tools/make_audio_placeholders.py`, sin dependencias y reproducible). Están
+porque el sistema entero se puede ajustar con ellos —los tiempos, la mezcla, las
+distancias— en vez de esperar a los assets buenos; y están sintetizados en vez de
+mudos porque un `AudioStreamPlayer` sin stream es peor que nada: parece que está
+hecho. Su destino es que alguien los tire.
+
+**La recarga comparte samples; el disparo no.** El tono se deriva del largo del
+sprite del arma —el mismo dato que ya escala el fogonazo y el salto del casquillo—
+así que el cerrojo de la pistola suena chico y el del lanzacohetes grande sin
+grabar catorce sonidos por arma. No es un truco: un mecanismo más grande suena más
+grave.
+
+Pero el disparo es donde ese truco no alcanza: **una escopeta no es una pistola en
+grave**, es otra cosa —mucho más cuerpo, mucha más cola, mucho menos filo—. El
+disparo es el sonido identitario de un arma, así que lleva archivo propio
+(`<id>_fire.wav`), y un arma con archivo propio se reproduce a tono natural: bajarle
+el tono a algo grabado para esa arma sería aplicar dos veces la misma idea. El
+mecanismo de "archivo del arma, y si no el general" ya estaba en el banco desde el
+primer día, esperando justo esto.
+
+Encima de todo va una desafinación del 3% por reproducción, sin la cual la escopeta
+delata todo: seis cartuchos con el mismo sample idéntico no suenan a seis cartuchos,
+suenan a un archivo repitiéndose. Con un arma automática a 900 RPM es peor todavía.
+
+**El disparo y la recarga no se mezclan igual, y la diferencia es de juego.** Un
+disparo llega a 2200 px porque saber que hay un tiroteo en otro lado es información
+táctica; una recarga muere a 700 px porque si se escuchara igual de lejos, con la
+partida llena habría cinco sonando encima y ninguna diría nada.
+
+Es posicional (`AudioStreamPlayer2D`) y suena para todos los personajes: escuchar que el de al lado está recargando
+es la mejor información del tiroteo, porque llega sin tener que estar mirándolo. Un
+servidor dedicado no carga un solo byte — los archivos se cargan la primera vez que
+se piden y quien pide es una señal que solo se conecta en un proceso que dibuja.
+
+### El escenario tiene materiales, y el sonido los usa
+
+`surface.gd` es la única definición de qué material tiene cada superficie, y la
+consultan dos cosas que tienen que coincidir: **la bala que pega contra una chapa y
+el pie que la pisa**. Si cada una lo decidiera por su lado, se irían separando en el
+primer cambio de nivel.
+
+El material se declara en la escena, con una metadata `surface` en el cuerpo
+(Inspector → Node → Metadata). Un cuerpo sin metadata es concreto, así que el
+escenario funciona completo sin tocar nada y tipificarlo es gradual. Se eligió
+metadata y no capas de física porque las capas deciden **con qué choca** cada cosa
+—hay 32 y ya están repartidas— y esto no cambia con qué choca nada.
+
+Hay cuatro: concreto, metal (+2 dB, el más delator), madera (-2 dB) y **goma
+(-11 dB)**, que es el material sigiloso. Ese número es grande a propósito: -11 dB es
+alrededor de un tercio del volumen percibido, o sea que pisar goma no es "un poco más
+silencioso" sino acercarse sin que te escuchen. Un material sigiloso que resta 3 dB
+no cambia ninguna decisión, y entonces no es un material, es decoración.
+
+**Y por eso mismo se ve.** `Surface.paint` corre al arrancar el nivel y corre el
+color de cada superficie hacia el de su material. Un rincón donde los pasos casi no
+suenan tiene que poder reconocerse **antes** de pisarlo: un material sigiloso
+invisible no es una mecánica, es una trampa. Es una decisión de diseño y se apaga
+poniendo `TINT_STRENGTH` en 0 — el sonido sigue funcionando igual.
+
+**Las balas contra un cuerpo no suenan, y no hay un `if` que lo diga.** El impacto
+contra el escenario y el impacto contra un jugador son dos ramas distintas de
+`Bullet._resolve_hit`; el sonido está en la del escenario. La ausencia sale de la
+estructura, no de una excepción que alguien pueda borrar sin darse cuenta.
+
+**La explosión es el único sonido que no consulta el material.** Pegue en chapa, en
+madera o en el aire, el lanzacohetes suena a explosión — y por eso un proyectil
+explosivo se saltea el sonido de impacto, que además quedaría tapado.
+
+### La espacialidad tiene dos ejes, no uno
+
+Todo sonido es un `AudioStreamPlayer2D` con su alcance, así que la distancia ya
+atenúa. Pero **AudioStreamPlayer2D trata igual 300 px al costado que 300 px abajo**,
+y no es lo mismo: entre dos pisos hay una plataforma de hormigón. Sin eso, un
+tiroteo en la planta baja se escucha como si estuviera al lado y deja de servir para
+ubicarlo.
+
+De ahí `VERTICAL_DB_PER_100PX`: 2,2 dB por cada 100 px de diferencia de altura con
+el centro de la cámara, hasta 14. Se calcula una vez al nacer el sonido —son 200 ms,
+no una sirena— **salvo en los loops, que lo recalculan por cuadro**, porque lo que
+hace un jetpack es justamente cambiar de altura: calculado una sola vez, alguien que
+despega al lado tuyo se seguiría escuchando igual de cerca treinta metros arriba.
+
+Los alcances están escalonados por lo que cada sonido informa: disparo 2200 px
+(saber que hay un tiroteo en otro lado es táctico), explosión 2800, impacto 1200,
+recarga 700, **paso 420**.
+
+### Los pasos salen del ciclo de paso, no de un reloj
+
+`PlayerRig.footstep` se emite cuando la fase del ciclo cruza 0 o 0,5, que son los dos
+momentos de doble apoyo —cuándo un pie está efectivamente apoyado—. Un temporizador
+aparte se desfasaría del dibujo en cuanto el personaje acelera o frena, y se
+escucharía la pisada separada de la pierna. Y como la fase se integra de la velocidad
+replicada, ocurre en el mismo instante en todas las máquinas sin replicar nada.
+
+Son débiles a propósito, y la contención va en tres lugares en vez de uno: los
+samples son cortos y sin cola, la categoría los reproduce 13 dB por debajo, y su
+alcance es un tercio del de un disparo. Con seis jugadores corriendo, cualquiera de
+los tres flojo convierte la partida en un redoble.
+
+### El jetpack es el único sonido que es un estado
+
+Los demás son eventos: nacen, suenan 200 ms y se liberan. La combustión dura lo que
+dure el vuelo, así que no pasa por `WeaponAudio.play` — tiene su propio
+`AudioStreamPlayer2D` en el rig, con un loop y fundidos asimétricos (prende en 60 ms
+porque se abre una válvula, se apaga en 220 porque queda gas quemándose).
+
+**Y ahí aparecieron dos bugs que vale documentar, porque los dos se veían igual
+desde afuera: el jetpack no suena.**
+
+El primero: el arranque estaba escrito `if not _fire.playing: _fire.play()`, que
+parece lo obvio. Godot suelta la voz de una fuente 2D que quedó fuera de
+`max_distance`, así que `playing` vuelve false sola y eso relanzaba el loop **en cada
+cuadro** —1639 veces en quince segundos, medido—, lo que en cuanto alguien se
+acercaba se escuchaba como un fuego tartamudo. `playing` describe si hay una voz
+asignada; lo que hacía falta saber es si el jetpack está prendido.
+
+El segundo apareció justo por arreglar el primero, y es el más instructivo: llevando
+el estado aparte, el arranque ocurre **una sola vez**… y el stream no loopeaba, así
+que a los 1,55 s terminaba y no volvía nunca. Silencio permanente en vez de
+tartamudeo. La causa: a un `AudioStreamWAV` importado con el bucle apagado no le
+alcanza con `loop_mode = LOOP_FORWARD`, porque además viene con `loop_end` en 0 —o
+sea un bucle de largo cero—. Hay que marcarle los tres: `loop_begin`, `loop_end` (en
+cuadros, calculados del largo real, porque con compresión QOA el arreglo de datos ya
+no son muestras) y `loop_mode`. Se hace en código y no en las opciones de importación
+a propósito: estos archivos los va a reemplazar alguien con sonidos de banco que
+probablemente no traigan metadatos de bucle.
+
+La forma correcta del arranque quedó siendo la tercera: reintentar **solo cuando el
+reintento puede producir sonido**. Dentro del alcance, relanzar corresponde; afuera
+no produce nada y no corresponde. Las dos versiones anteriores eran las dos formas de
+equivocarse.
+
+Y una vez que sonaba, seguía sin escucharse: -12 dB sobre un sample de -18 dB de
+energía dejaba el motor que llevás en la espalda a -30 dBFS, con disparos a -1 dB de
+por medio. Terminó en -5 dB sobre un sample de -13, medido aislado en -18/-24 dBFS
+sostenido. **Los tres problemas dan el mismo síntoma y ninguno se ve leyendo el
+código**: los tres se encontraron midiendo.
+
+**El punto flojo de los eventos con nombre está cubierto por un test.** Un golpe es
+un StringName que viaja de la coreografía al rig, del rig al personaje y de ahí al
+banco; nada obliga a que los tres escriban lo mismo. Un `pump_fordward` en la lista
+de impactos no es un error de compilación, es un temblor que no ocurre nunca y que
+nadie va a buscar ahí. `check_reload.gd` verifica que todo nombre que el juego
+consume exista en alguna coreografía. Por eso mismo la lista de qué golpes son un
+impacto vive en `ReloadChoreography.IMPACTS` y no en el personaje: es una propiedad
+de los golpes, y ahí la pueden leer la cámara y las pruebas sin arrastrar la red
+entera detrás.
+
+**Y el nivel también está cubierto, por el error que lo hizo falta.**
+`check_audio.gd` mide cada `.wav` —energía en dB RMS y cuántos milisegundos pasan
+por encima de -20 dB del pico— y exige un piso distinto según la clase: un disparo
+más que un golpe de recarga, y un golpe más que un roce de tela. Es la prueba que no
+existía cuando el banco "funcionaba" y no se escuchaba: todas las demás verificaban
+que el sonido **existiera**, que es la pregunta equivocada.
+
 ---
 
 ## Jetpack
@@ -723,3 +1017,24 @@ mano.
 
 **Anti-cheat más allá de lo estructural.** El servidor valida input, cadencia y
 distancia, pero no hay detección de patrones.
+
+**Sonidos de verdad.** El audio del juego está terminado y suena, pero con
+placeholders sintetizados: hay que reemplazar los veintinueve `.wav` de
+`audio/` por sonidos de banco. No requiere tocar código —
+mismo nombre de archivo y listo—, y `check_audio.gd` avisa si los nuevos vienen sin
+nivel.
+
+**Lo que todavía no tiene sonido:** el daño recibido, la muerte, el pickup del
+jetpack, y la interfaz. Todos tienen ya el evento donde engancharse.
+
+**Reverberación por ambiente.** Hoy la espacialidad es volumen: distancia, altura y
+material. Lo que no hay es color — un disparo bajo techo y uno al aire libre suenan
+igual. Eso ya necesita buses de audio con efectos, y el material del escenario ya es
+el dato del que saldría.
+
+**Buses de audio.** Hoy todo va a Master con un volumen por constante. El día que
+haya música o voz, eso pasa a ser una mesa.
+
+**Bombeo con peso.** El bombeo de la escopeta es hoy solo un gesto: nada impide
+disparar antes de que termine. Hacerlo bloquear es un nerf real a un arma que ya es
+la más situacional del catálogo, y eso se decide jugando.

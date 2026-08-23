@@ -27,9 +27,9 @@ class_name Weapon
 ## para el propio: el fogonazo y el sonido de un rival son la mitad de la
 ## información que uno tiene en un tiroteo. Quien escuche decide si le interesa.
 ##
-## Hoy los consume `player.gd` para el fogonazo. El sonido todavía no: faltan los
-## assets, y un AudioStreamPlayer sin stream es peor que nada porque parece que
-## está hecho. El lugar donde iría es el mismo `_ready` que conecta esto.
+## Hoy los consume `player.gd` para el fogonazo, el casquillo y el estampido. Los
+## sonidos son placeholders sintetizados y se reemplazan cambiando un archivo, sin
+## tocar código: ver weapon_audio.gd.
 signal fired(def: Dictionary, tick: int)
 signal reload_started(def: Dictionary, tick: int)
 signal reload_finished(def: Dictionary, tick: int)
@@ -299,6 +299,64 @@ func visual_recoil(aim: Vector2) -> float:
 	return deg_to_rad(facing * recoil_degrees())
 
 
+# ---------------------------------------------------------------------------
+# Lo que el dibujo necesita saber de la recarga.
+#
+# Son cuatro consultas sueltas y no un diccionario a propósito: esto lo pide el
+# rig una vez por tick y por personaje, y armar un diccionario ahí son cientos de
+# asignaciones por segundo tiradas a la basura en una partida llena. Es el mismo
+# motivo por el que `advance_state` se fija el tamaño del catálogo antes de pedir
+# los cargadores.
+#
+# Nada de esto es estado nuevo: sale de WeaponState, que ya corre igual en todas
+# las máquinas. El rig de un rival llega a la misma pose que su dueño sin que
+# viaje un solo dato de animación.
+# ---------------------------------------------------------------------------
+
+func reload_active() -> bool:
+	return state.state == WeaponState.RELOADING
+
+
+## Cuánto de la etapa en curso ya pasó, en [0, 1]. Con recarga de a una bala es la
+## etapa de **esta** bala, no del cargador entero.
+func reload_progress() -> float:
+	return state.reload_progress(NetworkTime.tick, _player.weapon_def())
+
+
+## Cuánto dura la etapa en curso, en segundos. Lo necesita la animación para que
+## un golpe seco dure lo mismo en un arma rápida que en una lenta.
+func reload_stage_seconds() -> float:
+	var def := _player.weapon_def()
+	return WeaponState.stage_ticks(def, reload_from_empty()) * NetworkTime.ticktime
+
+
+## Si la etapa en curso es la última. Solo significa algo en las armas que cargan
+## de a una bala: es lo que hace que la escopeta bombee al final del sexto
+## cartucho y no en cada uno.
+func reload_last_stage() -> bool:
+	var def := _player.weapon_def()
+	if not def["reload_per_shell"]:
+		return true
+
+	return state.ammo() + 1 >= int(def["magazine_size"])
+
+
+## Si esta recarga arrancó con el cargador vacío. Es lo que decide si la animación
+## monta el arma: una corredera o un cerrojo solo existen si quedó trabada.
+##
+## [b]No hace falta recordar nada, y por un motivo que vale la pena escribir.[/b]
+## Una recarga completa no toca el cargador hasta que termina —entra todo de una
+## vez, ver `WeaponState.advance`— y no se puede interrumpir disparando, así que
+## mientras dura, la munición que se ve es la que había al empezar. Preguntar
+## "¿está en cero?" ahora es lo mismo que preguntar "¿estaba en cero al arrancar?".
+##
+## Con recarga de a una bala la munición sí sube durante la recarga, pero ahí la
+## variante no se usa: esas armas eligen coreografía por otra cosa (si es el último
+## cartucho), y no tienen cerrojo que montar.
+func reload_from_empty() -> bool:
+	return state.ammo() <= 0
+
+
 ## Estado del arma equipada, para el HUD y el panel de debug.
 func hud_state() -> Dictionary:
 	var def := _player.weapon_def()
@@ -315,6 +373,12 @@ func hud_state() -> Dictionary:
 		"state": state.state,
 		"reloading": state.state == WeaponState.RELOADING,
 		"reload_progress": state.reload_progress(tick, def),
+		# Para el panel de debug: cuál de las dos recargas está corriendo. Es el
+		# número que hay que mirar para ajustar cuánto premia llegar cargado.
+		"reload_stage_ticks": WeaponState.stage_ticks(def, reload_from_empty()),
+		"reload_per_shell": def["reload_per_shell"],
+		"reload_tactical": not reload_from_empty() and not def["reload_per_shell"]
+			and int(def["reload_ticks_tactical"]) > 0,
 		"cooldown_left": state.cooldown_left(tick, def),
 		"cooldown_ticks": int(def["cooldown_ticks"]),
 		"recoil": recoil_degrees(),

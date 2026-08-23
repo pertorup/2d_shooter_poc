@@ -177,6 +177,7 @@ color = Color(0.22745098, 0.2784314, 0.3372549, 1)
 
 [node name="Platform1" type="StaticBody2D" parent="." unique_id=2011896430]
 position = Vector2(320, 1000)
+metadata/surface = "metal"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Platform1" unique_id=1983633971]
 shape = SubResource("RectangleShape2D_p240")
@@ -190,6 +191,7 @@ color = Color(0.3529412, 0.41960785, 0.49019608, 1)
 
 [node name="Platform2" type="StaticBody2D" parent="." unique_id=1067765596]
 position = Vector2(700, 880)
+metadata/surface = "madera"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Platform2" unique_id=295584249]
 shape = SubResource("RectangleShape2D_p200")
@@ -203,6 +205,7 @@ color = Color(0.3529412, 0.41960785, 0.49019608, 1)
 
 [node name="Platform3" type="StaticBody2D" parent="." unique_id=1067765597]
 position = Vector2(1080, 1000)
+metadata/surface = "metal"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Platform3" unique_id=295584250]
 shape = SubResource("RectangleShape2D_p280")
@@ -229,6 +232,7 @@ color = Color(0.3529412, 0.41960785, 0.49019608, 1)
 
 [node name="Platform5" type="StaticBody2D" parent="." unique_id=1067765599]
 position = Vector2(1820, 990)
+metadata/surface = "goma"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Platform5" unique_id=295584252]
 shape = SubResource("RectangleShape2D_p200")
@@ -242,6 +246,7 @@ color = Color(0.3529412, 0.41960785, 0.49019608, 1)
 
 [node name="Platform6" type="StaticBody2D" parent="." unique_id=1067765600]
 position = Vector2(2200, 860)
+metadata/surface = "metal"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Platform6" unique_id=295584253]
 shape = SubResource("RectangleShape2D_p260")
@@ -255,6 +260,7 @@ color = Color(0.3529412, 0.41960785, 0.49019608, 1)
 
 [node name="Platform7" type="StaticBody2D" parent="." unique_id=1067765601]
 position = Vector2(900, 730)
+metadata/surface = "madera"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Platform7" unique_id=295584254]
 shape = SubResource("RectangleShape2D_p200")
@@ -281,6 +287,7 @@ color = Color(0.3529412, 0.41960785, 0.49019608, 1)
 
 [node name="Platform9" type="StaticBody2D" parent="." unique_id=1067765603]
 position = Vector2(1280, 580)
+metadata/surface = "goma"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Platform9" unique_id=295584256]
 shape = SubResource("RectangleShape2D_p240")
@@ -438,6 +445,7 @@ script = ExtResource("6_resp")
 
 [node name="Platform10" type="StaticBody2D" parent="."]
 position = Vector2(620, 700)
+metadata/surface = "metal"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Platform10"]
 shape = SubResource("RectangleShape2D_platform10")
@@ -451,6 +459,7 @@ color = Color(0.35686275, 0.43137255, 0.54509807, 1)
 
 [node name="Platform11" type="StaticBody2D" parent="."]
 position = Vector2(2280, 640)
+metadata/surface = "madera"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Platform11"]
 shape = SubResource("RectangleShape2D_platform11")
