@@ -35,7 +35,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	# Un servidor dedicado no dibuja: no tiene sentido gastarle CPU en la
 	# animación de algo que nadie mira.
-	if DisplayServer.get_name() == "headless":
+	if not Presentation.enabled():
 		return
 
 	_age += delta

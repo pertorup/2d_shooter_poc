@@ -280,7 +280,12 @@ const AUDIO := preload("res://scripts/weapon_audio.gd")
 ## `_first_player_hit`, que sale por otra rama y no pasa por acá. No hay un `if` que
 ## lo excluya porque no hace falta: son dos caminos distintos.
 func _play_impact(world_hit: Dictionary) -> void:
-	if explosion_radius > 0.0:
+	# La pregunta por el material se hace **después** de descartar el proceso que no
+	# suena. Es baratísima, pero corre por cada bala que muere de las seis armas de
+	# la partida, y en un servidor dedicado el resultado se tira: la instancia donde
+	# esto corre es una micro burstable a la que el hipervisor le saca tres cuartos
+	# de la CPU bajo carga (ver el regulador de ritmo en game.gd).
+	if explosion_radius > 0.0 or not Presentation.enabled():
 		return
 
 	var material := Surface.of(world_hit.get("collider"))

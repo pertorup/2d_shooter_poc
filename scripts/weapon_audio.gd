@@ -240,13 +240,5 @@ static func vertical_db(context: Node, at: Vector2) -> float:
 ## simulación— así que la promesa de "no carga un solo byte de audio" no puede
 ## depender de qué señales se conectaron: se cumple en la puerta.
 static func _audible() -> bool:
-	if _draws < 0:
-		_draws = 0 if DisplayServer.get_name() == "headless" else 1
-
-	return _draws == 1
-
-
-## -1 mientras no se averiguó. Se pregunta una vez: `DisplayServer.get_name()`
-## devuelve un String nuevo en cada llamada y esto corre por disparo.
-static var _draws: int = -1
+	return Presentation.extras()
 

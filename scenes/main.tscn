@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://scripts/respawn_notice.gd" id="6_resp"]
 [ext_resource type="Script" path="res://scripts/ladder.gd" id="7_lad"]
 [ext_resource type="Script" path="res://scripts/jetpack_gauge.gd" id="8_gauge"]
+[ext_resource type="Script" path="res://scripts/match_flow.gd" id="9_match"]
 
 [sub_resource type="Gradient" id="Gradient_light"]
 offsets = PackedFloat32Array(0, 0.45, 1)
@@ -533,3 +534,26 @@ grow_horizontal = 0
 grow_vertical = 0
 mouse_filter = 2
 script = ExtResource("8_gauge")
+
+[node name="MatchBanner" type="Label" parent="UI"]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -300.0
+offset_top = -58.0
+offset_right = 300.0
+offset_bottom = -22.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 0.92)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="MatchFlow" type="Node" parent="."]
+script = ExtResource("9_match")

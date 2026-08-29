@@ -285,7 +285,11 @@ var _diag_depth_max: int = 0
 ## una sola caída y este bajaba de diez bots a tres en cien segundos. Cuando el
 ## servidor se atrasa del reloj compartido, netfox corrige sin parar y el juego se
 ## rompe entero — teletransportes, balas que doblan, objetos que se levantan solos.
-var _draws: bool = DisplayServer.get_name() != "headless"
+## [b]No alcanza con preguntar si hay pantalla.[/b] Un servidor dedicado arrancado
+## sin `--headless` tiene pantalla y no tiene a nadie mirando, y con la pregunta vieja
+## se ponía a dibujar poses, tirar casquillos y crear nodos de audio para los seis
+## jugadores de la partida. Ver [Presentation].
+var _draws: bool = Presentation.enabled()
 
 ## Apaga el disimulo de correcciones (flag --no-smoothing), para medir el antes.
 var _no_smoothing: bool = OS.get_cmdline_user_args().has("--no-smoothing")
@@ -314,6 +318,11 @@ func _ready() -> void:
 	# corrige al cliente sin parar. Con prediction activada repite el último
 	# input conocido, que es lo que el jugador venía haciendo.
 	_rollback.enable_prediction = true
+	# A quién se le manda el input de este personaje. Encendido —el valor de
+	# fábrica de netfox— va a todos los peers, que es lo que permite al cliente
+	# extrapolar a los demás y también lo que multiplica el tráfico por la
+	# cantidad de gente. Ver [Netcode.input_broadcast].
+	_rollback.enable_input_broadcast = Netcode.input_broadcast()
 	_rollback.process_settings()
 
 	_state_sync.root = self
@@ -383,13 +392,18 @@ func _ready() -> void:
 	# Efectos del arma. Se conectan para todos los personajes y no solo para el
 	# propio: el fogonazo de un rival es la mitad de la información que uno tiene
 	# en un tiroteo. Un servidor dedicado no dibuja nada, así que ni se molesta.
-	if DisplayServer.get_name() != "headless":
+	if _draws:
 		weapon.fired.connect(_on_weapon_fired)
 		# Los golpes de la recarga los avisa el rig y no el arma: el arma sabe
 		# cuándo empieza y cuándo termina, pero cuándo sale el cargador es un
 		# instante de la animación (ver reload_choreography.gd).
-		_rig.reload_beat.connect(_on_reload_beat)
-		_rig.footstep.connect(_on_footstep)
+		#
+		# Las dos se cuelgan solo si la capa nueva está encendida: con
+		# `--sin-efectos` no hay pisadas ni golpes de recarga, y entonces tampoco hay
+		# rayos de pisada ni nodos de audio. Ver [Presentation.extras].
+		if Presentation.extras():
+			_rig.reload_beat.connect(_on_reload_beat)
+			_rig.footstep.connect(_on_footstep)
 
 	# Un servidor dedicado no dibuja: nada de lo que hace _process le sirve, y
 	# ejecutarlo por jugador y por cuadro es justo lo que lo sacaba del ritmo.
@@ -513,6 +527,35 @@ func _on_rollback_after_loop() -> void:
 	_report_correction(size)
 
 
+## [param _is_fresh] es [code]true[/code] solo en el tick nuevo; en cualquier tick
+## que el rollback esté rehaciendo llega en [code]false[/code].
+##
+## [b]NO se puede usar para gatear lo que se agenda desde afuera. Ya se probó y
+## rompe el jetpack.[/b] La idea suena bien: `_respawn_to` y `_pickup_pending` se
+## consumen hoy en el **primer** tick que procesa el bucle, que está en el pasado,
+## así que el servidor graba y transmite estado de ticks ya confirmados. Gatearlos
+## con `is_fresh` parece arreglarlo.
+##
+## No lo arregla: lo rompe. El tick fresco es el **último** del bucle. Al frame
+## siguiente el rollback vuelve a arrancar desde un tick anterior, restaura
+## `has_jetpack = false` del historial y re-simula hacia adelante — y como la
+## bandera ya se consumió, no se vuelve a aplicar nunca. El jetpack se levantaba
+## y desaparecía en el mismo suspiro. Medido con servidor dedicado y un cliente
+## real: `give_jetpack` en el tick 3451, aplicado con `is_fresh` en 3451, y sin
+## jetpack en el `netcheck` de 3480.
+##
+## El código de abajo funciona por el motivo opuesto: aplicar en el tick más
+## viejo hace que el valor se propague por todo el bucle y quede grabado.
+##
+## [b]La solución de verdad no es una guarda, es cambiar la representación:[/b] en
+## vez de una bandera de una sola vez, guardar **el tick** del evento y aplicarlo
+## siempre que la re-simulación pase por él. Eso es idempotente bajo rollback y no
+## reescribe nada anterior al evento. No está hecho, y no se hace sin medir.
+##
+## [b]Y no se puede comprobar con `check_jetpack`:[/b] esa prueba corre en un
+## listen server sin clientes, donde el bucle de rollback es de un solo tick y el
+## tick más viejo **es** el fresco. Los dos caminos pasan. Hace falta un servidor
+## dedicado con un cliente de verdad.
 func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 	# Un personaje que se está yendo puede seguir recibiendo ticks: netfox lo
 	# tiene registrado hasta el final del frame, pero su cuerpo ya perdió el
@@ -526,6 +569,8 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 	# servidor de física puede tener una transform vieja.
 	force_update_transform()
 
+	# Sin gatear por `_is_fresh`: ver la nota de la firma, donde está medido por qué
+	# esa guarda rompe el jetpack y por qué acá hace falta el tick más viejo.
 	if _respawn_to != null:
 		position = _respawn_to
 		velocity = Vector2.ZERO
@@ -536,6 +581,18 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 		has_jetpack = false
 		jetpack_fuel = 0.0
 		force_update_transform()
+		# El dibujo tiene que cortar acá, no barrer. El TickInterpolator interpola
+		# la posición entre el tick anterior y este, y sin avisarle, un salto de
+		# mil y pico de píxeles se dibuja como el personaje cruzando el mapa a
+		# toda velocidad —con la cámara colgada de él—. netfox trae `teleport()`
+		# justamente para esto y no se estaba llamando en ningún lado.
+		_interpolator.teleport()
+		# El anillo tiene que seguir registrando dónde quedó el cuerpo aunque este
+		# tick no simule nada: es lo único que detecta correcciones, y con tres
+		# segundos de muerte (180 ticks contra un anillo de 128) se vencía entero.
+		# Las primeras correcciones después de volver se mostraban crudas, justo
+		# cuando el jugador está mirando.
+		_note_resimulation(tick)
 		return
 
 	# Levantado en el tick anterior: se aplica adentro de la simulación porque es
@@ -550,6 +607,7 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 	# borde durante la espera y reaparecería en cualquier lado.
 	if dead:
 		velocity = Vector2.ZERO
+		_note_resimulation(tick)
 		return
 
 	# Antes que nada: decide si este tick se trepa o se camina, y las dos cosas
@@ -657,7 +715,7 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 		# munición —si quedó en seco, si es el último cartucho— y el rig no mira el
 		# cargador. Solo se resuelve mientras haya una recarga en curso; el resto del
 		# tiempo no hay nada que elegir.
-		var reloading := weapon.reload_active()
+		var reloading := weapon.reload_active() and Presentation.extras()
 		_rig.set_reloading(
 			reloading,
 			weapon.reload_progress(),
@@ -720,7 +778,8 @@ func _on_weapon_fired(def: Dictionary, _tick: int) -> void:
 	# [b]Cada arma tiene su propio archivo, al revés que la recarga.[/b] El tono
 	# derivado del tamaño alcanza para diferenciar mecanismos, pero no disparos: una
 	# escopeta no es una pistola en grave. Ver la nota en WeaponAudio.PITCH_HIGH.
-	AUDIO.play(_effects_parent(), global_position, AUDIO.SHOT, AUDIO.FIRE, def)
+	if Presentation.extras():
+		AUDIO.play(_effects_parent(), global_position, AUDIO.SHOT, AUDIO.FIRE, def)
 
 
 ## Lo que se ve y se escucha de un golpe de la recarga.
@@ -1055,6 +1114,20 @@ func take_damage(amount: int, attacker: Node2D = null, headshot: bool = false) -
 	if not multiplayer.is_server():
 		return
 
+	# Fuera de la partida se dispara pero no se hiere.
+	#
+	# [b]Se corta el daño y no el gatillo.[/b] En la sala de espera y en la
+	# pantalla de resultados el fogonazo, el retroceso y el sonido son la mitad de
+	# lo que hay para hacer, y un arma que no responde se siente rota. Lo que no
+	# puede pasar es que el marcador se mueva antes de que la partida empiece.
+	# Ver [method MatchFlow.damage_enabled].
+	# Por `get()` y no por acceso directo: hay comprobaciones headless que arman
+	# un Player fuera de la escena principal, y ahí no hay ciclo de partida al que
+	# preguntarle. Sin ciclo, se hiere.
+	var flow := _game().get("match_flow") as MatchFlow
+	if flow != null and not flow.damage_enabled():
+		return
+
 	hits_taken += 1
 	if headshot:
 		headshots_taken += 1
@@ -1111,6 +1184,62 @@ func die() -> void:
 		1, NetworkTime.seconds_to_ticks(Tuning.respawn_seconds)
 	)
 	_respawn_to = get_tree().current_scene.pick_spawn_point()
+
+
+## Deja al personaje como recién llegado a una partida nueva. Solo el servidor.
+##
+## [b]No se destruye y se vuelve a crear el nodo, y no es por ahorrar.[/b] Crear
+## y liberar un Player en caliente es el caso que ya cerraba clientes de golpe:
+## los sincronizadores de netfox conectan sus señales de forma diferida y las
+## desconectan sin condición, así que un nodo que entra y sale del árbol antes de
+## que corra el diferido intenta desconectar lo que nunca conectó. Hacerlo con la
+## partida entera a la vez sería ese bug multiplicado por el cupo. Ver el
+## comentario de `Game._submit_version`.
+##
+## La posición y el jetpack no se pueden escribir acá: son estado de rollback y
+## quedarían revertidos por la próxima corrección. Se agendan por el mismo camino
+## que la muerte —`_respawn_to`, que `_rollback_tick` aplica en el tick nuevo— y
+## esa rama ya se lleva puesto el jetpack, que es justo lo que hace falta.
+func reset_for_match(at: Vector2) -> void:
+	if not multiplayer.is_server():
+		return
+
+	kills = 0
+	hits_taken = 0
+	headshots_taken = 0
+	health = roundi(Tuning.max_health)
+	dead = false
+	respawn_tick = 0
+	weapon_index = 0
+	_pickup_pending = false
+	_respawn_to = at
+	weapon.on_respawn()
+
+
+## Limpieza local del arranque de partida: lo que cada máquina tiene que tirar
+## por su cuenta porque no viaja por red.
+##
+## [b]Los historiales por tick no pueden sobrevivir a un cambio de partida.[/b]
+## Guardan dónde estuvo y hacia dónde apuntaba el personaje en los últimos 128
+## ticks, y son lo que usa el servidor para resolver un disparo contra el pasado.
+## Si no se vacían, el primer tiro de la partida nueva se puede resolver contra
+## una posición de la partida anterior — el jugador ya está en su punto de
+## aparición y el servidor todavía cree que estaba del otro lado del mapa.
+##
+## Corre en todos los peers, disparado por el cambio de fase, y no solo en el
+## servidor: el cliente mantiene los mismos anillos y los usa para el origen y la
+## dirección de sus propias balas.
+func on_match_started() -> void:
+	_history_ticks.fill(-1)
+	_history_aim_ticks.fill(-1)
+	_sim_ticks.fill(-1)
+
+	# El desfasaje pendiente es de la partida anterior: arrastraría el dibujo
+	# desde donde estaba el cuerpo antes del reset, que es el tirón más grande
+	# posible.
+	_visual_error = Vector2.ZERO
+	_visuals.position = Vector2.ZERO
+	_interpolator.teleport()
 
 
 ## Cuántos segundos faltan para volver. Para la cuenta regresiva del HUD.
@@ -1248,6 +1377,10 @@ func _grab_ladder(rect: Rect2) -> void:
 	# desde donde no corresponde.
 	position.x = rect.get_center().x
 	force_update_transform()
+	# Con `grab_width = 96` el centrado es un salto de hasta 48 px en un tick, y
+	# sin avisarle al interpolador se dibuja como un deslizamiento lateral que
+	# nadie pidió. Mismo motivo que en el respawn.
+	_interpolator.teleport()
 
 
 ## Movimiento mientras se está trepando: sin gravedad, y solo mientras la tecla

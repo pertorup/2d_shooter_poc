@@ -272,7 +272,10 @@ func _ready() -> void:
 	# dedicado el rig existe —el personaje es la misma escena en todas las
 	# máquinas— pero no se dibuja, y resolver cuatro IK por jugador y por cuadro
 	# ahí sería gastar la CPU que justamente anda escasa.
-	set_process(DisplayServer.get_name() != "headless")
+	# Sin nadie mirando, el ciclo de paso y la IK de la pose son puro costo: son la
+	# parte más cara de este archivo y corren por cuadro y por personaje. Ver
+	# [Presentation] — la pregunta no es si hay pantalla, es si hay alguien.
+	set_process(Presentation.enabled())
 
 	_apply_pose()
 

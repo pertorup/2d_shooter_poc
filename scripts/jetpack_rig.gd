@@ -82,6 +82,11 @@ func set_thrusting(thrusting: bool) -> void:
 
 
 func _ready() -> void:
+	# Con `--sin-efectos` no hay fuego que suene: el loop no se crea siquiera, que es
+	# lo que hace que la prueba sea limpia. Ver [Presentation.extras].
+	if not Presentation.extras():
+		return
+
 	# El loop se arma acá y no en la escena porque hay que marcarle el bucle al
 	# stream: importado queda como una muestra suelta, y sin bucle la combustión
 	# duraría un segundo y medio y se apagaría con el jugador todavía volando.

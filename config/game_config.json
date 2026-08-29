@@ -34,6 +34,38 @@
     "max_health": 100
   },
 
+  "match": {
+    "_nota": [
+      "CICLO DE PARTIDA. El servidor no juega solo: hasta que no entra una",
+      "persona no hay bots, ni jetpacks, ni nada simulandose. Cuando entra la",
+      "primera, se abre una sala de espera; si no llega nadie mas en",
+      "lobby_wait_seconds, se cuenta countdown_seconds y arranca la partida",
+      "rellenando con bots hasta match_size (que esta en la seccion 'game').",
+      "",
+      "La partida termina con lo que llegue primero: kill_limit bajas de",
+      "cualquiera, o time_limit_seconds de reloj. Despues hay",
+      "results_seconds de marcador final y todos vuelven al menu.",
+      "",
+      "TODO ESTO LO FIJA EL SERVIDOR. A diferencia de la seccion 'player', estos",
+      "valores no viajan como parametros ajustables: viajan ya resueltos adentro",
+      "del aviso de fase, o sea que un cliente con otro archivo no puede",
+      "adelantar su propia cuenta regresiva.",
+      "",
+      "join_in_progress deja entrar con la partida empezada, ocupando el lugar",
+      "de un bot: sin eso, un amigo que llega tarde espera hasta diez minutos.",
+      "join_cutoff_seconds es el corte del final, para que nadie entre a una",
+      "partida que esta por terminar."
+    ],
+    "min_humans": 1,
+    "lobby_wait_seconds": 20,
+    "countdown_seconds": 5,
+    "results_seconds": 12,
+    "kill_limit": 30,
+    "time_limit_seconds": 600,
+    "join_in_progress": true,
+    "join_cutoff_seconds": 45
+  },
+
   "server": {
     "_nota": [
       "Cada partida es un proceso propio escuchando en su puerto. Se hace asi y",

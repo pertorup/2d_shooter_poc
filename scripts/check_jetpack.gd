@@ -19,6 +19,28 @@ var _phase: int = 0
 var _waited: int = 0
 var _victim: Node
 
+## Cuantos ticks atras se fuerza a rehacer el rollback.
+##
+## [b]Es lo que separa esta prueba de la realidad.[/b] En un listen server sin
+## clientes, netfox rehace UN solo tick por cuadro: el tick mas viejo del bucle y
+## el tick nuevo son el mismo. Contra un servidor de verdad no: el bucle arranca
+## en el tick mas viejo que trajo el paquete de input —unos diez con la
+## redundancia puesta, y hasta sesenta con jitter— asi que cada cuadro se rehacen
+## decenas de ticks ya simulados.
+##
+## Esa diferencia escondio una regresion real: el jetpack se aplicaba en el tick
+## nuevo, y al cuadro siguiente el rollback restauraba un estado anterior al
+## pickup y lo borraba. Todas las pruebas pasaban y el jetpack estaba roto en
+## produccion. Diez ticks alcanzan para reproducirlo.
+##
+## [b]Y hay que encenderlo ANTES de levantar el jetpack.[/b] Encendido despues, el
+## bucle arranca en un tick que YA tiene el jetpack grabado, restaura eso y no
+## rompe nada: la prueba pasa con el bug puesto. Tambien comprobado.
+const PROFUNDIDAD: int = 10
+
+var _rollback_desde: int = 0
+var _fuel_antes: float = 0.0
+
 
 func _initialize() -> void:
 	var scene: PackedScene = load("res://scenes/main.tscn")
@@ -36,11 +58,21 @@ func _process(_delta: float) -> bool:
 				printerr("no se pudo abrir la partida de prueba")
 				quit(1)
 				return true
+			# Sin sala de espera: esta prueba mide otra cosa y los veinticinco
+			# segundos del ciclo normal la harian medir el reloj de la maquina.
+			# Ver [method MatchFlow.start_now].
+			_game.match_flow.start_now()
 			_phase = 1
 
 		1:
+			# [b]Se espera a que la partida este EN JUEGO, no solo a que haya
+			# personajes.[/b] El personaje propio aparece al abrir el servidor,
+			# o sea durante la sala de espera, y el arranque de la partida
+			# resetea a todo el mundo: cualquier cosa que esta prueba prepare
+			# antes de ese momento queda borrada. Costo dos de cada cuatro
+			# corridas de check_jetpack antes de verse.
 			_waited += 1
-			if _players().get_child_count() > 0:
+			if _game.match_flow.is_live() and _players().get_child_count() > 0:
 				_phase = 2
 			elif _waited > 600:
 				printerr("los jugadores nunca aparecieron")
@@ -49,6 +81,9 @@ func _process(_delta: float) -> bool:
 
 		2:
 			_check_spawn()
+			# [b]Se enciende ANTES de levantar el jetpack, y ese orden es todo.[/b]
+			# Ver _forzar_rollback_profundo.
+			_forzar_rollback_profundo()
 			_phase = 3
 
 		3:
@@ -59,22 +94,45 @@ func _process(_delta: float) -> bool:
 			_phase = 4
 
 		4:
-			# Unos cuadros con el tick loop de netfox corriendo de verdad: es lo
+			# Unos ticks con el tick loop de netfox corriendo de verdad: es lo
 			# que comprueba que el estado sobreviva al rollback.
+			#
+			# [b]Se espera al tick y no a un numero de cuadros.[/b] Contando
+			# cuadros esta prueba fallaba una de cada dos corridas y no por el
+			# jetpack: headless corre los cuadros que puede, y veinte de ellos no
+			# garantizan un solo tick de red. Cuando el tick loop no llegaba a
+			# correr, el pickup seguia agendado y la prueba lo leia como "el
+			# jetpack se perdio". Es el mismo error que el proyecto ya documenta
+			# —un cero en una metrica puede querer decir que nada se ejecuto— y
+			# la misma solucion que usa check_respawn: medir en ticks de red.
 			_waited += 1
-			if _waited > 20:
+			if not _victim._pickup_pending and _victim.has_jetpack:
+				_check_survives_rollback()
+				_phase = 5
+			elif _waited > 900:
+				# Se llego al techo: se comprueba igual, para que la falla diga
+				# que el jetpack no se aplico y no que la prueba se colgo.
 				_check_survives_rollback()
 				_phase = 5
 
 		5:
-			_check_flight()
-			_phase = 6
+			# Un rato mas rehaciendo el pasado, para que el bucle pase por el tick
+			# del pickup muchas veces y no una sola.
+			_waited += 1
+			if _net().tick > _rollback_desde + PROFUNDIDAD * 4:
+				_check_sobrevive_rollback_profundo()
+				_soltar_rollback_profundo()
+				_phase = 6
 
 		6:
-			_check_lost_on_death()
-			_phase = 7
+			_check_flight()
+			_phase = 8
 
-		7:
+		8:
+			_check_lost_on_death()
+			_phase = 9
+
+		9:
 			print("")
 			if _failures == 0:
 				print("OK: el jetpack aparece, se levanta, vuela, se gasta y se pierde al morir")
@@ -219,10 +277,51 @@ func _check_pickup() -> void:
 ## Por eso se agenda en `_pickup_pending` y se aplica adentro de la simulación,
 ## igual que el respawn. Esto deja correr el tick loop de verdad para confirmarlo.
 func _check_survives_rollback() -> void:
-	print("Después de 20 cuadros con la simulación corriendo:")
+	print("Con la simulacion corriendo (%d ticks de red):" % _net().tick)
 	_check(_victim.has_jetpack, "el jetpack quedó puesto y sobrevive al rollback")
 	_check(is_equal_approx(_victim.jetpack_fuel, _tuning().jetpack_fuel),
 		"con el tanque lleno (%.2f s)" % _victim.jetpack_fuel)
+
+
+## Obliga a netfox a rehacer los ultimos PROFUNDIDAD ticks en cada bucle.
+##
+## `notify_resimulation_start` es la misma via por la que los sincronizadores le
+## dicen a netfox desde donde rehacer; pedirlo a mano es exactamente lo que hace
+## un paquete de input que llega con ticks viejos.
+func _forzar_rollback_profundo() -> void:
+	_rollback_desde = _net().tick
+	_fuel_antes = _victim.jetpack_fuel
+	var rollback := root.get_node("NetworkRollback")
+	rollback.before_loop.connect(func():
+		var desde: int = _net().tick - PROFUNDIDAD
+		rollback.notify_resimulation_start(desde)
+		# Las dos cosas, y hace falta explicar por que: `notify_resimulation_start`
+		# solo agranda el rango del bucle. Quien decide si un nodo se re-simula en
+		# un tick viejo es `_can_simulate`, y para el personaje propio de un listen
+		# server contesta "no" —no hay input remoto que haga retroceder su tick mas
+		# viejo—. Sin `mutate` el bucle recorre diez ticks y no toca a nadie: la
+		# prueba pasaba igual con el bug puesto. Comprobado.
+		rollback.mutate(_victim, desde)
+	)
+	print("Rehaciendo %d ticks por cuadro desde el tick %d:" % [PROFUNDIDAD, _rollback_desde])
+
+
+## Deja de forzarlo: lo que sigue llama a `_rollback_tick` a mano y no tiene por
+## que pelearse con un bucle que reescribe el pasado.
+func _soltar_rollback_profundo() -> void:
+	var rollback := root.get_node("NetworkRollback")
+	for c in rollback.before_loop.get_connections():
+		rollback.before_loop.disconnect(c["callable"])
+
+
+## Lo que de verdad importa: que el jetpack sobreviva a que el rollback reescriba
+## el pasado por el que se lo levanto.
+func _check_sobrevive_rollback_profundo() -> void:
+	_check(_victim.has_jetpack,
+		"el jetpack sigue puesto despues de %d ticks rehaciendo %d ticks cada cuadro"
+		% [_net().tick - _rollback_desde, PROFUNDIDAD])
+	_check(_victim.jetpack_fuel > 0.0,
+		"y con tanque (%.2f s)" % _victim.jetpack_fuel)
 
 
 func _check_flight() -> void:

@@ -94,6 +94,17 @@ var _health_msec: int = 0
 var _health_tick: int = 0
 var _healthy_windows: int = 0
 
+## El último ritmo medido, para poder mirarlo sin esperar a que el regulador
+## reaccione.
+##
+## [b]Existe porque "el juego anda mal" no es un dato.[/b] El regulador ya medía el
+## ritmo cada dos segundos, pero solo hablaba cuando bajaba el cupo: un servidor
+## oscilando entre 54 y 58 ticks/s —que es donde el juego se siente peor, porque el
+## reloj compartido se atrasa sin que nadie saque bots— no dejaba ni una línea en el
+## log. Con el ritmo en cada `netcheck` alcanza mirar el journal para saber si el
+## problema es la CPU del servidor o es otra cosa.
+var _health_rate: float = 0.0
+
 ## Búsqueda de partida: a qué máquina y qué puertos ya se probaron en este
 ## intento, para no rebotar entre dos que están llenas.
 var _last_host: String = ""
@@ -109,6 +120,10 @@ var _tried_ports: Array[int] = []
 @onready var _crosshair: Control = $UI/Crosshair
 @onready var _debug_panel: Control = $UI/DebugPanel
 @onready var _headshot: Label = $UI/Headshot
+@onready var _banner: Label = $UI/MatchBanner
+
+## Quién decide si hay partida, cuándo empieza y cuándo termina. Ver [MatchFlow].
+@onready var match_flow: MatchFlow = $MatchFlow
 
 var _spawn_index: int = 0
 
@@ -159,6 +174,12 @@ func _ready() -> void:
 	$UI/Menu/HostButton.pressed.connect(func(): host())
 	$UI/Menu/JoinButton.pressed.connect(func(): join(_address.text))
 
+	# El cambio de fase lo emiten las dos puntas —el servidor al decidirlo, el
+	# cliente al recibir el aviso— así que esto corre en todas las máquinas. Es
+	# lo que permite que la limpieza local del arranque de partida no necesite un
+	# RPC propio.
+	match_flow.phase_changed.connect(_on_phase_changed)
+
 	NetworkEvents.on_server_start.connect(_on_server_start)
 	NetworkEvents.on_peer_join.connect(_on_peer_join)
 	NetworkEvents.on_peer_leave.connect(_on_peer_leave)
@@ -181,6 +202,11 @@ func _ready() -> void:
 ## está en `Controls.DEFAULT_SCHEME`. "--scheme N" lo sigue pisando, que es lo
 ## que hace falta para probar los otros.
 func _enter_tree() -> void:
+	# Antes que nada: las palancas de red globales se escriben sobre los autoloads
+	# de netfox, y tienen que estar puestas antes de que exista un solo personaje.
+	# Ver [Netcode].
+	Netcode.apply_cmdline()
+
 	Controls.apply(Controls.DEFAULT_SCHEME)
 	Controls.load_tunable()
 	Controls.apply_cmdline()
@@ -211,13 +237,24 @@ func _process(delta: float) -> void:
 	elif _stall_deadline > 0.0:
 		_tick_stall_timeout(delta)
 
-	if _is_networked() and multiplayer.is_server():
+	# Las dos vigilancias del servidor corren **solo con la partida en juego**, y
+	# no es una optimización: son medidas relativas a una partida.
+	#
+	# `_watch_tickrate` compara ticks contra reloj de pared para decidir si la
+	# máquina da abasto. En una sala de espera el servidor hace muchísimo menos
+	# trabajo, así que la ventana mediría otra cosa y —peor— la transición de fase
+	# le mete un pico que lee como servidor sobrecargado: bajaría el cupo de bots
+	# a cero justo antes de arrancar, y tarda diez segundos en recuperar cada uno.
+	# `_tick_pickups` es lo mismo pero de juego: no tiene sentido sembrar jetpacks
+	# en un mapa donde todavía no empezó nada.
+	if _is_networked() and multiplayer.is_server() and match_flow.is_live():
 		_watch_tickrate()
 		_tick_pickups(delta)
 
 	# Va antes del corte por aviso: el marcador es información permanente y no
 	# tiene por qué congelarse mientras se muestra un mensaje pasajero.
 	_update_scoreboard()
+	_update_banner()
 	_update_crosshair()
 
 	# Los avisos puntuales (errores de conexión, peers entrando) tapan al estado
@@ -307,16 +344,42 @@ func _spawn_player(data: Dictionary) -> Node:
 	return player
 
 
+## Arrancó una partida: cada máquina tira lo suyo.
+##
+## En el servidor esto corre **después** de `begin_match()`, que es quien resetea
+## el estado autoritativo; acá solo va lo que no viaja por red y por lo tanto
+## cada peer tiene que limpiar por su cuenta.
+func _on_phase_changed(to: int) -> void:
+	if to != MatchFlow.Phase.LIVE:
+		return
+
+	for node in _players.get_children():
+		var player := node as Player
+		if player != null and not player.is_queued_for_deletion():
+			player.on_match_started()
+
+
 func _on_server_start() -> void:
 	Tuning.apply_cmdline()
-	_schedule_pickup()
 
 	# El host también juega, salvo que sea un servidor dedicado.
-	if not _dedicated:
+	#
+	# La guarda de "ya existe" es nueva y hace falta desde que hay ciclo de
+	# partida: `on_server_start` se emite una vez por cada `host()`, y volver al
+	# menú y volver a abrir partida en el mismo proceso pasó de ser imposible a
+	# ser la vuelta normal del ciclo. Sin la guarda, el segundo host pide un
+	# segundo personaje con el mismo nombre, Godot lo renombra, y todo el código
+	# que busca jugadores por nombre deja de encontrar al bueno.
+	if not _dedicated and not _players.has_node(NodePath(str(multiplayer.get_unique_id()))):
 		_request_spawn(multiplayer.get_unique_id())
 
-	Tuning.changed.connect(sync_bots)
-	sync_bots.call_deferred()
+	# [b]Acá ya no se levantan bots.[/b] Antes el servidor arrancaba la partida
+	# solo y la dejaba corriendo para siempre; ahora los bots son parte de una
+	# partida, y la partida la abre [MatchFlow] cuando hay al menos una persona.
+	# Lo único que queda enganchado es el reajuste al tocar los parámetros, y por
+	# la misma razón que arriba tiene que tolerar que esto corra dos veces.
+	if not Tuning.changed.is_connected(sync_bots):
+		Tuning.changed.connect(sync_bots)
 
 
 ## Todavía no le damos personaje: primero tiene que declarar su versión.
@@ -410,8 +473,14 @@ func _submit_version(client_version: String) -> void:
 
 	# Los bots no ocupan cupo: se van solos para hacerle lugar a una persona. Lo
 	# que no entra es gente de más.
-	if human_count() >= int(Tuning.match_size):
-		_report("Rechazado el peer %d: partida llena (%d)" % [id, int(Tuning.match_size)])
+	#
+	# La segunda condición es el corte del final de partida: entrar cuando faltan
+	# treinta segundos es entrar a ver el marcador de otros. Ver
+	# [method MatchFlow.accepts_joins].
+	if human_count() >= int(Tuning.match_size) or not match_flow.accepts_joins():
+		_report("Rechazado el peer %d: partida llena o por terminar (%d)" % [
+			id, int(Tuning.match_size),
+		])
 		# Se le pasan las partidas hermanas para que siga buscando solo, en vez de
 		# quedarse afuera sin saber que hay lugar al lado.
 		_match_full.rpc_id(id, int(Tuning.match_size), _sibling_ports())
@@ -434,6 +503,9 @@ func _submit_version(client_version: String) -> void:
 	# Al recién llegado hay que pasarle los ajustes en curso, o jugaría con los
 	# valores por defecto mientras el resto usa los que veníamos probando.
 	Tuning.push_to_peer(id)
+	# Y en qué punto de la partida está entrando: los cambios de fase son avisos
+	# puntuales, así que el que llega tarde no se enteró de ninguno.
+	match_flow.push_to_peer(id)
 	_report("Entró el peer %d" % id)
 
 
@@ -458,6 +530,10 @@ func _match_full(size: int, alternates: Array) -> void:
 ## Salta a la próxima partida con lugar. Va guardando las que ya probó para no
 ## quedar rebotando entre dos llenas.
 func _hop_to_sibling(size: int, alternates: Array) -> void:
+	# Antes de soltar el peer, no después: la partida que dejamos tiene que
+	# desaparecer entera —personajes, reloj y todo— o la siguiente hereda sus
+	# nodos y su tick. Ver [method _teardown_session].
+	_teardown_session()
 	multiplayer.multiplayer_peer = null
 
 	for entry in alternates:
@@ -485,8 +561,39 @@ func _version_rejected(server_version: String) -> void:
 
 func _leave_session() -> void:
 	_join_deadline = 0.0
+	_teardown_session()
 	multiplayer.multiplayer_peer = null
 	_menu.show()
+
+
+## Deja este proceso como si nunca hubiera estado en una partida.
+##
+## [b]Existe porque soltar el peer no es desconectarse.[/b] netfox llama a
+## `NetworkTime.stop()` desde `on_client_stop`, y esa señal la dispara la caída
+## del servidor — no el `multiplayer_peer = null` que hacemos nosotros al volver
+## al menú o al saltar a otra partida. Sin esto, el reloj de red queda activo, y
+## el `NetworkTime.start()` de la conexión siguiente contesta
+## `ERR_ALREADY_IN_USE` y **no vuelve a sincronizar**: el cliente sigue corriendo
+## el tick del servidor anterior contra un servidor que va por otro número. Todo
+## lo que está indexado por tick —el historial de posiciones, la compensación de
+## lag, la vuelta del respawn— pasa a leer el casillero equivocado, y se ve
+## exactamente como "aparezco en otro lado".
+##
+## Es un camino que casi no se recorría cuando una partida duraba para siempre.
+## Con un ciclo que termina y devuelve a todos al menú, se recorre en cada vuelta.
+func _teardown_session() -> void:
+	for player in _players.get_children():
+		player.queue_free()
+	for projectile in $Projectiles.get_children():
+		projectile.queue_free()
+	# Los pickups se quedaban: al reconectar, el spawner mandaba los del piso
+	# nuevo mientras los viejos seguían ahí, Godot renombraba los que llegaban y
+	# `despawn_pickup` —que busca por nombre— no volvía a encontrarlos nunca. El
+	# jetpack ya levantado quedaba dibujado en el piso para siempre.
+	for pickup in _pickups.get_children():
+		pickup.queue_free()
+
+	NetworkTime.stop()
 
 
 ## Le damos un instante a ENet para que el RPC de rechazo salga por el cable;
@@ -519,10 +626,7 @@ func _on_connection_failed() -> void:
 
 
 func _on_client_stop() -> void:
-	for player in _players.get_children():
-		player.queue_free()
-	for projectile in $Projectiles.get_children():
-		projectile.queue_free()
+	_teardown_session()
 	_menu.show()
 
 	# Si seguíamos esperando entrar, no es una caída cualquiera: nunca llegamos a
@@ -577,6 +681,7 @@ func _watch_tickrate() -> void:
 	var rate := float(NetworkTime.tick - _health_tick) * 1000.0 / float(elapsed)
 	_health_msec = now
 	_health_tick = NetworkTime.tick
+	_health_rate = rate
 
 	if rate < TICKRATE_FLOOR:
 		_healthy_windows = 0
@@ -640,7 +745,10 @@ func sync_bots() -> void:
 		return
 
 	var wanted := 0
-	if Tuning.fill_with_bots >= 0.5:
+	# Fuera de la partida no hay bots: en la sala de espera confundirían la
+	# cuenta de cuánta gente hay, y con el servidor vacío eran justamente lo que
+	# lo tenía simulando 24 horas por día. Ver [MatchFlow.wants_bots].
+	if Tuning.fill_with_bots >= 0.5 and match_flow.wants_bots():
 		wanted = maxi(0, int(Tuning.match_size) - human_count())
 		# El presupuesto lo fija la vigilancia de ritmo: si la máquina no da,
 		# la partida corre con menos bots antes que volverse injugable.
@@ -671,6 +779,107 @@ func sync_bots() -> void:
 			human_count() + _bot_ids.size(), int(Tuning.match_size),
 			human_count(), _bot_ids.size(),
 		])
+
+
+# ---------------------------------------------------------------------------
+# Lo que [MatchFlow] necesita del mundo. Todo esto corre solo en el servidor.
+#
+# Vive acá y no en MatchFlow porque el dueño de la escena es este archivo: los
+# jugadores, los pickups y los proyectiles cuelgan de Main, y quién puede
+# tocarlos es una decisión de este nodo. MatchFlow decide *cuándo*.
+# ---------------------------------------------------------------------------
+
+## El contenedor de personajes, para que MatchFlow pueda recorrerlo sin conocer
+## la forma de la escena.
+func players_node() -> Node2D:
+	return _players
+
+
+## Un aviso de partida, por la misma vía que el resto de los avisos de red.
+func report_match(message: String) -> void:
+	_report(message)
+
+
+## Deja el mapa como recién arrancado: sin bots, sin jetpacks tirados y sin nada
+## en vuelo.
+##
+## [b]No toca a las personas.[/b] Destruir y recrear un Player en caliente es el
+## caso que ya cerró clientes de golpe —los sincronizadores de netfox desconectan
+## señales que nunca llegaron a conectarse, ver el comentario de `_submit_version`—
+## y hacerlo con toda la partida a la vez sería ese mismo bug multiplicado. El
+## estado de una persona se resetea en su lugar, con [method Player.reset_for_match].
+func clear_match_world() -> void:
+	if not multiplayer.is_server():
+		return
+
+	for id in _bot_ids:
+		var bot := _players.get_node_or_null(NodePath(str(id)))
+		if bot != null:
+			bot.queue_free()
+	_bot_ids.clear()
+
+	for pickup in _pickups.get_children():
+		# Por nombre y por RPC, igual que cuando alguien lo levanta: los clientes
+		# tienen su propia copia del nodo y nadie más se la va a sacar.
+		despawn_pickup.rpc(String(pickup.name))
+
+	for node in $Projectiles.get_children():
+		if node is Bullet:
+			despawn_projectile.rpc(String(node.name))
+
+
+## Arranca una partida nueva. Es el único lugar del programa donde el marcador
+## vuelve a cero.
+func begin_match() -> void:
+	if not multiplayer.is_server():
+		return
+
+	clear_match_world()
+
+	# El sorteo de puntos de aparición vuelve a empezar por el primero: si no, dos
+	# partidas seguidas repartirían la gente en un orden distinto y la segunda
+	# podría amontonar a todos en la misma punta del mapa.
+	_spawn_index = 0
+
+	for node in _players.get_children():
+		var player := node as Player
+		if player == null or player.is_queued_for_deletion():
+			continue
+		player.reset_for_match(pick_spawn_point())
+
+	# La medición del ritmo arranca de cero con la partida: la ventana que venía
+	# midiendo incluye la sala de espera, donde el servidor hacía otro trabajo.
+	# Ver HEALTH_WARMUP_MSEC, que es la misma idea aplicada al arranque del proceso.
+	_health_msec = 0
+	_healthy_windows = 0
+
+	_schedule_pickup()
+
+
+## Rellena la partida hasta el cupo. Lo llama MatchFlow al entrar en juego; el
+## resto del tiempo el relleno lo dispara una alta o una baja de jugador.
+func fill_with_bots() -> void:
+	sync_bots()
+
+
+## Echa a todos al menú al terminar la partida.
+##
+## El servidor no espera a que se vayan solos: un cliente minimizado o colgado en
+## la pantalla de resultados dejaría un lugar ocupado en la partida siguiente. Se
+## avisa primero y se corta después, con el mismo respiro que el rechazo por
+## versión, para que el aviso llegue a salir por el cable.
+func send_everyone_home() -> void:
+	if not multiplayer.is_server():
+		return
+
+	_match_over.rpc()
+	for id in multiplayer.get_peers():
+		_disconnect_soon(id)
+
+
+@rpc("authority", "reliable")
+func _match_over() -> void:
+	_report("La partida terminó. Volvés al menú.", 12.0)
 
 
 # ---------------------------------------------------------------------------
@@ -785,7 +994,7 @@ const EXPLOSION: PackedScene = preload("res://scenes/explosion.tscn")
 ## explosiones para el mismo cohete.
 @rpc("authority", "call_local", "reliable")
 func play_explosion(at: Vector2, radius: float) -> void:
-	if DisplayServer.get_name() == "headless":
+	if not Presentation.enabled():
 		return
 
 	var blast := EXPLOSION.instantiate()
@@ -797,8 +1006,9 @@ func play_explosion(at: Vector2, radius: float) -> void:
 @rpc("authority", "call_local", "reliable")
 func play_death_burst(at: Vector2, tint: Color) -> void:
 	# Un servidor dedicado no dibuja: instanciar partículas ahí sería gastar CPU
-	# de la que justamente anda escasa.
-	if DisplayServer.get_name() == "headless":
+	# de la que justamente anda escasa. Ver [Presentation]: la pregunta es si hay
+	# alguien mirando, no si hay pantalla.
+	if not Presentation.enabled():
 		return
 
 	var burst := DEATH_BURST.instantiate()
@@ -898,7 +1108,14 @@ func _update_scoreboard() -> void:
 		return
 
 	var marcas := PackedStringArray()
-	for player in _players.get_children():
+	# Ordenado por bajas: un marcador que no dice quién va ganando no es un
+	# marcador. En la pantalla de resultados es lo único que se mira.
+	var vivos := _players.get_children().filter(
+		func(p): return not p.is_queued_for_deletion()
+	)
+	vivos.sort_custom(func(a, b): return a.kills > b.kills)
+
+	for player in vivos:
 		var propio: bool = player.name.to_int() == multiplayer.get_unique_id()
 		marcas.append("[color=#%s]■[/color] [b]%d[/b]%s" % [
 			Player.color_for_peer(player.name.to_int()).to_html(false),
@@ -907,6 +1124,21 @@ func _update_scoreboard() -> void:
 		])
 
 	_scoreboard.text = "[center]%s[/center]" % "     ".join(marcas)
+
+
+## El cartel del estado de la partida: cuánto falta para que arranque, cuánto
+## queda de juego, o que se terminó.
+##
+## Está debajo del marcador y no adentro porque son dos cosas distintas: el
+## marcador dice quién va ganando y el cartel dice cuánto falta. Juntarlos hacía
+## que el reloj —que cambia cada segundo— arrastrara al marcador entero a
+## redibujarse.
+func _update_banner() -> void:
+	if _menu.visible or not _is_networked():
+		_banner.text = ""
+		return
+
+	_banner.text = match_flow.describe()
 
 
 func _describe_session() -> String:
@@ -1002,10 +1234,28 @@ func _log_positions_on_tick(_delta: float, tick: int) -> void:
 			" jp=%.1f" % player.jetpack_fuel if player.has_jetpack else "",
 		])
 	var ajustes := Tuning.describe_changes()
-	print("[netcheck] tick=%d %s | balas=%d | %s%s" % [
-		tick, _describe_session(), _live_bullets(), " ".join(report),
+	print("[netcheck] tick=%d %s%s | balas=%d | %s%s" % [
+		tick, _describe_session(), _describe_health(), _live_bullets(), " ".join(report),
 		"" if ajustes.is_empty() else " | tuning: " + ajustes,
 	])
+
+
+## El ritmo del servidor, para el log. Vacío en un cliente, que no regula nada.
+##
+## Es lo primero que hay que mirar cuando el juego "se siente mal" en la nube: por
+## debajo de 60 el servidor se atrasa del reloj compartido de netfox, y eso se ve
+## como personajes entrecortados y balas que doblan **sin un solo error en el log**.
+## El cupo de bots va al lado porque el regulador lo baja solo, y una partida que
+## empezó con seis y está en tres ya contestó la pregunta.
+func _describe_health() -> String:
+	if not multiplayer.is_server() or _health_rate <= 0.0:
+		return ""
+
+	var budget := ""
+	if _bot_budget >= 0 and _bot_budget < int(Tuning.match_size):
+		budget = " cupo_bots=%d" % _bot_budget
+
+	return " · ritmo %.1f/60%s" % [_health_rate, budget]
 
 
 ## Proyectiles en vuelo, contados por tipo y no por hijos del contenedor.

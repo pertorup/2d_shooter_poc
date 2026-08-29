@@ -717,6 +717,15 @@ func _push_sync(tick: int) -> void:
 	if owner_peer <= 0 or owner_peer == multiplayer.get_unique_id():
 		return
 
+	# Y tampoco al que ya no está. `queue_free()` saca el nodo recién al final del
+	# cuadro, así que entre que alguien se desconecta y su personaje desaparece
+	# quedan ticks en los que este sincronizador todavía corre y le habla a un
+	# peer que la capa de red ya no conoce: "Attempt to call RPC with unknown peer
+	# ID". Es el mismo motivo por el que `human_count()` filtra los nodos en
+	# liberación.
+	if not multiplayer.get_peers().has(owner_peer):
+		return
+
 	var def := _player.weapon_def()
 	_sync_weapon.rpc_id(
 		owner_peer, state.slot, state.ammo(), state.state, state.last_event_tick,

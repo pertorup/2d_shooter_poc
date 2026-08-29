@@ -43,11 +43,21 @@ func _process(_delta: float) -> bool:
 				printerr("no se pudo abrir la partida de prueba")
 				quit(1)
 				return true
+			# Sin sala de espera: esta prueba mide otra cosa y los veinticinco
+			# segundos del ciclo normal la harian medir el reloj de la maquina.
+			# Ver [method MatchFlow.start_now].
+			_game.match_flow.start_now()
 			_phase = 1
 
 		1:
+			# [b]Se espera a que la partida este EN JUEGO, no solo a que haya
+			# personajes.[/b] El personaje propio aparece al abrir el servidor,
+			# o sea durante la sala de espera, y el arranque de la partida
+			# resetea a todo el mundo: cualquier cosa que esta prueba prepare
+			# antes de ese momento queda borrada. Costo dos de cada cuatro
+			# corridas de check_jetpack antes de verse.
 			_waited += 1
-			if _players().get_child_count() > 0:
+			if _game.match_flow.is_live() and _players().get_child_count() > 0:
 				_phase = 2
 			elif _waited > 600:
 				printerr("los jugadores nunca aparecieron")
