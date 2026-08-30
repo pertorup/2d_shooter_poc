@@ -168,6 +168,7 @@ var _half_extents: Vector2 = Vector2(16, 24)
 var on_ladder: bool = false
 
 const Climbing := preload("res://scripts/climbing.gd")
+const Level := preload("res://scripts/level.gd")
 const Jetpack := preload("res://scripts/jetpack.gd")
 const JETPACK_RIG: PackedScene = preload("res://scenes/jetpack_rig.tscn")
 
@@ -1331,13 +1332,16 @@ func _touching_wall() -> bool:
 ## durante la simulación es su zona, y una lista de Rect2 se consulta sin tocar
 ## el árbol ni la física, que es lo que la vuelve segura bajo rollback.
 func _collect_ladders() -> void:
-	var root := get_tree().current_scene.get_node_or_null("Ladders")
-	if root == null:
+	# Se le pregunta al nivel y no se busca un nodo "Ladders" colgando de la raíz:
+	# la geometría ahora vive adentro de la escena del escenario, y cada mapa
+	# tiene las suyas. Ver [Level].
+	var scene := get_tree().current_scene
+	var level: Level = scene.get("level") if scene != null else null
+	if level == null:
 		return
 
-	for node in root.get_children():
-		if node.has_method("grab_rect"):
-			_ladders.append(node.grab_rect())
+	for ladder in level.ladders():
+		_ladders.append(ladder.grab_rect())
 
 
 ## Decide si este tick se está agarrado a una escalera.

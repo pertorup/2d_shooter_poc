@@ -19,8 +19,9 @@ class_name Surface
 ##
 ## [b]Un material que no se ve no es una mecánica.[/b] La goma existe para que haya
 ## rincones sigilosos, y eso solo sirve si el jugador puede reconocerlos antes de
-## pisarlos: por eso [method paint] tiñe cada superficie según su material. Es una
-## decisión de diseño y se apaga poniendo [constant TINT_STRENGTH] en 0.
+## pisarlos: por eso cada bloque del escenario se tiñe hacia su material con
+## [method tinted]. Es una decisión de diseño y se apaga poniendo
+## [constant TINT_STRENGTH] en 0.
 
 ## Nombre de la metadata que lleva cada cuerpo del escenario.
 const META: StringName = &"surface"
@@ -54,11 +55,6 @@ const MATERIALS: Dictionary = {
 ## idénticas. En 0 el escenario queda exactamente como estaba y el sonido sigue
 ## funcionando igual.
 const TINT_STRENGTH: float = 0.35
-
-## Nombre del nodo que dibuja cada cuerpo del escenario. Es la convención de
-## main.tscn: un StaticBody2D con su forma de colisión y un ColorRect llamado así.
-const VISUAL_NODE: StringName = &"Visual"
-
 
 ## El material de lo que devolvió un raycast, o [constant DEFAULT].
 ##
@@ -110,27 +106,21 @@ static func volume_db(material: StringName) -> float:
 	return float(entry.get("volume_db", 0.0))
 
 
-## Tiñe cada superficie de [param root] según su material.
+## El color de una superficie de [param base] hecha de [param material].
 ##
-## Corre una vez al arrancar el nivel y no sabe nada de sonido: es lo que hace que
-## el material sea legible antes de pisarlo. Un cuerpo sin material declarado no se
-## toca —el concreto es el color que ya eligió el nivel— así que esto solo se nota
-## en lo que alguien tipificó a propósito.
-static func paint(root: Node) -> void:
-	if root == null or TINT_STRENGTH <= 0.0:
-		return
+## Es la fórmula del teñido y nada más: quién la aplica y cuándo es problema de
+## quien dibuja. Hoy la usa cada bloque del escenario en su `_draw`, así que el
+## material se ve **mientras se diseña el mapa**, no recién al arrancar la partida.
+##
+## Antes esto era un `paint()` que recorría el nivel al abrirlo y le cambiaba el
+## color a un `ColorRect` por cuerpo. Funcionaba, pero en el editor el mapa se veía
+## de un color y en la partida de otro, que es la peor manera de elegir una paleta.
+##
+## Un material desconocido devuelve el color tal cual: el escenario funciona
+## completo sin que nadie tipifique nada.
+static func tinted(base: Color, material: StringName) -> Color:
+	var entry: Dictionary = MATERIALS.get(material, {})
+	if TINT_STRENGTH <= 0.0 or not entry.has("tint"):
+		return base
 
-	for child in root.get_children():
-		var body := child as StaticBody2D
-		if body == null or not body.has_meta(META):
-			continue
-
-		var entry: Dictionary = MATERIALS.get(of(body), {})
-		if not entry.has("tint"):
-			continue
-
-		var visual := body.get_node_or_null(NodePath(VISUAL_NODE)) as ColorRect
-		if visual == null:
-			continue
-
-		visual.color = visual.color.lerp(entry["tint"], TINT_STRENGTH)
+	return base.lerp(entry["tint"], TINT_STRENGTH)

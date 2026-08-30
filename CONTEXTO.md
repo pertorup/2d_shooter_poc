@@ -3,7 +3,7 @@
 Estado del proyecto para retomar la conversación en otra sesión. La explicación
 técnica del netcode está aparte, en [ARQUITECTURA.md](ARQUITECTURA.md).
 
-**Última versión desplegada: v0.4.7** · en el árbol: v0.5.0 (sin desplegar)
+**Última versión desplegada: v0.4.7** · en el árbol: v0.9.1 (sin desplegar)
 
 ---
 
@@ -105,6 +105,9 @@ estar firmado. Hay que ir a "Más información" → "Ejecutar de todas formas".
 | `--sim` | conecta por el NetworkSimulator de netfox (solo en editor) |
 | `--jetpack` | todos arrancan con jetpack, y se les repone al reaparecer |
 | `--ledge` | maniobra fija: tirarse por el borde e ir y venir contra la plataforma |
+| `--display-offset N` | dibuja el mundo N ticks atrás (buffer de interpolación) |
+| `--sin-input-broadcast` | el input va solo al servidor, no a todos los peers |
+| `--input-redundancy N` | copias de ticks pasados por paquete de input (10 de base) |
 
 **`--ledge` es el peor caso del netcode.** Ahí unos pocos píxeles deciden si el
 cuerpo roza la plataforma o pasa de largo, y `move_and_slide` da resultados muy
@@ -171,6 +174,62 @@ Funciona y está verificado punta a punta:
 - Personaje armado como rig por partes (`scenes/player_rig.tscn`), preparado
   para sprites y skins. Todavía son rectángulos: no hay arte ni animaciones.
 
+### Ciclo de partida
+
+**Hasta v0.8.3 el servidor no tenía partidas: tenía un mundo.** Levantaba el cupo
+de bots al arrancar y los dejaba jugando para siempre. Conectarse después de unos
+días era entrar a una partida en curso con marcadores de miles de bajas, y la
+instancia quemaba CPU simulando a nadie las 24 horas.
+
+Desde v0.9.0 hay un ciclo de verdad, en `scripts/match_flow.gd`:
+
+```
+IDLE ──entra alguien──▶ LOBBY ──vence la espera──▶ COUNTDOWN ──▶ LIVE
+ ▲                        │      o se llena de gente                │
+ │                        │                                         │
+ └──────────────── se fue el último ◀──── RESULTS ◀── bajas o tiempo
+```
+
+- **Sin nadie conectado no se simula nada**: cero bots, cero jetpacks, cero balas.
+- El primero que entra abre una **sala de espera de 20 s** por si llega alguien
+  más. En la sala se dispara pero no se hiere.
+- Vencida la espera (o llena de gente), **5 s de cuenta regresiva** y arranca la
+  partida **desde cero**: marcador en 0, todos vivos, mapa limpio, relleno con
+  bots hasta el cupo.
+- Termina con **30 bajas o 10 minutos**, lo que llegue primero. Después,
+  **12 s de marcador final** y todos al menú.
+- El que llega a mitad de partida entra ocupando el lugar de un bot, salvo en los
+  últimos 45 s.
+
+Los siete números están en la sección `match` de `config/game_config.json` y se
+cambian **sin recompilar**. El porqué de cada decisión está en ARQUITECTURA.md.
+
+Para probar sin esperar los 25 s, las comprobaciones headless llaman a
+`match_flow.start_now()`. No hay bandera equivalente para producción a propósito:
+esperar es lo que hace que dos personas caigan en la misma partida.
+
+### Palancas de red para medir sin recompilar
+
+Tres banderas nuevas que **no tocan el protocolo**, o sea que se pueden probar
+contra el servidor sin reenviarle el cliente a nadie:
+
+| Bandera | Qué mueve | Hipótesis |
+|---|---|---|
+| `--display-offset 2` | dibuja el mundo 2 ticks atrás | ataca "el bot aparece en otro lado" |
+| `--sin-input-broadcast` | corta la difusión de input a todos los peers | es la palanca de ancho de banda más grande |
+| `--input-redundancy 3` | vuelve al valor de fábrica de netfox | baja el tráfico de subida ×3 |
+
+```bash
+PlatformerTest.exe -- --client 163.176.123.113 --display-offset 2 --diag
+```
+
+**Las dos primeras van juntas.** Apagar la difusión sin dar algo de retraso deja
+a los rivales avanzando sin input y corrigiendo de golpe. Y `--display-offset`
+tiene un costo real: netfox aplica el retraso también al personaje propio, o sea
+33 ms de latencia visual sobre el propio input. Hay que jugar las dos y decidir.
+
+El detalle de cada una está en ARQUITECTURA.md, sección *Palancas de red*.
+
 Comprobaciones, todas headless salvo la última:
 
 ```bash
@@ -222,6 +281,10 @@ godot --headless --script res://scripts/check_audio.gd
 ```
 
 ```bash
+godot --headless --script res://scripts/check_match.gd
+```
+
+```bash
 godot --script res://scripts/preview_rig.gd
 ```
 
@@ -239,6 +302,67 @@ La causa es la red: jitter de 40 ms de base con picos de 365 ms, medido con
 handshakes TCP contra la instancia. **El siguiente paso es que el usuario pruebe
 con cable**, no tocar más código. Si con cable sigue, la idea es corrección por
 umbral (ignorar diferencias chicas en vez de corregir siempre).
+
+### Medido 2026-08-29: no es el servidor
+
+Se descartó la instancia con números, no por descarte. Con una partida de verdad
+corriendo (1 persona + 5 bots, cliente exportado contra producción):
+
+| | |
+|---|---|
+| CPU del servidor | user 18% mediana, **idle 73%**, mínimo 45% |
+| CPU robada por el hipervisor | mediana 5%, p90 18%, máx 33% |
+| Ritmo del servidor en toda la sesión | mínimo **59,1**, casi todo 59,9-60,0 (el piso del regulador es 54) |
+| RTT visto por el cliente | mediana 50 ms, p90 97, p99 167 |
+
+El servidor tiene 73% de núcleo libre y nunca perdió el ritmo. **La CPU robada
+existe pero no alcanza**: con ese margen, un 18% de robo no explica que el RTT se
+triplique.
+
+Y el `--diag` del cliente muestra la cadena entera en una línea:
+
+```
+ROLLBACK  5-7 ticks  ->  0 correcciones
+ROLLBACK 40-64 ticks ->  hasta 876 px de corrección
+```
+
+Lo decisivo es la comparación contra destinos que no tienen nada que ver con la
+instancia (`tools/medir_jitter.py`, tres corridas intercaladas): **los picos de
+100-300 ms aparecen también contra Cloudflare y contra Google** —una corrida a
+Google llegó a 1137 ms—. Si el mismo jitter le pasa a tres destinos distintos, no
+es de ninguno de los tres: es del tramo que comparten, o sea la conexión de casa.
+
+Dos advertencias sobre esa medición, para no estirarla más de lo que dice:
+
+- Es TCP a los puertos 22 y 443. El juego va por UDP 9000, que el camino puede
+  tratar distinto.
+- Una sola corrida no sirve: la primera versión de la herramienta medía un
+  destino después del otro y dos corridas seguidas daban conclusiones opuestas,
+  porque a cada destino le tocaba un tramo distinto de red. Ahora intercala. Es
+  el mismo error que ya había pasado con `input_delay`.
+
+**Lo que queda por hacer sigue siendo lo mismo: correr `tools/medir_jitter.py`
+con cable y comparar contra la corrida con wifi.** Ahora es un solo comando.
+
+**Actualización v0.9.0.** Una auditoría del código encontró varias causas de
+corrección que no son la red. Una sola está arreglada y verificada:
+`TickInterpolator.teleport()` no se llamaba nunca, así que cada salto de posición
+—respawn, centrado de escalera— se dibujaba como un barrido con la cámara colgada.
+
+Las demás siguen abiertas y están descriptas con su mecanismo en la sección *Qué
+no está hecho* de ARQUITECTURA.md: `dead` y `_crouched` gatean la simulación sin
+ser estado de rollback, `input.jump` es de flanco y la predicción lo repite, y la
+cámara cuelga de `Visuals`.
+
+**Y una se intentó, rompió el jetpack en producción y se revirtió**: gatear con
+`is_fresh` lo que se agenda desde afuera del tick. Está documentado como callejón
+sin salida en ARQUITECTURA.md, con la medición que lo prueba. La lección quedó en
+el banco de pruebas: `check_jetpack` ahora fuerza un rollback profundo, porque un
+listen server sin clientes rehace un solo tick por cuadro y no puede reproducir
+lo que pasa contra un servidor de verdad.
+
+La prueba con cable sigue siendo el siguiente paso, y ahora hay además tres
+palancas que se pueden mover sin recompilar (ver más arriba).
 
 Lo que sí se descartó midiendo, para no volver a buscar ahí:
 
@@ -295,6 +419,59 @@ F2 muestra en el HUD el estado del arma, el enfriamiento en ticks y el retroceso
 acumulado en grados. `--diag` agrega por stdout una línea por explosión con a
 cuánta gente alcanzó, que es la única forma de calibrar el radio: en el marcador,
 un cohete que hiere a tres se ve igual que uno que hiere a uno.
+
+### Diseñar un escenario
+
+El mapa vive en `scenes/levels/arena_01.tscn`, aparte de `main.tscn`, que ahora
+solo tiene la UI y la lógica de sesión. Para hacer uno nuevo se duplica el
+archivo y se cambia el nodo `Level` que instancia `main.tscn`. El detalle del
+contrato está en [ARQUITECTURA.md](ARQUITECTURA.md), sección *Escenarios*.
+
+Lo que hay adentro del nivel:
+
+| Nodo | Qué es |
+|---|---|
+| `Geometry` | los cuerpos estáticos: piso, paredes, plataformas |
+| `Ladders` | las escaleras, con su origen en la superficie a la que llevan |
+| `SpawnPoints` | un `Marker2D` por punto de aparición, **en orden** |
+| `PickupPoints` | un `Marker2D` por lugar donde puede salir un jetpack |
+| `Lights`, `Penumbra`, `Background` | la iluminación y el fondo |
+
+El orden de los hijos de `SpawnPoints` importa: se reparten en ese orden,
+alternando extremos, para que dos que entran juntos no aparezcan encimados.
+
+Todo lo que hay en `Geometry` es una instancia de `scenes/pieces/block.tscn`:
+se arrastra desde el panel de archivos y se le ponen tres cosas en el Inspector.
+
+| Propiedad | Qué hace |
+|---|---|
+| `size` | ancho y alto; de ahí salen la colisión y el dibujo, ya no se editan aparte |
+| `surface` | `concreto`, `metal`, `madera` o `goma`, de una lista |
+| `base_color` | el color del nivel; `Block.STRUCTURE` para suelo y paredes, y se omite en las plataformas |
+| `one_way` | se atraviesa de abajo hacia arriba y frena por arriba |
+| `casts_shadow` | si tapa la luz; encendido salvo que deje un pasillo entero en negro |
+
+El material cambia cuánto se escuchan los pasos y los impactos, y tiñe el bloque
+**en el editor**, así que la paleta se elige viendo lo que se va a jugar.
+
+Si un punto de objeto queda demasiado cerca de uno de aparición, el nodo del
+nivel muestra la advertencia en el editor: quien reaparezca ahí se lo lleva
+puesto sin haberlo buscado.
+
+Cada bloque proyecta sombra y las luces del nivel la calculan, así que debajo de
+cada plataforma hay una banda oscura donde esconderse. Y el mismo bloque **tapa el
+sonido**: un disparo detrás de una pared llega 11 dB más apagado que uno en el
+mismo pasillo, así que la geometría que dibujás también decide qué se escucha. **Ninguna plataforma del
+mapa está en `one_way` todavía**: cambiar por dónde se pasa es una decisión tuya.
+Y no hay forma de bajarse a propósito atravesándola —eso necesita estado de
+rollback—, así que se desciende por el borde o por escalera.
+
+Lo que viene se agrega a la pieza y aparece en todos los mapas de una vez: el
+arte por material.
+
+**El mapa es parte del binario.** No hay selector en tiempo de ejecución y no
+puede haberlo sin que el saludo negocie cuál se juega, así que cambiar el mapa
+obliga a subir la versión y reenviar el cliente, igual que cualquier otro cambio.
 
 ### Ideas mencionadas y no hechas
 

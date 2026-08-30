@@ -11,47 +11,18 @@ const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
 ## que las corridas headless y los binarios exportados no siempre tienen al día.
 const GameVersion := preload("res://scripts/version.gd")
 const Config := preload("res://scripts/game_config.gd")
+const Level := preload("res://scripts/level.gd")
 const DEFAULT_PORT: int = 9000
 ## Conexiones reales. Los bots no ocupan lugar acá: los corre el servidor.
 const MAX_CLIENTS: int = 16
 
-## Se reparten en orden de llegada, alternando entre extremos del mapa para que
-## dos jugadores que entran juntos no aparezcan uno encima del otro.
-const SPAWN_POINTS: Array[Vector2] = [
-	Vector2(200, 1100),
-	Vector2(2360, 1100),
-	Vector2(700, 840),
-	Vector2(1820, 950),
-	Vector2(1280, 540),
-	Vector2(900, 690),
-]
-
-## Dónde puede aparecer un jetpack.
+## Dónde aparecen los jugadores y dónde salen los objetos ya no se escribe acá.
 ##
-## Puntos elegidos a mano sobre las plataformas, y no coordenadas al azar del
-## mapa: un sorteo libre lo dejaría adentro de la geometría, colgado en el aire o
-## en un rincón al que no se llega. Lo que se sortea es cuál de estos, que es lo
-## que hace falta para que no sea predecible.
-##
-## [b]Ninguno coincide con un punto de aparición[/b] (ver SPAWN_POINTS). Cuatro
-## eran las mismas coordenadas exactas, así que reaparecer encima de un jetpack lo
-## levantaba de arriba sin haberlo buscado. Lo comprueba check_jetpack.gd.
-const PICKUP_POINTS: Array[Vector2] = [
-	Vector2(320, 960),    # Platform1
-	Vector2(760, 840),    # Platform2
-	Vector2(1080, 960),   # Platform3
-	Vector2(1450, 830),   # Platform4
-	Vector2(1880, 950),   # Platform5
-	Vector2(2200, 820),   # Platform6
-	Vector2(960, 690),    # Platform7
-	Vector2(1650, 680),   # Platform8
-	Vector2(1340, 540),   # Platform9
-	Vector2(620, 660),    # Platform10, arriba de la escalera
-	Vector2(2280, 600),   # Platform11, arriba de la escalera
-	Vector2(1230, 360),   # Platform12, la más alta
-	Vector2(500, 1130),   # suelo
-	Vector2(2000, 1130),  # suelo
-]
+## Eran dos listas de constantes con las coordenadas del único mapa que había, y
+## eso ataba el código a la geometría: cambiar una plataforma de lugar obligaba a
+## editar GDScript, y un mapa nuevo era imposible sin tocarlo. Ahora los puntos
+## son nodos adentro del nivel, se arrastran en el editor encima del mapa que
+## describen, y el juego los pregunta. Ver [Level].
 
 ## Segundos que faltan para que aparezca el próximo, y un contador para darles
 ## nombre único a los nodos.
@@ -125,6 +96,16 @@ var _tried_ports: Array[int] = []
 ## Quién decide si hay partida, cuándo empieza y cuándo termina. Ver [MatchFlow].
 @onready var match_flow: MatchFlow = $MatchFlow
 
+## El escenario que se está jugando. Ver [Level].
+##
+## Es un hijo instanciado de `main.tscn` y no algo que se cargue en tiempo de
+## ejecución: el mapa viaja adentro del build, igual que antes. Cambiar de mapa
+## en caliente pediría que las dos puntas se pusieran de acuerdo sobre cuál están
+## jugando, y eso es una negociación de red que hoy no existe — el control de
+## versión ya obliga a que cliente y servidor sean el mismo binario, así que
+## mientras el mapa sea parte del binario no pueden diferir.
+@onready var level: Level = $Level
+
 var _spawn_index: int = 0
 
 ## Un servidor dedicado arbitra la partida pero no tiene personaje propio. Es el
@@ -163,11 +144,6 @@ var _stall_tick: int = 0
 func _ready() -> void:
 	# Se fija la identidad del build al arrancar, antes de que haya red.
 	print("[net] build ", GameVersion.full())
-
-	# Cada superficie se tiñe según su material. Es lo que hace que un rincón de goma
-	# —donde los pasos casi no suenan— se pueda reconocer antes de pisarlo: un
-	# material sigiloso invisible no es una mecánica, es una trampa. Ver [Surface].
-	Surface.paint(self)
 
 	_spawner.spawn_function = _spawn_player
 	$PickupSpawner.spawn_function = _spawn_pickup
@@ -927,7 +903,7 @@ func _tick_pickups(delta: float) -> void:
 	for pickup in _pickups.get_children():
 		taken.append(pickup.position)
 
-	var free_points := PICKUP_POINTS.filter(func(p): return not taken.has(p))
+	var free_points := level.pickup_points().filter(func(p): return not taken.has(p))
 	if free_points.is_empty():
 		return
 
@@ -1057,7 +1033,15 @@ func despawn_projectile(projectile_name: String) -> void:
 ## Próximo punto de aparición, rotando entre los disponibles. Lo usa el servidor
 ## tanto al entrar un jugador como al respawnearlo después de morir.
 func pick_spawn_point() -> Vector2:
-	var point := SPAWN_POINTS[_spawn_index % SPAWN_POINTS.size()]
+	# Un nivel sin puntos no puede pasar de la advertencia del editor, pero si
+	# pasara, devolver el origen deja a todos encimados en una esquina en vez de
+	# tumbar el servidor con una división por cero.
+	var points := level.spawn_points()
+	if points.is_empty():
+		push_error("[level] el escenario no tiene puntos de aparición")
+		return Vector2.ZERO
+
+	var point := points[_spawn_index % points.size()]
 	_spawn_index += 1
 	return point
 

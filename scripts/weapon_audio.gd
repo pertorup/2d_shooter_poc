@@ -85,8 +85,37 @@ const EXPLOSION := &"explosion"
 ## calcula una sola vez, al nacer el sonido: son 200 ms, no una sirena. Los loops sí
 ## lo recalculan por cuadro, porque justamente lo que hacen es cambiar de altura (ver
 ## `jetpack_rig.gd`).
+##
+## [b]Es una estimación a ciegas y ya no está sola.[/b] Supone que una diferencia de
+## altura implica un piso en el medio, que era lo único que se podía suponer sin
+## consultar el escenario. [method occlusion] ahora lo mide, y las dos no se suman:
+## ver [method muffle_db].
 const VERTICAL_DB_PER_100PX: float = 2.2
 const VERTICAL_MAX_DB: float = 14.0
+
+## Cuánto se apaga un sonido que tiene el escenario en el medio, y con cuántos
+## rayos se mide.
+##
+## [b]Es lo que vuelve audible la forma del mapa.[/b] Hasta acá un sonido llegaba
+## igual de claro a través de una pared que por un pasillo abierto: la distancia era
+## lo único que contaba, así que la geometría no cambiaba nada de lo que se escucha.
+## Con esto, un tiroteo detrás de una pared se oye tapado y uno en el mismo pasillo
+## se oye limpio — y la diferencia entre las dos cosas dice dónde está el otro. Es
+## la contraparte de la sombra: el mismo bloque que te esconde, te tapa.
+##
+## [b]Tres rayos y no uno, porque uno es una llave de luz.[/b] Con una sola consulta
+## el sonido se apaga y se prende de golpe cuando alguien asoma en una esquina, y ese
+## salto se escucha como un error. Los rayos van separados perpendicularmente a la
+## línea oyente-sonido, así que asomarse pasa por estados intermedios como en la
+## realidad. [constant OCCLUSION_SPREAD] es medio cuerpo: menos que eso y los tres
+## rayos ven siempre lo mismo.
+##
+## Es **de cliente**, igual que la sombra: se mide desde la cámara encendida y no
+## viaja por la red. Que uno escuche algo y el otro no todavía no cambia lo que el
+## servidor sabe.
+const OCCLUSION_RAYS: int = 3
+const OCCLUSION_SPREAD: float = 26.0
+const OCCLUSION_MAX_DB: float = 11.0
 
 ## [b]La mezcla entre sonidos de una misma categoría no se hace acá.[/b] Que un
 ## cargador entrando pese más que un roce de tela, o que la SMG pese menos por
@@ -167,7 +196,7 @@ static func play(
 
 	var voice := AudioStreamPlayer2D.new()
 	voice.stream = stream
-	voice.volume_db = float(mix["volume_db"]) + extra_db + vertical_db(parent, at)
+	voice.volume_db = float(mix["volume_db"]) + extra_db + muffle_db(parent, at)
 	voice.pitch_scale = _detuned(1.0 if own != null else _pitch(def))
 	voice.max_distance = mix["max_distance"]
 	voice.attenuation = mix["attenuation"]
@@ -231,6 +260,64 @@ static func vertical_db(context: Node, at: Vector2) -> float:
 
 	var drop := absf(at.y - camera.get_screen_center_position().y)
 	return -minf(VERTICAL_MAX_DB, drop / 100.0 * VERTICAL_DB_PER_100PX)
+
+
+## Qué fracción del escenario hay entre el oyente y [param at], de 0 a 1.
+##
+## Devuelve 0 sin cámara —un servidor dedicado no tiene ninguna— igual que
+## [method vertical_db]: acá nadie escucha, así que no hay nada que tapar.
+static func occlusion(context: Node, at: Vector2) -> float:
+	if context == null or not context.is_inside_tree():
+		return 0.0
+
+	var camera := context.get_viewport().get_camera_2d()
+	if camera == null:
+		return 0.0
+
+	var ear := camera.get_screen_center_position()
+	var line := at - ear
+	if line.length_squared() < 1.0:
+		return 0.0
+
+	# Perpendicular a la línea y no vertical fijo: asomarse por el costado de una
+	# columna y asomarse por el borde de una plataforma tienen que medirse igual.
+	var side := line.orthogonal().normalized() * OCCLUSION_SPREAD
+	var space := context.get_viewport().find_world_2d().direct_space_state
+
+	var blocked := 0
+	for i in range(OCCLUSION_RAYS):
+		var spread := 0.0
+		if OCCLUSION_RAYS > 1:
+			spread = float(i) / float(OCCLUSION_RAYS - 1) * 2.0 - 1.0
+
+		var offset := side * spread
+		var query := PhysicsRayQueryParameters2D.create(ear + offset, at + offset)
+		query.collide_with_areas = false
+		query.collide_with_bodies = true
+		query.collision_mask = Surface.WORLD_LAYER
+
+		if not space.intersect_ray(query).is_empty():
+			blocked += 1
+
+	return float(blocked) / float(OCCLUSION_RAYS)
+
+
+## Cuánto se apaga un sonido en [param at] por tener algo en el medio. Siempre
+## negativo o cero.
+##
+## [b]Las dos penalizaciones no se suman, se toma la más fuerte.[/b] Miden el mismo
+## fenómeno —que haya algo macizo entre uno y el sonido— y sumarlas contaría dos
+## veces una sola pared. La vertical es la estimación vieja y a ciegas: supone que
+## una diferencia de altura implica un piso de hormigón en el medio. La oclusión lo
+## mide de verdad. Tomar el mínimo hace que la nueva solo pueda corregir hacia
+## donde la vieja no veía —el plano horizontal— y que nada suene más tapado que
+## antes.
+##
+## Por eso mismo un hueco vertical abierto ahora se escucha claro: no hay piso en el
+## medio, y la penalización vertical sola lo apagaba igual. Eso es una mejora, no
+## una regresión — el mapa suena como se ve.
+static func muffle_db(context: Node, at: Vector2) -> float:
+	return minf(vertical_db(context, at), -OCCLUSION_MAX_DB * occlusion(context, at))
 
 
 ## Si este proceso tiene con qué sonar.

@@ -9,7 +9,7 @@ extends SceneTree
 
 const Parts := preload("res://scripts/body_parts.gd")
 
-## Las mismas de scenes/main.tscn.
+## Las mismas de scenes/levels/arena_01.tscn.
 const PLATFORM_SIZE := Vector2(240, 24)
 const WORLD_LAYER: int = 1
 

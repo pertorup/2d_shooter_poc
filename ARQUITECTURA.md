@@ -535,6 +535,63 @@ es la mejor información del tiroteo, porque llega sin tener que estar mirándol
 servidor dedicado no carga un solo byte — los archivos se cargan la primera vez que
 se piden y quien pide es una señal que solo se conecta en un proceso que dibuja.
 
+### "¿Hay pantalla?" no es "¿hay alguien mirando?"
+
+Nueve guardias distintas preguntaban `DisplayServer.get_name() == "headless"` para
+decidir si dibujar, tirar casquillos o hacer sonar algo. Es la pregunta equivocada:
+**un servidor dedicado arrancado sin `--headless` tiene pantalla y no tiene a nadie**,
+así que pasaba todas esas guardias y se ponía a resolver poses con IK, tirar
+casquillos, castear rayos de pisada y crear nodos de audio para los seis jugadores de
+la partida. Medido en esa configuración: 26 nodos de audio en 14 segundos, más el
+`_process` completo del rig por jugador y por cuadro.
+
+En esta máquina eso no se nota. En la instancia donde corre el servidor —una
+E2.1.Micro burstable a la que el hipervisor le saca hasta el 75% de la CPU bajo carga
+sostenida— es exactamente la clase de costo que separa llegar a los 60 ticks de no
+llegar, y no llegar se ve como personajes entrecortados y balas que doblan, sin un
+solo error en el log.
+
+Ahora la pregunta está en un solo lugar, [Presentation], y es la correcta: headless
+**o** `--dedicated`. Se le pregunta a la línea de comandos y no a un estado del juego
+porque lo consultan cosas que corren antes, después y fuera de `Game` —el banco de
+sonido es estático, el rig se inicializa solo—, y la línea de comandos es la misma en
+el primer cuadro que en el último.
+
+Lo importante de fondo: el comando documentado para la nube lleva `--headless`, pero
+eso vive en un archivo de systemd **en el servidor**, fuera de este repo y de todo
+chequeo. Un juego no puede depender de que una bandera esté puesta en un archivo que
+nadie mira.
+
+### Un interruptor para poder bisecar en producción
+
+`--sin-efectos` en el cliente apaga **toda** la capa que agregó el sonido y la
+recarga —audio entero, pisadas, animación de recarga, cargador que cae, temblor de
+los golpes, fuego del jetpack— y deja intacto todo lo anterior: fogonazo, casquillo,
+explosión, pose de carrera.
+
+Existe por una razón concreta: cuando algo se rompe **solo en red** después de un
+deploy, lo más caro no es arreglarlo, es no saber en qué mitad buscar. Bisecar en
+producción son dos exportaciones y dos reinicios del servicio, y el cliente tiene
+que coincidir en versión con el servidor. Con esto, el mismo binario corre con y sin
+la capa nueva:
+
+```
+PlatformerTest.exe -- --client <ip> --sin-efectos
+```
+
+Si el problema sigue, la capa nueva está exonerada y hay que buscar en la
+simulación o en el servidor. Si desaparece, está acotado a seis puntos de entrada.
+Es una bandera de diagnóstico y no una opción del juego, y por eso no está en
+`game_config.json`: nadie querría jugar así.
+
+### El ritmo del servidor va en el log
+
+`netcheck` ahora imprime `ritmo 59.9/60` y, si el regulador bajó el cupo,
+`cupo_bots=N`. El regulador ya medía el ritmo cada dos segundos, pero solo hablaba
+cuando bajaba el cupo: un servidor oscilando entre 54 y 58 ticks/s —que es donde el
+juego se siente peor, porque se atrasa del reloj compartido sin que nadie saque
+bots— no dejaba ni una línea. "El juego anda mal" no es un dato; `ritmo 55.2/60` sí.
+
 ### El escenario tiene materiales, y el sonido los usa
 
 `surface.gd` es la única definición de qué material tiene cada superficie, y la
@@ -554,11 +611,46 @@ alrededor de un tercio del volumen percibido, o sea que pisar goma no es "un poc
 silencioso" sino acercarse sin que te escuchen. Un material sigiloso que resta 3 dB
 no cambia ninguna decisión, y entonces no es un material, es decoración.
 
-**Y por eso mismo se ve.** `Surface.paint` corre al arrancar el nivel y corre el
-color de cada superficie hacia el de su material. Un rincón donde los pasos casi no
-suenan tiene que poder reconocerse **antes** de pisarlo: un material sigiloso
-invisible no es una mecánica, es una trampa. Es una decisión de diseño y se apaga
-poniendo `TINT_STRENGTH` en 0 — el sonido sigue funcionando igual.
+**Y por eso mismo se ve.** Cada bloque corre su color hacia el de su material con
+`Surface.tinted`, en su propio `_draw`. Un rincón donde los pasos casi no suenan
+tiene que poder reconocerse **antes** de pisarlo: un material sigiloso invisible no
+es una mecánica, es una trampa. Como el teñido pasa por el dibujo y no por una
+pasada al arrancar la partida, el material se ve también mientras se diseña el
+mapa. Es una decisión de diseño y se apaga poniendo `TINT_STRENGTH` en 0 — el
+sonido sigue funcionando igual.
+
+### El escenario también tapa el sonido
+
+Hasta acá un disparo llegaba igual de claro a través de una pared que por un pasillo
+abierto: lo único que contaba era la distancia, así que la forma del mapa no
+cambiaba nada de lo que se escucha. `WeaponAudio.occlusion` tira rayos del oyente
+—la cámara encendida— al lugar del sonido y mide qué fracción del camino tiene
+escenario adelante; con el camino tapado del todo el sonido pierde 11 dB.
+
+Es la contraparte de la sombra: **el mismo bloque que te esconde, te tapa.** Y es lo
+que convierte a la geometría en información: la diferencia entre un tiroteo que llega
+limpio y uno que llega apagado dice dónde está el otro sin verlo.
+
+**Son tres rayos y no uno, porque uno es una llave de luz.** Con una sola consulta el
+sonido se apaga y se prende de golpe cuando alguien asoma en una esquina, y ese salto
+se escucha como un error. Los tres van separados perpendicularmente a la línea
+oyente-sonido —medio cuerpo— así que asomarse pasa por estados intermedios.
+
+**La penalización vertical y la oclusión no se suman: se toma la más fuerte.** Miden
+el mismo fenómeno, que haya algo macizo en el medio, y sumarlas contaría dos veces
+una sola pared. La vertical era la estimación a ciegas: suponía que una diferencia de
+altura implica un piso de hormigón, que era lo único que se podía suponer sin
+consultar el escenario. Tomar el mínimo hace que la nueva solo pueda corregir donde
+la vieja no veía —el plano horizontal— y que nada suene más tapado que antes.
+
+Efecto lateral y deseado: un hueco vertical abierto ahora se escucha claro. No hay
+piso en el medio, y la penalización vertical sola lo apagaba igual.
+
+Nada de esto viaja por la red. Se mide desde la cámara de cada máquina, un servidor
+dedicado no tiene ninguna y ahí devuelve cero sin consultar la física. Lo comprueba
+`check_hearing.gd`, que es la prueba que separa "suena" de "suena distinto según
+dónde estés": si la oclusión diera cero con una pared en el medio, la mecánica no
+existiría por más que el banco de sonidos midiera perfecto.
 
 **Las balas contra un cuerpo no suenan, y no hay un `if` que lo diga.** El impacto
 contra el escenario y el impacto contra un jugador son dos ramas distintas de
@@ -719,6 +811,158 @@ y que sea cierto.
 
 ---
 
+## Escenarios
+
+Un escenario es un archivo propio bajo `scenes/levels/`, con `scripts/level.gd`
+puesto en la raíz. `main.tscn` lo instancia como el hijo `Level` y no contiene
+nada de geometría: le quedan la UI, los spawners, `Projectiles` y `MatchFlow`.
+Para hacer un mapa nuevo se duplica el archivo del nivel y se cambia el que está
+instanciado.
+
+Antes todo esto vivía junto en `main.tscn` —geometría, luces, UI y lógica de
+sesión en un solo archivo de 559 líneas— y los puntos de aparición eran dos
+listas de constantes en `game.gd`. No había dónde poner un segundo mapa, y mover
+una plataforma obligaba a editar GDScript para que los puntos la siguieran.
+
+### El contrato
+
+El juego no busca nodos sueltos por la escena: le pregunta al nivel.
+
+| El nivel expone | Lo consume |
+|---|---|
+| `spawn_points()` | `Game.pick_spawn_point`, al entrar y al reaparecer |
+| `pickup_points()` | `Game._tick_pickups`, para sortear dónde sale un jetpack |
+| `ladders()` | `Player._collect_ladders` |
+
+Cada uno lee los hijos de un contenedor del nivel: `SpawnPoints`, `PickupPoints`
+y `Ladders`, más `Geometry` para los cuerpos estáticos. Faltar un contenedor no
+es un error —un mapa sin escaleras no tiene `Ladders`— salvo los puntos de
+aparición, que sin ellos no puede entrar nadie.
+
+**Son contenedores y no grupos porque el orden importa.** Los puntos de aparición
+se reparten en orden de llegada alternando entre extremos del mapa, para que dos
+jugadores que entran juntos no aparezcan encimados. `get_nodes_in_group` no
+garantiza el orden de la escena; los hijos de un nodo sí.
+
+### Las piezas
+
+La geometría no se arma con nodos sueltos: cada cuerpo es una instancia de
+`scenes/pieces/block.tscn`, un rectángulo macizo con tres propiedades —`size`,
+`surface` y `base_color`— de las que sale todo lo demás.
+
+**Es una sola pieza y no cuatro.** El suelo, las paredes y las doce plataformas
+son el mismo rectángulo con distinta medida. Lo que los distingue es el material
+y el largo, y eso son propiedades, no tipos de nodo. Una plataforma atravesable
+va a ser un `bool` más, no una escena aparte.
+
+Antes cada plataforma se editaba dos veces: el `RectangleShape2D` de la colisión
+y un `ColorRect` gemelo con los mismos números escritos a mano y con el signo
+cambiado. Nada obligaba a que coincidieran, así que una plataforma podía verse
+donde no estaba y nadie se enteraba hasta jugar.
+
+**Lo generado no se guarda en el archivo.** La colisión se crea por código y se
+agrega *sin owner*, que es como se le dice a Godot que no la serialice; el dibujo
+va por `_draw()` y no por un `ColorRect`, igual que la escalera. Un bloque en el
+archivo del nivel son tres líneas:
+
+```
+[node name="Platform1" parent="Geometry" instance=ExtResource("3_block")]
+position = Vector2(320, 1000)
+size = Vector2(240, 24)
+surface = "metal"
+```
+
+Eran catorce, repartidas en tres nodos. La diferencia no es de gusto: un mapa que
+entra en una pantalla se revisa en un diff, y uno que no, no.
+
+**El material se elige de una lista, y se ve al elegirlo.** La propiedad `surface`
+escribe la metadata `surface`, que sigue siendo lo único que lee el juego; existe
+para que en el Inspector sea un desplegable en vez de un campo de texto donde una
+errata es un material inexistente que nadie nota. Y el teñido pasó de `Surface.paint`
+—que recorría el nivel al arrancar la partida— a `Surface.tinted`, que cada bloque
+aplica en su `_draw`: el mapa se ve en el editor con los colores con los que se va a
+jugar, que es la única forma honesta de elegir una paleta.
+
+### La sombra, y por qué el oclusor no va donde uno cree
+
+Cada bloque genera también su `LightOccluder2D`, así que las luces del nivel
+—todas con `shadow_enabled`— proyectan la silueta de la geometría. Es lo que
+convierte la penumbra en escondites: antes el `CanvasModulate` era un filtro de
+color parejo y no había un solo lugar del mapa donde no te vieran.
+
+**El oclusor no se apoya encima del bloque sino sobre su base**, y eso no es un
+detalle de gusto. Las sombras 2D de Godot no saben de caras: un oclusor que cubre
+el dibujo mete al dibujo entero adentro de su propia sombra. Puesto de la manera
+obvia, medido sobre capturas del juego:
+
+| | contraste plataforma / fondo | luma metal | luma concreto |
+|---|---|---|---|
+| Sin sombras | 17,8x | 182 | 123 |
+| Oclusor encima del bloque | 4,0x | 41 | 35 |
+| Oclusor apoyado en la base | 15,4x | 158 | 123 |
+
+La fila del medio es el escenario entero convertido en siluetas: las plataformas
+casi no se despegaban del fondo y los dos materiales dejaban de distinguirse, o
+sea que la pieza perdía justo lo que existe para mostrar.
+
+La regla que lo arregla es una sola línea y se lee sola: **un bloque chato es un
+piso y uno parado es una pared, y no se iluminan igual.** Al piso la luz le llega
+por arriba, así que el oclusor baja hasta apoyarse en su base: la superficie queda
+iluminada y la sombra arranca exactamente en el canto de abajo, que es donde
+arrancaría de verdad. A la pared la luz le llega de costado y las dos caras
+verticales están expuestas, así que correrla sería elegir una: proyecta su
+silueta entera. La **forma** del oclusor sigue siendo la de la colisión —una
+sombra que no es la pieza es un escondite que no existe— y lo único que cambia es
+dónde se apoya. `check_pieces.gd` comprueba las dos cosas.
+
+Nada de esto viaja por la red. Cada máquina calcula sus sombras para su propia
+pantalla; que uno vea un rincón y el otro no todavía no cambia lo que el servidor
+sabe. Eso es fog of war y va aparte.
+
+### Plataformas atravesables
+
+`one_way` es una casilla del bloque. Lo resuelve el servidor de física con la
+normal de la forma, a partir de la posición y la velocidad del tick que se está
+simulando: es la misma cuenta en las dos puntas y **no agrega estado de
+rollback**, que es lo que la hace segura de encender.
+
+**Bajarse a propósito sí lo agregaría.** Haría falta recordar por cuántos ticks
+este jugador ignora esta plataforma, y ese contador tendría que ser estado de
+rollback o cliente y servidor no coincidirían sobre si el cuerpo la atravesó.
+Mientras eso no exista se desciende por el borde o por una escalera, que es una
+regla completa y jugable, no una a medias.
+
+Ninguna plataforma del mapa actual la tiene encendida: cambiar por dónde se pasa
+es una decisión de diseño, no un efecto lateral de un refactor.
+
+### La regla de diseño se ve mientras se diseña
+
+`Level._get_configuration_warnings` avisa en el editor cuando un punto de objeto
+queda tan cerca de uno de aparición que reaparecer ahí equivale a levantarlo. El
+número no es de gusto: son los medios anchos sumados de las dos cajas que se
+tocarían, 38 x 48 px.
+
+Esto ya estaba comprobado, pero en `check_jetpack.gd` y **por igualdad exacta**:
+dos puntos separados por un píxel pasaban la prueba y se comían el objeto igual.
+Un error de diseño de mapa se corrige mirando el mapa, así que el aviso vale más
+al lado del nodo que en una consola media hora después. Godot no recalcula esas
+advertencias cuando se arrastra un hijo, así que el nivel se las pide él mismo
+comparando una huella de los puntos, solo en el editor.
+
+### Por qué el mapa no se elige en tiempo de ejecución
+
+El nivel es un hijo instanciado y viaja adentro del binario. Un selector de mapas
+pediría que las dos puntas se pusieran de acuerdo sobre cuál están jugando, y esa
+negociación no existe: haría falta que el mapa viajara en el saludo, al lado de
+la versión (ver *Chequeo de versión*). Mientras el mapa sea parte del binario no
+pueden diferir, porque el control de versión ya obliga a que cliente y servidor
+sean el mismo build.
+
+Nada de esto toca la simulación: la geometría estática se resuelve por raycast
+igual que antes y ningún cuerpo del escenario cambió de posición.
+
+---
+
 ## Escaleras
 
 Zonas verticales, **sin cuerpo de física**: por eso se puede pasar corriendo por
@@ -840,6 +1084,151 @@ el que está usando el servidor para decidir.
 
 Al volver, los cargadores se llenan solos. Lo hace cada máquina al ver la
 transición de `dead`, sin un mensaje aparte.
+
+---
+
+## Ciclo de vida de una partida
+
+Antes de esto no había partidas: había un mundo. El servidor levantaba el cupo
+de bots al arrancar y los dejaba jugando **para siempre**. Conectarse dos
+semanas después era entrar a una partida en curso con marcadores de miles de
+bajas, sin principio ni final, y la instancia —que es *burstable* y cobra por
+CPU— quemaba 60 ticks por segundo simulando a nadie.
+
+El modelo ahora es el de cualquier shooter con emparejamiento: se pide partida,
+se junta gente en una sala, si no llega nadie más se rellena con bots, se juega
+**desde cero**, y al terminar hay un marcador final. Vive en
+`scripts/match_flow.gd`.
+
+```
+IDLE ──entra alguien──▶ LOBBY ──vence la espera──▶ COUNTDOWN ──▶ LIVE
+ ▲                        │      o se llena de gente                │
+ │                        │                                         │
+ └──────────────── se fue el último ◀──── RESULTS ◀── bajas o tiempo
+```
+
+| Fase | Qué pasa | Plazo |
+|---|---|---|
+| `IDLE` | Cero bots, cero jetpacks, cero balas. El servidor solo escucha. | sin plazo |
+| `LOBBY` | Se juega en calentamiento: se dispara, no se hiere. Todavía sin bots. | `lobby_wait_seconds` |
+| `COUNTDOWN` | Cuenta regresiva a la vista. | `countdown_seconds` |
+| `LIVE` | Partida de verdad, marcador desde cero. | `time_limit_seconds` |
+| `RESULTS` | Marcador final a la vista, y después todos al menú. | `results_seconds` |
+
+Los números están en la sección `match` de `config/game_config.json` y se cambian
+sin recompilar, por la misma razón que el balance de las armas: el ritmo de una
+partida se ajusta jugando.
+
+### El plazo viaja como un tick, no como un contador
+
+El servidor anuncia **una sola vez** "esta fase termina en el tick 45.120", y
+cada máquina deriva su reloj de `NetworkTime.tick`, que ya está sincronizado.
+Mandar los segundos restantes cada tick sería tráfico constante para un número
+que todos pueden calcular solos, y encima parpadearía distinto en cada pantalla.
+
+Como los avisos de fase son eventos puntuales, el que entra tarde se los perdió:
+`push_to_peer()` le pone la fase al día en el handshake, al lado de `Tuning`.
+
+### Se resetea el estado, no se recrean los jugadores
+
+Es la decisión de diseño que más cuesta y la que menos se ve.
+
+Lo natural para "empezar de cero" es destruir todos los personajes y volver a
+crearlos. **No se puede.** Crear y liberar un `Player` en caliente es el caso que
+ya cerraba clientes de golpe: `RollbackSynchronizer` conecta sus señales de forma
+diferida (`_connect_signals.call_deferred()` después de `await
+NetworkTime.after_sync`) y las desconecta sin condición en `_exit_tree()`, así
+que un nodo que entra y sale del árbol antes de que corra el diferido intenta
+desconectar lo que nunca conectó. Está medido en el comentario de
+`_submit_version`: 2 de cada 4 conexiones caían así con **un solo** bot. Hacerlo
+con la partida entera a la vez es ese bug multiplicado por el cupo.
+
+Entonces: los bots sí se destruyen (son del servidor y nadie los está mirando en
+ese instante), y a las personas se les resetea el estado **en su lugar**, con
+`Player.reset_for_match()`.
+
+Eso obliga a respetar el reparto de estado de siempre. `kills`, `health`, `dead`,
+`respawn_tick` y `weapon_index` van por `StateSynchronizer` y se pueden escribir
+desde afuera del tick. La posición y el jetpack **no**: son estado de rollback y
+quedarían revertidos por la próxima corrección. Se agendan por el mismo camino
+que la muerte —`_respawn_to`, que `_rollback_tick` aplica— y esa rama ya se lleva
+puesto el jetpack, que es justo lo que hace falta.
+
+### Los historiales por tick tampoco sobreviven
+
+`_history_positions`, `_history_aims` y `_sim_positions` guardan dónde estuvo y
+hacia dónde apuntaba cada personaje en los últimos 128 ticks, y son lo que usa el
+servidor para resolver un disparo contra el pasado. Si no se vacían al arrancar,
+**el primer tiro de la partida nueva se puede resolver contra una posición de la
+anterior**: el jugador ya está en su punto de aparición y el servidor todavía
+cree que estaba del otro lado del mapa.
+
+Se limpian en `Player.on_match_started()`, que corre en **todas** las máquinas
+—disparado por el cambio de fase, no por un RPC propio— porque el cliente
+mantiene los mismos anillos para el origen y la dirección de sus propias balas.
+
+### Lo que no se puede hacer: reiniciar `NetworkTime`
+
+El camino obvio para "empezar de cero" es parar y arrancar el reloj de red entre
+partidas. **`NetworkTime.start()` hace `_tick = 0`**, y el repo tiene nueve
+estructuras indexadas o comparadas contra ese contador: los tres anillos de
+historial de cada jugador, `respawn_tick`, `fired_ticks` / `reload_ends` /
+`last_event_tick` del arma, `compensation_tick` de la bala, `_last_sync_tick`,
+`_trigger_tick`, `_next_retarget` y `_reverse_until` del bot, `_stall_tick` y
+`_health_tick`.
+
+Con el reloj de vuelta en 0 y esos valores en el orden de 10⁶, `position_at_tick()`
+no encuentra el casillero y **devuelve la posición actual**: la compensación de
+lag se apaga en silencio. Y `tick >= respawn_tick` es falso durante horas, o sea
+muertos permanentes.
+
+Por eso el reloj de red es monótono para toda la vida del proceso y el ciclo de
+partida es un estado propio **por encima** del tick. Anotado acá para que nadie
+lo reintente.
+
+### Soltar el peer no es desconectarse
+
+Con una partida que dura para siempre, volver al menú era un camino que casi no
+se recorría. Con un ciclo que termina y devuelve a todos al menú, se recorre en
+cada vuelta — y estaba roto.
+
+netfox llama a `NetworkTime.stop()` desde `on_client_stop`, y esa señal la dispara
+la **caída del servidor**, no el `multiplayer_peer = null` que hace el juego al
+volver al menú o al saltar a otra partida. Sin pararlo a mano, el reloj queda
+activo y el `NetworkTime.start()` de la conexión siguiente contesta
+`ERR_ALREADY_IN_USE` y **no vuelve a sincronizar**: el cliente sigue corriendo el
+tick del servidor anterior contra un servidor que va por otro número. Todo lo
+indexado por tick pasa a leer el casillero equivocado.
+
+`_teardown_session()` centraliza eso: libera jugadores, proyectiles **y pickups**
+—que antes se quedaban, y como el despawn los busca por nombre, un jetpack ya
+levantado quedaba dibujado en el piso para siempre— y para el reloj.
+
+### El que llega tarde entra igual
+
+Con un solo puerto y una sola partida por proceso, no dejar entrar a mitad de
+partida significa que un amigo que llega treinta segundos tarde espera diez
+minutos. Entra ocupando el lugar de un bot y con el marcador en cero, que es lo
+que hace Call of Duty. `join_cutoff_seconds` corta la entrada cerca del final:
+entrar para ver el marcador final de otros es peor que esperar.
+
+### Se corta el daño, no el gatillo
+
+En la sala de espera y en la pantalla de resultados se dispara pero no se hiere.
+El fogonazo, el retroceso y el sonido son la mitad de lo que hay para hacer
+mientras se espera, y un arma que no responde se siente rota. Lo único que no
+puede pasar es que el marcador se mueva antes de que la partida empiece.
+
+### El vigilante de ritmo se suspende fuera de la partida
+
+`_watch_tickrate()` compara ticks contra reloj de pared para decidir si la
+máquina da abasto, y baja el cupo de bots cuando no. En una sala de espera el
+servidor hace muchísimo menos trabajo, así que la ventana mediría otra cosa — y
+peor, la transición de fase le mete un pico que lee como sobrecarga: bajaría el
+cupo a cero justo antes de arrancar, y tarda diez segundos en recuperar cada bot.
+Es el mismo falso positivo que ya obligó a inventar `HEALTH_WARMUP_MSEC`, y por
+eso `begin_match()` además resetea `_health_msec` para que el calentamiento
+vuelva a correr.
 
 ---
 
@@ -1003,17 +1392,234 @@ cliente" explícito es infinitamente preferible.
 
 ---
 
+## `is_fresh` no sirve para gatear lo que se agenda desde afuera
+
+Callejón sin salida, recorrido y medido. Está acá para que nadie lo reintente.
+
+`_rollback_tick(delta, tick, is_fresh)` recibe un tercer parámetro que el juego
+ignora. Todo lo que el servidor decide fuera de la simulación —el teletransporte
+del respawn (`_respawn_to`), el jetpack levantado (`_pickup_pending`)— se agenda
+en una bandera y se consume adentro del tick, que es lo correcto: son estado de
+rollback y escribirlos desde afuera queda revertido.
+
+**La observación que parece pedir la guarda es cierta.** El bucle recorre
+`range(from, to)` donde `from` es el tick más viejo que hay que rehacer, así que
+el primer tick que procesa está en el pasado: unos diez con la redundancia
+puesta, y hasta sesenta con jitter. La bandera se consume ahí, o sea que el
+servidor graba y transmite estado de ticks que ya había confirmado.
+
+**Y la guarda igual está mal, porque rompe el jetpack.** El tick fresco es el
+**último** del bucle. Al cuadro siguiente el rollback vuelve a arrancar desde un
+tick anterior, restaura `has_jetpack = false` del historial y re-simula hacia
+adelante — y como la bandera ya se consumió, no se vuelve a aplicar nunca. El
+jetpack se levanta y desaparece en el mismo suspiro.
+
+Medido con servidor dedicado y un cliente real:
+
+```
+[dbg] give_jetpack 414865725 tick=3451
+[dbg] pend 414865725 tick=3451 fresh=true now=3452
+[netcheck] tick=3480 ... 414865725=(252.6, 1115.9) hp=60 ... arma=pistola     <- sin jp=
+```
+
+El código actual funciona por el motivo opuesto al que sugiere la guarda:
+aplicar en el tick **más viejo** hace que el valor se propague por todo el bucle
+y quede grabado en cada tick posterior.
+
+### Cómo se vería bien
+
+No es una guarda, es un cambio de representación: en vez de una bandera de una
+sola vez, guardar **el tick del evento** y aplicarlo siempre que la
+re-simulación pase por él. Eso es idempotente bajo rollback —replayar el mismo
+evento en el mismo tick da el mismo resultado— y no reescribe nada anterior al
+evento. No está hecho, y no se hace sin medir.
+
+### Por qué las pruebas no lo vieron
+
+`check_jetpack` levantaba un **listen server sin clientes**. Ahí netfox rehace
+un solo tick por cuadro: el tick más viejo del bucle y el tick nuevo son el
+mismo, así que los dos caminos pasan. La regresión llegó a producción con las
+trece comprobaciones en verde.
+
+Ahora la prueba fuerza la condición real con dos llamadas, y hacen falta las dos:
+
+```gdscript
+rollback.notify_resimulation_start(desde)   # agranda el rango del bucle
+rollback.mutate(_victim, desde)             # y permite re-simular al personaje
+```
+
+Sin `mutate`, `_can_simulate` contesta "no" para el personaje propio de un listen
+server —no hay input remoto que haga retroceder su tick más viejo— y el bucle
+recorre diez ticks sin tocar a nadie: la prueba pasa con el bug puesto.
+
+Y hay un tercer detalle que también costó una corrida: **el forzado tiene que
+encenderse antes de levantar el jetpack**. Encendido después, el bucle arranca en
+un tick que ya tiene el jetpack grabado, lo restaura, y no rompe nada.
+
+### El interpolador tiene que enterarse de los saltos
+
+`TickInterpolator` interpola la posición entre el tick anterior y el actual en
+cada cuadro de dibujo. Un salto de posición dentro de la simulación —el respawn
+(más de mil píxeles) o el centrado al agarrarse de una escalera (hasta 48 px)— no
+se dibujaba como un corte: se dibujaba como **el cuerpo barriendo el mapa a toda
+velocidad, con la cámara colgada de él**.
+
+netfox trae `teleport()` exactamente para eso y no se estaba llamando en ningún
+lado. Ahora se llama en las dos discontinuidades y en el arranque de partida.
+
+### El anillo de correcciones no puede quedarse ciego
+
+Las ramas de muerte y de respawn de `_rollback_tick` salían antes de
+`_note_resimulation()`, que es lo único que refresca el anillo que detecta
+correcciones. Con tres segundos de espera (180 ticks) contra un anillo de 128, el
+anillo entero se vencía: las primeras correcciones después de volver no se
+detectaban y el salto se mostraba **crudo**, justo en el momento en que el
+personaje vuelve a ser visible y el jugador lo está mirando. Ahora las dos ramas
+lo llaman antes de salir.
+
+---
+
+## Palancas de red que se miden sin recompilar
+
+La regla del proyecto es medir antes y después. El problema era el costo de cada
+medición: recompilar, exportar servidor y cliente, reiniciar el servicio y
+**reenviarle el build al otro jugador**, porque el chequeo de versión rechaza
+clientes distintos. Con ese costo, no se mide.
+
+Estas tres no tocan el protocolo —no cambian qué se manda ni cómo se
+interpreta, solo cuánto y cuándo— así que un cliente con la bandera puesta y otro
+sin ella siguen jugando la misma partida. Viven en `scripts/netcode.gd`.
+
+| Bandera | Qué mueve | De fábrica |
+|---|---|---|
+| `--display-offset N` | Cuántos ticks atrás se dibuja el mundo | 0 |
+| `--input-redundancy N` | Copias de ticks pasados por paquete de input | 10 |
+| `--sin-input-broadcast` | Apaga la difusión del input a todos los peers | encendida |
+
+### `--display-offset`: el buffer de interpolación que faltaba
+
+Con 0 —el valor de fábrica— los personajes ajenos y los bots **no se dibujan
+desde estado confirmado: se extrapolan** hacia adelante con el último input
+conocido. Cada vez que un bot cambia de rumbo sin avisar, la posición inventada
+la desmiente el estado del servidor. Eso es "el bot aparece en otro lado".
+
+Dibujando 2 o 3 ticks atrás (33-50 ms), el estado del servidor tiene tiempo de
+llegar antes de que haga falta, y la mayoría de esas extrapolaciones pasan a ser
+interpolación entre estados confirmados.
+
+**El costo hay que mirarlo de frente:** netfox aplica el retraso a *todo*,
+incluido el personaje propio, así que son 33-50 ms de latencia visual sobre el
+propio input. En un shooter eso se siente. Por eso quedó como medición y no como
+valor nuevo por defecto: hay que jugar las dos y decidir cuál molesta menos.
+
+Separar las dos cosas —presente para el propio, retraso para los ajenos, que es
+lo que hace la industria— requiere un buffer por entidad y no la palanca global
+de netfox. El anillo de 128 ticks que cada `Player` ya mantiene es exactamente el
+dato que haría falta.
+
+### `--sin-input-broadcast`: la palanca de ancho de banda más grande
+
+netfox lo dice en su propia documentación: *"Turning this off is recommended to
+save bandwidth and reduce cheating risks"*. Viene encendido.
+
+Con la difusión encendida, `transmit_input()` hace un `rpc_id` **por cada peer**.
+O sea: cada cliente manda su input una vez por cada otro jugador —relayado por el
+servidor, porque en topología cliente-servidor un RPC entre clientes pasa por el
+medio— y el servidor manda además el input de cada bot a cada cliente. Con el cupo
+en 6 y `input_redundancy` en 10, es el mismo paquete de input multiplicado por
+cincuenta.
+
+**Lo que se pierde es real y hay que decirlo:** sin el input ajeno, el cliente no
+puede extrapolar a los demás y los muestra desde el último estado confirmado. Va
+de la mano de `--display-offset`: apagar la difusión sin dar algo de retraso deja
+a los rivales avanzando sin input y corrigiendo de golpe. La pareja que usa la
+industria es exactamente esa — entidades remotas interpoladas desde estado
+confirmado, con retraso.
+
+### `--input-redundancy`
+
+Está en 10 contra el 3 de fábrica, y CONTEXTO.md ya lo anotaba como puesto "sin
+evidencia de que ayude". Multiplica por diez el tamaño de cada paquete de subida.
+
+Lo que **no** hace, aunque lo parezca, es profundizar el rollback en condiciones
+normales: `_RedundantHistoryEncoder.apply()` solo marca como nuevo lo que no tenía,
+así que con los paquetes llegando bien, únicamente el tick más reciente es nuevo.
+Lo que sí decide es cuántos ticks se recuperan de una pérdida.
+
+---
+
 ## Qué no está hecho
+
+Lo de acá abajo está ordenado por cuánto explica de los síntomas que todavía se
+sienten jugando: personajes que aparecen en otro lado, balas que doblan y tirones.
+Los cuatro primeros salieron de una auditoría del código y están localizados con
+archivo y línea, pero **ninguno está medido**, que es la diferencia entre un
+hallazgo y una mejora.
+
+**`dead` gatea la simulación y no es estado de rollback.** `dead` viaja por
+`StateSynchronizer`, que lo aplica con el último valor recibido sin alinearlo con
+el tick que se está simulando; pero `_rollback_tick` lo usa para decidir si el
+personaje se mueve (`player.gd`, rama `if dead:`). Cada cuadro el cliente
+re-simula ~RTT/2 ticks de pasado con el `dead` de **ahora**: cuando llega la
+noticia de una muerte, los ticks pasados en los que el personaje estaba vivo y en
+movimiento se rehacen congelados. El arreglo no es obvio —moverlo a
+`STATE_PROPERTIES` choca con el motivo por el que la vida no va por rollback, que
+está explicado en *Reparto de estado*— y probablemente necesite
+`NetworkRollback.mutate()`.
+
+**`_crouched` y la caja de colisión no son estado de rollback.** `_resolve_crouch`
+tiene histéresis: `if _crouched and not wanted and not _can_stand_up()`. Y
+`_can_stand_up()` hace `test_move()` con la caja que dejó el último tick
+procesado, no la del tick que se está rehaciendo. El comentario del código admite
+el problema y afirma que no afecta a la posición; la auditoría dice que sí, porque
+la postura también elige `top_speed` en `_apply_movement`. Se resuelve con una
+propiedad pública `crouched` con setter que reaplique la forma, agregada a
+`STATE_PROPERTIES`.
+
+**`input.jump` es de flanco y la predicción del servidor lo repite.** Cuando falta
+el input de un tick, netfox devuelve el **snapshot completo** del último input
+conocido —`jump = true` incluido— y con `enable_prediction` el servidor lo
+re-aplica en cada tick predicho hasta que llegue el paquete siguiente. En el
+cliente el flanco dura un tick. Si en esa ventana el cuerpo toca piso, el servidor
+salta y el cliente no: dos trayectorias verticales distintas para el mismo input.
+El arreglo es anular las señales de flanco en los ticks predichos
+(`_rollback.is_predicting()`), y vale también para `shoot`.
+
+**La cámara cuelga de `Visuals`, así que se lleva puesto el desfasaje entero.**
+`_visuals.position = _visual_error` mueve todo lo que cuelga de `Visuals`, y ahí
+adentro está la `Camera2D`. Con el techo de 320 px y una reabsorción de hasta
+900 px/s, una ráfaga de correcciones desplaza **el encuadre** y después lo barre
+de vuelta: el escenario, los rivales y las balas se deslizan en pantalla sin que
+nadie los haya movido. Eso es lo que mide `_diag_world_max`. Se arregla colgando
+la cámara del `CharacterBody2D` en vez de de `Visuals`, o dándole una fracción
+chica del error.
+
+**Fuga en `NetworkWeapon._projectiles`.** El addon guarda una entrada por cada
+disparo **aceptado** y solo borra los rechazados. Cada `Player` tiene su propio
+`Weapon`, y en un servidor dedicado los nodos de los bots viven lo que viva el
+proceso. Con el ciclo de partida esto ya no crece indefinidamente —los bots se
+destruyen al terminar cada partida— pero el diccionario de una persona sigue
+creciendo mientras juega. Se barre desde `weapon.gd` purgando las claves cuyo
+proyectil ya no es válido.
 
 **Corrección por umbral.** Hoy se corrige siempre, por chica que sea la
 diferencia. Los shooters comerciales ignoran errores por debajo de un umbral.
 Es la otra mitad de lo que hace que Apex se sienta como se siente.
 
-**Interpolación de entidades remotas con buffer.** Los rivales se muestran con
-la predicción de netfox, no con un buffer de interpolación de retraso fijo.
+**Interpolación de entidades remotas con buffer, separada del jugador propio.**
+`--display-offset` (ver *Palancas de red*) ya permite dibujar el mundo N ticks
+atrás, pero netfox aplica ese retraso a todo, incluido el personaje propio. Lo que
+falta es hacerlo **solo** para los ajenos, que es lo que hace la industria. El
+anillo de 128 ticks que cada `Player` ya mantiene es el dato que haría falta.
 
 **Reconexión.** Si se corta, el cliente vuelve al menú y hay que reconectar a
 mano.
+
+**Emparejamiento de verdad.** El sistema de partidas hermanas por puerto existe
+(`_sibling_ports`, `_match_full`, `_hop_to_sibling`) pero en producción
+`match_ports` es `[9000]`, o sea que la lista de alternativas sale siempre vacía y
+"partida llena" es un callejón sin salida que devuelve al menú. Recién tiene
+sentido con una máquina que aguante más de una partida.
 
 **Anti-cheat más allá de lo estructural.** El servidor valida input, cadencia y
 distancia, pero no hay detección de patrones.

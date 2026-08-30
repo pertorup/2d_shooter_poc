@@ -167,7 +167,7 @@ func _process(delta: float) -> void:
 	# fundido lineal se oye como que salta al principio y se arrastra al final.
 	_fire.volume_db = (
 		lerpf(SILENCE_DB, FIRE_VOLUME_DB, _fire_level)
-		+ AUDIO.vertical_db(self, global_position)
+		+ AUDIO.muffle_db(self, global_position)
 	)
 
 

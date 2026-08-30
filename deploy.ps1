@@ -38,9 +38,25 @@ Write-Host "Desplegando version $version" -ForegroundColor Green
 # exportado salvo que se los incluya a mano, y un script se compila siempre.
 $buildId = (Get-Date).ToUniversalTime().ToString("yyyyMMdd-HHmmss")
 $buildFile = Join-Path $proj "scripts\build_id.gd"
-$original = Get-Content $buildFile -Raw
-($original -replace 'const ID := "[^"]*"', "const ID := `"$buildId`"") |
-    Set-Content -Path $buildFile -Encoding UTF8 -NoNewline
+# Se fija la codificacion en las DOS puntas, y no es prolijidad: sin la de
+# lectura, Get-Content interpreta el archivo como ANSI y al escribirlo lo vuelve a
+# codificar como UTF-8, asi que cada deploy corrompia un poco mas los acentos de
+# los comentarios ("exportacion" -> "exportaciA³n" -> "exportaciAƒA³n"). Se
+# encontro despues de tres deploys, con el archivo ya ilegible. El const ID es
+# ASCII y nunca se rompio, asi que el juego seguia funcionando: por eso pudo pasar
+# tanto tiempo sin que se note.
+#
+# [!] Se usa .NET y no Get-Content/Set-Content porque este script tiene que correr
+# en Windows PowerShell 5.1, que es el que trae Windows y el que se abre por
+# defecto. El valor "utf8NoBOM" de -Encoding **solo existe en PowerShell 7**: en
+# 5.1 el deploy aborta antes de exportar nada con "No se puede hacer coincidir el
+# nombre de identificador utf8NoBOM". Y el "UTF8" que si acepta 5.1 escribe BOM,
+# que es lo que hay que evitar. WriteAllText con UTF8Encoding($false) da UTF-8 sin
+# BOM en las dos versiones, y ademas no agrega salto de linea final, que es lo que
+# hacia -NoNewline.
+$original = [System.IO.File]::ReadAllText($buildFile)
+$actualizado = $original -replace 'const ID := "[^"]*"', "const ID := `"$buildId`""
+[System.IO.File]::WriteAllText($buildFile, $actualizado, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "Build $version+$buildId" -ForegroundColor Green
 
 Paso "Exportando servidor Linux"

@@ -200,7 +200,7 @@ func _check_input_semantics() -> void:
 
 ## Pone al jugador al pie de una escalera de verdad del mapa y le aprieta W.
 func _start_climbing() -> void:
-	var ladders: Array = _game.get_node("Ladders").get_children()
+	var ladders: Array = _game.level.ladders()
 	var rect: Rect2 = ladders[0].grab_rect()
 	print("Escalera del mapa: %s" % rect)
 

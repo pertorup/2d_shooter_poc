@@ -234,7 +234,7 @@ func _check_pickup() -> void:
 		return
 
 	var pickup: Node = _pickups().get_child(0)
-	var known: Array = _game.PICKUP_POINTS
+	var known: Array = _game.level.pickup_points()
 	_check(known.has(pickup.position),
 		"apareció en un punto del mapa previsto (%s)" % pickup.position)
 
@@ -244,7 +244,7 @@ func _check_pickup() -> void:
 	# solo al respawnear, sin haberlo ido a buscar.
 	var choques: Array = []
 	for punto in known:
-		if _game.SPAWN_POINTS.has(punto):
+		if _game.level.spawn_points().has(punto):
 			choques.append(str(punto))
 
 	_check(choques.is_empty(), "ningún punto de aparición coincide con uno de respawn%s" % (

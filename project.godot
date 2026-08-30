@@ -96,6 +96,11 @@ aim_cw={
 
 time/tickrate=60
 rollback/input_redundancy=10
+autoconnect/enabled=false
+autoconnect/host="127.0.0.1"
+autoconnect/port=9999
+autoconnect/simulated_latency_ms=45
+autoconnect/simulated_packet_loss_chance=1.0
 
 [physics]
 
