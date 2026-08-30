@@ -97,6 +97,24 @@ const STRUCTURE: Color = Color(0.22745098, 0.2784314, 0.3372549, 1)
 		casts_shadow = value
 		_apply()
 
+## Si además de frenar cuerpos esconde a quien esté detrás.
+##
+## [b]Encendido por omisión y apagado en las plataformas.[/b] Una pared tapa: es lo
+## que uno entiende por esconderse. Un piso no, aunque frene una bala igual —que a
+## un rival no se lo vea porque hay un entrepiso en el medio se lee como una falla
+## del juego, no como una posición. La diferencia no la puede adivinar el código
+## mirando la medida, porque una plataforma gruesa y una pared baja se parecen
+## demasiado; la decide quien diseña el mapa, pieza por pieza.
+##
+## No cambia con qué choca nada: agrega el cuerpo a [constant Surface.SIGHT_LAYER],
+## que es la única capa que mira la vista. Las balas, los pies y el sonido siguen
+## preguntándole a [constant Surface.WORLD_LAYER] igual que antes, así que apagar
+## esto no vuelve a la pieza atravesable ni silenciosa.
+@export var blocks_sight: bool = true:
+	set(value):
+		blocks_sight = value
+		_apply()
+
 ## Lo generado. No se guarda en el archivo del nivel: ver la nota de arriba sobre
 ## el owner.
 var _shape: RectangleShape2D
@@ -151,6 +169,10 @@ func _apply() -> void:
 	if _occluder != null:
 		_occluder.visible = casts_shadow
 		_occluder.position = _occluder_offset()
+
+	collision_layer = Surface.WORLD_LAYER
+	if blocks_sight:
+		collision_layer |= Surface.SIGHT_LAYER
 
 	set_meta(Surface.META, surface)
 	queue_redraw()

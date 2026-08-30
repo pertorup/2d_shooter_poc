@@ -75,6 +75,47 @@ static func of(collider: Variant) -> StringName:
 ## el escenario: no hay otra cosa que tenga material.
 const WORLD_LAYER: int = 1
 
+## Capa aparte de lo que además tapa la **vista**.
+##
+## [b]No todo lo que frena un cuerpo esconde a una persona.[/b] Una plataforma para
+## una bala y sostiene un personaje, pero que a alguien no se lo vea porque tiene un
+## piso en el medio se lee como una falla y no como un escondite: esconderse se
+## entiende detrás de una pared, no debajo de un entrepiso. Las paredes están acá y
+## las plataformas no, y lo decide cada pieza (ver `blocks_sight` en `block.gd`).
+##
+## Es la capa 3. La 1 es el escenario y la 2 son los jugadores; esto no cambia con
+## qué choca nada, solo a qué le pregunta la vista.
+const SIGHT_LAYER: int = 4
+
+
+## Si el escenario corta el segmento entre [param from] y [param to].
+##
+## [b]Es la pregunta que hacen el oído y la vista, y es la misma.[/b] Si un disparo
+## llega tapado y si un rival se ve son el mismo cálculo con distinta consecuencia,
+## así que la consulta vive una sola vez y acá, que es donde ya vive el resto de lo
+## que se le pregunta al escenario. Quien llama decide a cuántos puntos tira, contra
+## qué capa y qué hace con el resultado: el oído reparte los rayos a los costados de
+## la línea y le pregunta a todo el escenario, la vista los reparte sobre el cuerpo
+## del otro y solo le pregunta a lo que tapa de verdad ([constant SIGHT_LAYER]).
+##
+## Nunca mira a los jugadores: los cuerpos de los jugadores no
+## tapan ni el sonido ni la vista, que es lo que hace que esconderse **detrás de
+## alguien** no sea una mecánica accidental.
+static func blocks(context: Node, from: Vector2, to: Vector2, mask: int = WORLD_LAYER) -> bool:
+	if context == null or not context.is_inside_tree():
+		return false
+
+	var query := PhysicsRayQueryParameters2D.create(from, to)
+	query.collide_with_areas = false
+	query.collide_with_bodies = true
+	query.collision_mask = mask
+
+	# Se pide por el viewport y no con `get_world_2d()` para que sirva desde
+	# cualquier nodo y no solo desde un Node2D: quien pregunta por la vista es un
+	# nodo suelto colgado de la escena principal.
+	var space := context.get_viewport().find_world_2d().direct_space_state
+	return not space.intersect_ray(query).is_empty()
+
 
 ## El material que hay debajo de [param from], hasta [param length] píxeles.
 ##

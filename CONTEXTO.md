@@ -447,6 +447,11 @@ se arrastra desde el panel de archivos y se le ponen tres cosas en el Inspector.
 |---|---|
 | `size` | ancho y alto; de ahí salen la colisión y el dibujo, ya no se editan aparte |
 | `surface` | `concreto`, `metal`, `madera` o `goma`, de una lista |
+| `blocks_sight` | si esconde a quien esté detrás; apagado en las plataformas |
+
+El nivel además declara su `size`, de donde salen los límites de la cámara. Es lo
+único que hay que tocar para agrandar un mapa: antes estaba escrito a mano en
+`player.tscn` y la cámara frenaba en el medio del nivel nuevo.
 | `base_color` | el color del nivel; `Block.STRUCTURE` para suelo y paredes, y se omite en las plataformas |
 | `one_way` | se atraviesa de abajo hacia arriba y frena por arriba |
 | `casts_shadow` | si tapa la luz; encendido salvo que deje un pasillo entero en negro |
@@ -460,8 +465,23 @@ puesto sin haberlo buscado.
 
 Cada bloque proyecta sombra y las luces del nivel la calculan, así que debajo de
 cada plataforma hay una banda oscura donde esconderse. Y el mismo bloque **tapa el
-sonido**: un disparo detrás de una pared llega 11 dB más apagado que uno en el
-mismo pasillo, así que la geometría que dibujás también decide qué se escucha. **Ninguna plataforma del
+sonido y la vista**: un disparo detrás de una pared llega 11 dB más apagado, y al
+rival que está detrás no lo ves — queda su silueta en la última posición conocida
+por 350 ms. La geometría que dibujás decide qué se ve y qué se escucha.
+
+Y **la oscuridad esconde, pero solo a distancia**: a un rival lejos de toda
+lámpara no se lo ve, y alejarse de una lo va borrando de a poco — al que tenés al
+lado se lo ve siempre, esté como esté la luz. Las zonas oscuras no se dibujan aparte,
+son las que dejan las lámparas del nivel contando las sombras, así que **mover una
+lámpara mueve un escondite** — iluminar un rincón es cerrarlo. Es la propiedad del
+mapa que más cambia el juego por píxel movido.
+
+Una plataforma **no** esconde a nadie aunque frene balas: es la casilla
+`blocks_sight` de la pieza, apagada en las doce plataformas y encendida en el suelo
+y las paredes. Esconderse se entiende detrás de una pared, no debajo de un piso.
+
+El fog es de cliente: no toca la red. El detalle de por qué, y qué costaría
+hacerlo autoritativo, está en [ARQUITECTURA.md](ARQUITECTURA.md). **Ninguna plataforma del
 mapa está en `one_way` todavía**: cambiar por dónde se pasa es una decisión tuya.
 Y no hay forma de bajarse a propósito atravesándola —eso necesita estado de
 rollback—, así que se desciende por el borde o por escalera.

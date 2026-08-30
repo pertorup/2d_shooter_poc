@@ -282,7 +282,6 @@ static func occlusion(context: Node, at: Vector2) -> float:
 	# Perpendicular a la línea y no vertical fijo: asomarse por el costado de una
 	# columna y asomarse por el borde de una plataforma tienen que medirse igual.
 	var side := line.orthogonal().normalized() * OCCLUSION_SPREAD
-	var space := context.get_viewport().find_world_2d().direct_space_state
 
 	var blocked := 0
 	for i in range(OCCLUSION_RAYS):
@@ -291,12 +290,7 @@ static func occlusion(context: Node, at: Vector2) -> float:
 			spread = float(i) / float(OCCLUSION_RAYS - 1) * 2.0 - 1.0
 
 		var offset := side * spread
-		var query := PhysicsRayQueryParameters2D.create(ear + offset, at + offset)
-		query.collide_with_areas = false
-		query.collide_with_bodies = true
-		query.collision_mask = Surface.WORLD_LAYER
-
-		if not space.intersect_ray(query).is_empty():
+		if Surface.blocks(context, ear + offset, at + offset):
 			blocked += 1
 
 	return float(blocked) / float(OCCLUSION_RAYS)

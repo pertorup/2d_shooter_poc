@@ -41,10 +41,21 @@ extends Node2D
 ## "Could not find type" antes de que nadie abriera el proyecto. Es la misma
 ## razón por la que `game.gd` carga la escena del jugador con preload.
 
+## Hasta dónde llega el mapa, desde el origen. Es lo que la cámara no cruza.
+##
+## [b]Estaba escrito en `player.tscn`.[/b] Los límites de la cámara eran cuatro
+## números fijos con la medida de la arena, metidos en la escena del personaje: la
+## misma clase de error que los puntos de aparición en `game.gd`, y con la misma
+## consecuencia —agrandar el mapa dejaba a la cámara frenando contra una pared que
+## ya no estaba, y el segundo mapa era imposible. El personaje se lo pregunta al
+## nivel al aparecer.
+@export var size: Vector2 = Vector2(2560, 1200)
+
 ## Los contenedores que este script sabe leer.
 const SPAWNS_NODE: StringName = &"SpawnPoints"
 const PICKUPS_NODE: StringName = &"PickupPoints"
 const LADDERS_NODE: StringName = &"Ladders"
+const LIGHTS_NODE: StringName = &"Lights"
 
 ## Cuánto tiene que haber entre un punto de aparición y uno de objeto para que
 ## reaparecer no equivalga a levantarlo.
@@ -108,6 +119,30 @@ func ladders() -> Array[Node2D]:
 		var node := child as Node2D
 		if node != null and node.has_method(&"grab_rect"):
 			found.append(node)
+
+	return found
+
+
+## Las luces del mapa.
+##
+## [b]Dejaron de ser decorado.[/b] Desde que la oscuridad esconde, dónde está cada
+## lámpara decide dónde se puede desaparecer: iluminar un rincón es cerrarlo y
+## apagarlo es abrirlo. Es la propiedad del nivel que más cambia el juego por
+## píxel movido, y por eso el juego se las pregunta al nivel en vez de ir a buscar
+## nodos por la escena. Ver [Vision].
+##
+## No incluye el aura de los personajes, que no cuelga de acá: el resplandor propio
+## no puede delatar a quien se escondió.
+func lights() -> Array[PointLight2D]:
+	var found: Array[PointLight2D] = []
+	var root := get_node_or_null(NodePath(LIGHTS_NODE))
+	if root == null:
+		return found
+
+	for child in root.get_children():
+		var light := child as PointLight2D
+		if light != null:
+			found.append(light)
 
 	return found
 

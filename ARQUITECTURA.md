@@ -1350,6 +1350,169 @@ cuadro. Sin eso, el desfasaje se aplica sobre el valor del cuadro anterior.
 
 ---
 
+## Fog of war
+
+Dos cosas esconden a un rival: que haya una pared en el medio y que esté **lejos**
+y a oscuras. La pared corta de golpe y a cualquier distancia; la oscuridad va
+borrando y solo de `NEAR_FADE` para allá. Ninguna de las dos se le aplica nunca al
+personaje propio. Lo decide `vision.gd` en cada cuadro.
+
+La pared son tres rayos desde la cabeza del personaje propio a la cabeza, el
+centro y los pies del otro; si alguno llega, hay contacto visual.
+
+Es la misma consulta que hace el sonido —`Surface.blocks`, una sola vez y en un
+solo lugar— repartida distinto. **El oído reparte los rayos a los costados de la
+línea porque el sonido rodea; la vista los reparte sobre el cuerpo del otro porque
+la vista no.** Ver alguna parte de alguien es verlo: una cabeza asomando sobre una
+plataforma es contacto visual, y con un solo rayo al centro esa situación —que es
+la mitad de los duelos de un plataformero— daría invisible.
+
+### Una plataforma frena cuerpos pero no esconde a nadie
+
+**No todo lo que para una bala esconde a una persona.** Que a un rival no se lo vea
+porque hay un entrepiso en el medio se lee como una falla del juego y no como una
+posición: esconderse se entiende detrás de una pared, no debajo de un piso. Frenar
+cuerpos y tapar la vista dejaron de ser lo mismo.
+
+Lo decide cada pieza con `blocks_sight`, que la agrega a `Surface.SIGHT_LAYER` —la
+capa 3, la única que mira la vista. Las balas, los pies y el sonido siguen
+preguntándole a `WORLD_LAYER` igual que antes, así que apagarlo no vuelve a la
+pieza atravesable ni silenciosa. En `arena_01` lo tienen apagado las doce
+plataformas y encendido el suelo y las dos paredes; `check_vision.gd` comprueba las
+dos listas, porque la propiedad puede andar perfecto y el mapa seguir escondiendo
+gente debajo de cada plataforma.
+
+La diferencia no la puede adivinar el código mirando la medida: una plataforma
+gruesa y una pared baja se parecen demasiado. La decide quien diseña el mapa.
+
+### La oscuridad esconde, y de a poco
+
+Se suma la luz que le llega al rival de cada lámpara del nivel —con su alcance, su
+energía, y descartando las que tienen geometría en el medio— y esa suma pasa por
+dos umbrales: `LIT` se ve entero, `DARK` desaparece, y entre medio se desvanece.
+
+**Las zonas oscuras no se dibujan a mano: son las que dejan las lámparas.**
+Definir polígonos de sombra aparte habría sido más fácil de ajustar y habría
+mentido, porque el jugador elige dónde esconderse mirando la pantalla: el escondite
+tiene que ser exactamente lo que se ve oscuro. La contrapartida es que **mover una
+lámpara mueve un escondite**, y por eso `Level.lights()` existe y el juego se las
+pregunta al nivel en vez de ir a buscar nodos sueltos. La iluminación pasó de
+decorado a diseño de nivel.
+
+Que descarte las lámparas tapadas es lo que conecta esto con la Fase 2: la banda de
+sombra debajo de una plataforma es un escondite de verdad y no solo una zona más
+oscura del dibujo. Y el aura de los personajes no cuenta —no cuelga de `Lights`—
+porque el resplandor propio no puede delatar a quien se escondió.
+
+Con las lámparas de `arena_01`, esto deja iluminada cada plataforma y la vertical
+de cada farol del piso, y deja dos corredores oscuros de unos 220 px en el suelo,
+entre farol y farol. Medido en `check_vision.gd`: alfa 1,00 bajo el farol, 0,70 a
+mitad de camino, 0,00 en el corredor.
+
+**El desvanecido es una fracción y no un sí o no.** Un corte seco en un umbral se
+ve como un error de dibujo, y además le regalaría al que mira una línea exacta en
+el piso a partir de la cual el otro desaparece.
+
+### Pero cerca no se pierde a nadie
+
+La oscuridad esconde a distancia y no al que tenés al lado. Un rival a dos cuerpos
+tuyo desapareciendo porque le falta un farol no se lee como sigilo: se lee como que
+el juego se rompió, porque lo tenés ahí y lo estás escuchando. Dentro de
+`NEAR_FULL` se ve siempre, de `NEAR_FADE` para allá decide la luz, y entre los dos
+se cruza de un régimen al otro sin escalón — se toma el máximo entre lo que muestra
+la cercanía y lo que muestra la luz.
+
+Salió de jugarlo: la primera versión solo miraba la luz y escondía gente a
+quemarropa. **La pared no tiene esta excepción**, y es a propósito: no ver a través
+de algo no es un problema de vista cansada, y acercarse no lo arregla.
+
+Los números están puestos contra lo que entra en pantalla, así que el escondite
+opera en la mitad lejana de la vista y se desactiva en la cercana.
+
+### Es de cliente, y esa fue la decisión
+
+Cada máquina sigue recibiendo y simulando a todos igual que antes. Ni un byte de
+red, ni un tick de rollback, ni una corrección distinta. Lo único que cambia es qué
+se dibuja.
+
+La alternativa parece mejor de lejos. Un fog **autoritativo** —el servidor no manda
+lo que no podés ver— es lo que hace imposible un wallhack, y netfox lo soporta:
+`PeerVisibilityFilter` ya existe y ya lo consumen el `RollbackSynchronizer` y el
+`StateSynchronizer`, filtrando estado **e input**. La plomería está hecha. Lo que
+cuesta son tres cosas:
+
+1. **Hay que apagar la difusión de input.** `transmit_input()` corre en la máquina
+   que posee el input —el cliente— y usa el filtro *local de esa máquina*, así que
+   un cliente modificado se difunde a todos y no censura nada. O sea que
+   `--sin-input-broadcast` pasa a ser obligatorio.
+2. **Y entonces hay que mostrar a los rivales con retraso**, interpolados desde
+   estado confirmado, porque sin su input no se los puede extrapolar. Es la pareja
+   que ya está descrita en *Palancas de red*.
+3. **La prueba de visibilidad hay que compensarla por lag**, igual que los
+   disparos: si se pregunta "¿A ve a B?" en el tick de ahora en vez del que A está
+   viendo, se le oculta a alguien que A tiene en pantalla y su tiro no registra.
+
+Se eligió no pagar nada de eso: hoy la trampa no es el problema y la fluidez sí.
+
+**Y el ítem de visión de rayos X decide el empate.** Del lado del cliente es dejar
+de ocultar y se ve en el mismo cuadro. Con culling autoritativo el servidor tendría
+que empezar a mandarte gente al agarrarlo, así que el efecto llegaría una latencia
+tarde y con todos apareciendo de golpe — el ítem se sentiría roto justo en el
+instante en que tiene que sentirse poderoso. El enganche es `Vision.reveal(segundos)`.
+
+Consecuencia útil: **el fog y la palanca de ancho de banda quedaron
+desacoplados.** Cuando el mapa crezca y haga falta `--sin-input-broadcast` para
+escalar, esa es una decisión aparte que no toca nada de esto.
+
+### Los bordes del mapa los declara el mapa
+
+Los límites de la cámara eran cuatro números fijos con la medida de la arena,
+escritos en `player.tscn`. Es la misma clase de error que los puntos de aparición
+en `game.gd`, con la misma consecuencia: agrandar el mapa dejaba a la cámara
+frenando contra una pared que ya no existía —se siente como un bug del motor— y el
+segundo mapa era imposible. Ahora salen de `Level.size`, que el personaje consulta
+al aparecer.
+
+### El aura se apaga primero
+
+Cada personaje lleva un `PointLight2D` con su color. Es una luz: atraviesa paredes
+por su cuenta, así que ocultar el cuerpo y dejar el aura no oculta nada. Se apagan
+juntos.
+
+**Las balas y el fogonazo no se ocultan, y es a propósito.** Un disparo detrás de
+una pared deja ver el trazador y el destello aunque no veas al tirador: disparar
+te expone. Es lo que premia el sigilo sin necesidad de una mecánica más, y es la
+contraparte visual de que el sonido ya llega tapado pero llega.
+
+### Una sola función decide si un personaje se dibuja
+
+Muerte y fog son dos razones distintas para apagar el mismo dibujo, y por eso
+`Player._refresh_visibility()` guarda las dos y aplica la conjunción. Con dos
+lugares escribiendo `visible`, un rival que muere escondido y reaparece a la vista
+se queda invisible para siempre: la muerte lo apagó y el fog nunca lo vuelve a
+prender porque nunca cambió de estado. `check_vision.gd` corre exactamente ese caso.
+
+### El fantasma, y por qué la oscuridad no deja ninguno
+
+Al perderlo de vista queda su silueta en la última posición conocida, apagándose en
+350 ms. **No es el personaje desvaneciéndose: es una marca de dónde estaba.** Un
+rival que se desvanece mientras sigue caminando dice una mentira —esa no es su
+posición, es la que tendría si no se hubiera escondido— y el jugador le apunta.
+
+Sale cuando alguien **desaparece de golpe estando bien visible**: de 0,5 para
+arriba a 0 en un cuadro. Esa sola regla separa los dos casos sin preguntarle a
+nadie cuál fue la causa. Meterse detrás de una pared corta de 1 a 0 y deja la
+marca; alejarse de una lámpara pasa por todos los valores intermedios y se apaga
+sin dejar nada. Que sean distintos es correcto: de la pared sabés dónde entró, de
+la oscuridad no, y una marca sería regalar una posición que nadie vio.
+
+Además resuelve el problema práctico más grande de este sistema, que es el
+parpadeo: alguien que se asoma y se esconde en una esquina prendería y apagaría a
+60 Hz. Dura poco a propósito: es el margen para girar la cabeza, no una pista que
+alcance para apuntarle.
+
+---
+
 ## Chequeo de versión
 
 `scripts/version.gd` tiene un único `CURRENT`. Al conectar, el cliente declara

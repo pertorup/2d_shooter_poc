@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3 uid="uid://cyvclqvt74bke"]
+[gd_scene load_steps=11 format=3 uid="uid://cyvclqvt74bke"]
 
 [ext_resource type="Script" uid="uid://cq4rtlmn46t26" path="res://scripts/game.gd" id="1_o5qli"]
 [ext_resource type="Script" uid="uid://gy1ublwrdho1" path="res://scripts/crosshair.gd" id="2_cross"]
@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://scripts/respawn_notice.gd" id="6_resp"]
 [ext_resource type="Script" path="res://scripts/jetpack_gauge.gd" id="8_gauge"]
 [ext_resource type="Script" path="res://scripts/match_flow.gd" id="9_match"]
+[ext_resource type="Script" path="res://scripts/vision.gd" id="11_vision"]
 [ext_resource type="PackedScene" path="res://scenes/levels/arena_01.tscn" id="10_level"]
 
 [node name="Main" type="Node2D" unique_id=160572405]
@@ -196,3 +197,6 @@ vertical_alignment = 1
 
 [node name="MatchFlow" type="Node" parent="."]
 script = ExtResource("9_match")
+
+[node name="Vision" type="Node" parent="."]
+script = ExtResource("11_vision")

@@ -116,6 +116,16 @@ func _kill_a_bot() -> void:
 			_victim = player
 			break
 
+	# [b]Se apaga el fog para esta prueba.[/b] Acá se mide una sola cosa: que morir
+	# esconda el cuerpo, que el salto al punto de aparición ocurra mientras está
+	# escondido, y que al volver se dibuje. Desde que la oscuridad y las paredes
+	# también esconden, un bot que reaparece lejos o en un rincón sin luz sigue sin
+	# verse —correctamente— y esta prueba fallaba por algo que está bien. El cruce
+	# entre las dos razones tiene su propia prueba en `check_vision.gd`.
+	_game.get_node("Vision").set_process(false)
+	for player in _players().get_children():
+		player.set_seen(1.0)
+
 	print("Matando al bot %s (espera de %.1f s)" % [_victim.name, ESPERA])
 	_died_at = _victim.global_position
 	_victim.weapon.state.set_ammo(0)

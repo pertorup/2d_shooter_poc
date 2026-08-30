@@ -350,6 +350,7 @@ func _ready() -> void:
 		var camera: Camera2D = $Visuals/Camera2D
 		camera.enabled = true
 		camera.make_current()
+		_apply_camera_limits(camera)
 
 	var shape := _collider.shape as RectangleShape2D
 	if shape != null:
@@ -1269,18 +1270,12 @@ func respawn() -> void:
 ## Corre en todas las máquinas, disparado por el estado sincronizado, así que un
 ## rival muerto se le oculta a todo el mundo con el mismo criterio.
 func _apply_death_state() -> void:
-	var alive := not dead
 	# Esto sí corre también en el servidor dedicado, a diferencia del resto del
 	# dibujo: ocurre una vez por muerte, no una vez por tick, así que no pesa — y
 	# mantenerlo hace que la prueba headless siga comprobando algo real.
+	_refresh_visibility()
 
-	# Se ocultan las partes y no el nodo Visuals entero: de ahí también cuelga la
-	# cámara, y el jugador tiene que seguir viendo el mapa mientras espera.
-	_rig.visible = alive
-	_health_bar.visible = alive
-	$Visuals/Aura.visible = alive
-
-	if not alive:
+	if dead:
 		return
 
 	# Vuelve limpio: el desfasaje pendiente es de antes de morir y arrastraría el
@@ -1292,6 +1287,77 @@ func _apply_death_state() -> void:
 	# Murió sin jetpack: hay que sacarle la mochila del dibujo. El estado ya lo
 	# limpió el tick del respawn, pero el setter no corre si el valor no cambió.
 	_refresh_jetpack()
+
+
+## Le pone a la cámara los bordes del mapa que se está jugando.
+##
+## Los traía escritos en `player.tscn`, con la medida de la arena de entonces. Un
+## mapa más grande dejaba a la cámara clavada contra un límite invisible en el
+## medio del nivel, y era de las cosas que se sienten como un bug del motor. Ahora
+## sale de [member Level.size]; si no hay nivel, se dejan los de la escena.
+func _apply_camera_limits(camera: Camera2D) -> void:
+	var scene := get_tree().current_scene
+	var level: Level = scene.get("level") if scene != null else null
+	if level == null:
+		return
+
+	camera.limit_left = 0
+	camera.limit_top = 0
+	camera.limit_right = int(level.size.x)
+	camera.limit_bottom = int(level.size.y)
+
+
+## Cuánto lo está viendo el jugador de esta máquina, de 0 a 1. Lo decide [Vision].
+##
+## [b]Es una fracción y no un sí o no porque la oscuridad no es un interruptor.[/b]
+## Alejarse de una lámpara tiene que ir borrando al personaje de a poco: un corte
+## seco en un umbral se ve como un error de dibujo, y además le regalaría al que
+## mira una línea exacta en el piso a partir de la cual el otro desaparece. Contra
+## una pared sí es de golpe, pero eso lo decide quien llama, no esto.
+func set_seen(amount: float) -> void:
+	var clamped := clampf(amount, 0.0, 1.0)
+	if is_equal_approx(_seen, clamped):
+		return
+
+	_seen = clamped
+	_refresh_visibility()
+
+
+## Cuánto se lo ve. Arranca en 1: mientras nadie diga lo contrario —un servidor
+## dedicado, o el propio personaje— se dibuja entero.
+var _seen: float = 1.0
+
+## Energía del aura tal como vino de la escena, para poder atenuarla y devolverla.
+## Se captura la primera vez que hace falta, que es antes de tocarla.
+var _aura_energy: float = -1.0
+
+
+## Vuelca las dos razones sobre el dibujo.
+##
+## [b]Ocultar por no verlo y ocultar por estar muerto son dos cosas distintas y por
+## eso hay una sola función que decide.[/b] Con dos lugares escribiendo `visible`,
+## un rival que muere fuera de tu vista y reaparece dentro se queda invisible para
+## siempre: la muerte lo apagó y el fog nunca lo vuelve a prender porque nunca
+## cambió de estado.
+##
+## Se ocultan las partes y no el nodo Visuals entero: de ahí también cuelga la
+## cámara, y el jugador tiene que seguir viendo el mapa mientras espera.
+func _refresh_visibility() -> void:
+	var amount := 0.0 if dead else _seen
+	var aura := $Visuals/Aura as PointLight2D
+	if _aura_energy < 0.0:
+		_aura_energy = aura.energy
+
+	_rig.visible = amount > 0.0
+	_rig.modulate.a = amount
+	_health_bar.visible = amount > 0.0
+	_health_bar.modulate.a = amount
+
+	# El aura se atenúa junto con el cuerpo y no se apaga aparte: es una luz, así
+	# que atraviesa paredes por su cuenta, y un personaje medio borrado con el aura
+	# entera se delata a sí mismo. Es lo primero que se nota si esto se olvida.
+	aura.visible = amount > 0.0
+	aura.energy = _aura_energy * amount
 
 
 ## Contacto con el piso derivado únicamente de la posición.
