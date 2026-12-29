@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/pieces/block.tscn" id="1_block"]
+[ext_resource type="Texture2D" path="res://resources/textures/concreto_liso.png" id="2_tex"]
+
+[node name="Piso" instance=ExtResource("1_block")]
+size = Vector2(512, 48)
+base_color = Color(0.22745098, 0.2784314, 0.3372549, 1)
+texture = ExtResource("2_tex")

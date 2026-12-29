@@ -1,0 +1,10 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/pieces/block.tscn" id="1_block"]
+[ext_resource type="Texture2D" path="res://resources/textures/piso_chapa.png" id="2_tex"]
+
+[node name="Plataforma" instance=ExtResource("1_block")]
+size = Vector2(240, 24)
+surface = "metal"
+blocks_sight = false
+texture = ExtResource("2_tex")

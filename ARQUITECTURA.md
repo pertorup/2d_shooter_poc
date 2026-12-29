@@ -860,6 +860,30 @@ y un `ColorRect` gemelo con los mismos números escritos a mano y con el signo
 cambiado. Nada obligaba a que coincidieran, así que una plataforma podía verse
 donde no estaba y nadie se enteraba hasta jugar.
 
+**Se estiran con el mouse, y eso costó un plugin.** Un `Node2D` con un `size`
+exportado se edita tipeando dos números en el Inspector, y para diseñar un nivel eso
+es inutilizable: era lo que hacía que la pieza pareciera un rectángulo horizontal
+fijo. Los métodos `_edit_use_rect` y compañía **no se pueden sobrescribir desde
+GDScript** —son nativos de `CanvasItem`, el motor llama a los suyos y avisa que el
+tuyo no va a correr nunca— así que el camino es un `EditorPlugin` que dibuja las
+manijas sobre el viewport y se queda con el arrastre. Está en `addons/piezas`.
+
+La alternativa era hacer del `CollisionShape2D` un hijo de verdad y usar sus manijas
+nativas. Se descartó porque devolvería al archivo del nivel una `sub_resource` de
+colisión por bloque, que es justo lo que la pieza vino a sacar.
+
+**La textura se repite, no se estira.** Estirar una imagen sobre un bloque de medida
+libre deforma el dibujo: la misma pared se vería con ladrillos anchos o finitos según
+cuánto mida, y eso delata el truco enseguida. Repitiéndola, la escala del material es
+siempre la misma y el bloque puede medir lo que quiera. Y las texturas son **grises**
+porque el color se lo pone el material: cuatro imágenes cubren los cuatro materiales
+en lugar de dieciséis.
+
+**Los datos derivados no se escriben en el editor.** La capa de física y la metadata
+del material salen de `surface` y `blocks_sight`; escribirlas dentro del editor dejaba
+la escena marcada como modificada apenas se abría y las terminaba guardando en el
+archivo del nivel. Se calculan solo en la partida, que es donde se leen.
+
 **Lo generado no se guarda en el archivo.** La colisión se crea por código y se
 agrega *sin owner*, que es como se le dice a Godot que no la serialice; el dibujo
 va por `_draw()` y no por un `ColorRect`, igual que la escalera. Un bloque en el

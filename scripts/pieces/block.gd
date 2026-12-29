@@ -32,8 +32,13 @@ extends StaticBody2D
 ## sea, dejaron de distinguirse, que es justo lo que la pieza existe para mostrar.
 ## Ver [method _occluder_offset].
 ##
-## Lo que falta y entra acá, apareciendo en todos los mapas de una vez: el skin de
-## arte por material.
+## [b]El arte va en dos lugares y ninguno es este archivo.[/b] La textura de la
+## pieza ([member texture]) es la superficie: se repite a lo largo, así que una
+## pared de 1200 px y una de 80 se ven del mismo material sin tener que dibujar
+## ninguna de las dos. Lo que no es superficie —un cartel, una reja, un caño, una
+## mancha— va suelto como `Sprite2D` bajo el nodo `Decor` del nivel, sin colisión y
+## sin relación uno a uno con la geometría. Separarlos es lo que permite cambiar el
+## arte sin rehacer los niveles, y es como se arman los 2D de gama alta.
 
 const PLATFORM: Color = Color(0.3529412, 0.41960785, 0.49019608, 1)
 ## El color de lo que sostiene el mapa —suelo y paredes— más apagado que una
@@ -42,6 +47,9 @@ const PLATFORM: Color = Color(0.3529412, 0.41960785, 0.49019608, 1)
 const STRUCTURE: Color = Color(0.22745098, 0.2784314, 0.3372549, 1)
 
 ## Ancho y alto del bloque, en píxeles, centrado en el origen del nodo.
+##
+## Se estira arrastrando las manijas en el editor, como un `ColorRect`: eso lo
+## habilita [method _edit_use_rect]. Una pared es esta misma pieza parada.
 @export var size: Vector2 = Vector2(240, 24):
 	set(value):
 		size = value
@@ -97,6 +105,31 @@ const STRUCTURE: Color = Color(0.22745098, 0.2784314, 0.3372549, 1)
 		casts_shadow = value
 		_apply()
 
+## La superficie del bloque. Se repite; si no hay, queda el color plano.
+##
+## [b]Se repite en vez de estirarse.[/b] Estirar una imagen sobre un bloque de
+## medida libre deforma el dibujo: la misma pared se vería con ladrillos anchos o
+## finitos según cuánto mida, y eso delata el truco enseguida. Repitiéndola, la
+## escala del material es siempre la misma y el bloque puede medir lo que quiera.
+##
+## [b]Conviene que sea gris.[/b] El color se lo pone el material a través de
+## [member base_color] y [method Surface.tinted], así que una sola imagen sirve
+## para concreto, metal, madera y goma. Cuatro texturas de gris cubren el mapa
+## entero; cuatro por material serían dieciséis dibujos para el mismo resultado.
+@export var texture: Texture2D = null:
+	set(value):
+		texture = value
+		queue_redraw()
+
+## Cuántos píxeles de mundo ocupa cada píxel de la textura.
+##
+## Sube o baja el tamaño del patrón sin tocar la imagen: el mismo ladrillo puede
+## ser un muro de contención o una pared de interior.
+@export_range(0.25, 8.0, 0.05) var texture_scale: float = 1.0:
+	set(value):
+		texture_scale = maxf(0.01, value)
+		queue_redraw()
+
 ## Si además de frenar cuerpos esconde a quien esté detrás.
 ##
 ## [b]Encendido por omisión y apagado en las plataformas.[/b] Una pared tapa: es lo
@@ -142,6 +175,11 @@ func _ready() -> void:
 		_occluder.occluder = _polygon
 		add_child(_occluder)
 
+	# Sin esto `draw_texture_rect` con repetición dibuja un solo tile y estira el
+	# resto: es la línea que hace que una pared larga no se vea como una imagen
+	# aplastada.
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+
 	_apply()
 
 
@@ -170,11 +208,18 @@ func _apply() -> void:
 		_occluder.visible = casts_shadow
 		_occluder.position = _occluder_offset()
 
-	collision_layer = Surface.WORLD_LAYER
-	if blocks_sight:
-		collision_layer |= Surface.SIGHT_LAYER
+	# [b]La capa y la metadata no se tocan dentro del editor.[/b] Son datos derivados
+	# de `surface` y `blocks_sight`: escribirlos deja la escena marcada como
+	# modificada apenas se abre —el asterisco en la pestaña sin que nadie haya
+	# tocado nada— y termina guardándolos en el archivo del nivel, que es
+	# exactamente el ruido que la pieza vino a sacar. En la partida sí, que es
+	# donde los leen las balas, los pasos y la vista.
+	if not Engine.is_editor_hint():
+		set_meta(Surface.META, surface)
+		collision_layer = Surface.WORLD_LAYER
+		if blocks_sight:
+			collision_layer |= Surface.SIGHT_LAYER
 
-	set_meta(Surface.META, surface)
 	queue_redraw()
 
 
@@ -196,13 +241,13 @@ func _occluder_offset() -> Vector2:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(-size * 0.5, size), Surface.tinted(base_color, StringName(surface)))
+	var tint := Surface.tinted(base_color, StringName(surface))
+	if texture == null:
+		draw_rect(Rect2(-size * 0.5, size), tint)
+		return
 
-
-func _get_configuration_warnings() -> PackedStringArray:
-	if size.x <= 0.0 or size.y <= 0.0:
-		return PackedStringArray([
-			"El bloque mide %s: con un lado en cero no choca contra nada y no se ve." % size
-		])
-
-	return PackedStringArray()
+	# La textura se dibuja repetida y **teñida** por el material: gris por debajo,
+	# color por encima. Así el mismo dibujo es una chapa o un tablón según la pieza.
+	draw_set_transform(-size * 0.5, 0.0, Vector2(texture_scale, texture_scale))
+	draw_texture_rect(texture, Rect2(Vector2.ZERO, size / texture_scale), true, tint)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

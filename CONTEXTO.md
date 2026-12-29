@@ -440,14 +440,44 @@ Lo que hay adentro del nivel:
 El orden de los hijos de `SpawnPoints` importa: se reparten en ese orden,
 alternando extremos, para que dos que entran juntos no aparezcan encimados.
 
-Todo lo que hay en `Geometry` es una instancia de `scenes/pieces/block.tscn`:
-se arrastra desde el panel de archivos y se le ponen tres cosas en el Inspector.
+Todo lo que hay en `Geometry` es una instancia de una pieza. **Se estiran
+arrastrando las manijas naranjas** en el editor 2D, como un `ColorRect`; con Ctrl
+apretado se sale de la grilla de 8 px. Eso lo da el addon `piezas`, que está en
+`addons/piezas` y no hace nada más.
+
+Hay cuatro presets en `scenes/pieces/`, y los cuatro son el mismo `block.tscn` con
+otros valores por omisión — cualquiera se convierte en cualquier otro estirándolo y
+cambiándole el material:
+
+| Escena | Para qué |
+|---|---|
+| `pared.tscn` | parada, tapa la vista, ladrillo |
+| `plataforma.tscn` | chata, **no** tapa la vista, chapa |
+| `piso.tscn` | ancha, estructura, concreto |
+| `cajon.tscn` | 64x64, madera; cobertura suelta |
+
+Y en el Inspector:
 
 | Propiedad | Qué hace |
 |---|---|
-| `size` | ancho y alto; de ahí salen la colisión y el dibujo, ya no se editan aparte |
+| `size` | ancho y alto; de ahí salen colisión, dibujo y oclusor. Se estira con el mouse |
+| `texture` | la superficie; se **repite**, no se estira, así que la escala del material no depende de cuánto mida el bloque |
+| `texture_scale` | cuántos píxeles de mundo ocupa cada píxel de la imagen |
 | `surface` | `concreto`, `metal`, `madera` o `goma`, de una lista |
 | `blocks_sight` | si esconde a quien esté detrás; apagado en las plataformas |
+
+**El arte va en dos lugares.** La textura de la pieza es la *superficie*: paredes,
+pisos, plataformas. Lo que no es superficie —un cartel, una reja, un caño, una
+mancha— va suelto como `Sprite2D` bajo el nodo `Decor` del nivel, sin colisión y
+sin relación uno a uno con la geometría. Separarlos es lo que permite cambiar el
+arte sin rehacer los niveles.
+
+Las texturas de hoy son placeholders grises que genera
+`tools/make_texture_placeholders.py`, en `resources/textures/`. **Son grises a
+propósito:** el color se lo pone el material de cada pieza, así que una sola imagen
+sirve para concreto, metal, madera y goma. Para reemplazarlas alcanza con pisar el
+`.png` con uno del mismo nombre; tienen que ser **tileables sin costura**, cuadradas
+y en escala de grises.
 
 El nivel además declara su `size`, de donde salen los límites de la cámara. Es lo
 único que hay que tocar para agrandar un mapa: antes estaba escrito a mano en
