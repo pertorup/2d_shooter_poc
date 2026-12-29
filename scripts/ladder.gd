@@ -46,6 +46,17 @@ const BODY_HEIGHT: float = 48.0
 ## personaje, así que cambiarlo cambia cómo se ve trepando.
 const RUNG_STEP: float = 24.0
 
+const Kit := preload("res://scripts/arte/kit.gd")
+
+## Medida en mundo de la imagen: dos travesaños, para que repita sin costura.
+const IMAGE_SIZE: Vector2 = Vector2(34.0, 48.0)
+
+
+func _ready() -> void:
+	if Kit.enabled():
+		material = Kit.pixel_material()
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+
 
 ## La zona de agarre en coordenadas de mundo.
 ##
@@ -61,6 +72,33 @@ func grab_rect() -> Rect2:
 
 
 func _draw() -> void:
+	if Kit.enabled():
+		_draw_art()
+	else:
+		_draw_plain()
+
+	if Engine.is_editor_hint():
+		# La zona de agarre solo en el editor: es lo que hay que ver para
+		# ubicarla, y en la partida sería un rectángulo de más.
+		var rect := grab_rect()
+		draw_rect(
+			Rect2(rect.position - global_position, rect.size),
+			Color(0.4, 0.8, 1.0, 0.15)
+		)
+
+
+func _draw_art() -> void:
+	var image := Kit.lit("ladder")
+	var ratio := image.get_width() / IMAGE_SIZE.x
+	var y := 0.0
+	while y < height:
+		var part := minf(IMAGE_SIZE.y, height - y)
+		draw_texture_rect_region(image, Rect2(-rail_width * 0.5, y, rail_width, part),
+			Rect2(Vector2.ZERO, Vector2(IMAGE_SIZE.x, part) * ratio))
+		y += IMAGE_SIZE.y
+
+
+func _draw_plain() -> void:
 	var half := rail_width * 0.5
 	var rail := 3.0
 
@@ -74,12 +112,3 @@ func _draw() -> void:
 	while y < height:
 		draw_rect(Rect2(Vector2(-half, y), Vector2(rail_width, 2.5)), color)
 		y += RUNG_STEP
-
-	if Engine.is_editor_hint():
-		# La zona de agarre solo en el editor: es lo que hay que ver para
-		# ubicarla, y en la partida sería un rectángulo de más.
-		var rect := grab_rect()
-		draw_rect(
-			Rect2(rect.position - global_position, rect.size),
-			Color(0.4, 0.8, 1.0, 0.15)
-		)

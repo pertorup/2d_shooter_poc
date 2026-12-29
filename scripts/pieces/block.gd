@@ -148,6 +148,13 @@ const STRUCTURE: Color = Color(0.22745098, 0.2784314, 0.3372549, 1)
 		blocks_sight = value
 		_apply()
 
+const Kit := preload("res://scripts/arte/kit.gd")
+const BlockSkin := preload("res://scripts/arte/block_skin.gd")
+
+## Los tramos de arte de este bloque. Vacío donde no hay a quién mostrárselos: el
+## servidor y las pruebas headless. Ver [BlockSkin].
+var _skin: Array[Node2D] = []
+
 ## Lo generado. No se guarda en el archivo del nivel: ver la nota de arriba sobre
 ## el owner.
 var _shape: RectangleShape2D
@@ -220,7 +227,21 @@ func _apply() -> void:
 		if blocks_sight:
 			collision_layer |= Surface.SIGHT_LAYER
 
+	_apply_skin()
 	queue_redraw()
+
+
+## Rehace el arte a la medida nueva. Se llama también al estirar en el editor.
+func _apply_skin() -> void:
+	if not is_node_ready() and _collision == null or not Kit.enabled():
+		return
+
+	for piece in _skin:
+		piece.queue_free()
+
+	_skin = BlockSkin.build(size, surface)
+	for piece in _skin:
+		add_child(piece)
 
 
 ## Cuánto se corre el oclusor respecto del bloque que representa.
@@ -241,6 +262,9 @@ func _occluder_offset() -> Vector2:
 
 
 func _draw() -> void:
+	if not _skin.is_empty():
+		return
+
 	var tint := Surface.tinted(base_color, StringName(surface))
 	if texture == null:
 		draw_rect(Rect2(-size * 0.5, size), tint)

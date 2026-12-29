@@ -907,6 +907,28 @@ errata es un material inexistente que nadie nota. Y el teñido pasó de `Surface
 aplica en su `_draw`: el mapa se ve en el editor con los colores con los que se va a
 jugar, que es la única forma honesta de elegir una paleta.
 
+### El arte se genera, y no toca el juego
+
+La refinería sale de dos scripts: `tools/arte/render_refineria.py` la modela y la
+renderiza en Blender (color, relieve y emisión) y `tools/arte/pixelar.py` la baja a
+pixel art. El primero **lee las plataformas de `arena_01.tscn`**, así que las columnas
+y los tensores sostienen al mapa real. La contrapartida: si se mueve una plataforma
+hay que volver a generar la capa `media`, o su soporte queda donde estaba.
+
+En el juego lo arma `scripts/arte/refineria.gd`, y cada bloque se viste solo con
+`block_skin.gd`. Reglas que conviene no romper:
+
+- **Los faroles se ponen donde están las luces de `Lights`**, no al revés. `Vision` lee
+  posición, alcance y energía de esas luces; el color y `height` son libres.
+- **El haz visible (`aire.gdshader`) lo iluminan esas mismas luces**, con sus sombras,
+  para que lo que se ve oscuro sea lo que esconde.
+- **Todo lo grande va partido en tramos.** Godot aplica unas quince luces por objeto
+  dibujado y el mapa tiene diecinueve.
+- **Sin pantalla no se carga nada**: las imágenes se piden con `load` a través de
+  `kit.gd`, que consulta `Presentation`.
+- **El ruido de los shaders usa un hash entero.** Con el clásico de seno aparecían
+  escalones rectangulares, por pérdida de precisión entre celdas vecinas.
+
 ### La sombra, y por qué el oclusor no va donde uno cree
 
 Cada bloque genera también su `LightOccluder2D`, así que las luces del nivel

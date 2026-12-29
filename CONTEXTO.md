@@ -523,6 +523,20 @@ arte por material.
 puede haberlo sin que el saludo negocie cuál se juega, así que cambiar el mapa
 obliga a subir la versión y reenviar el cliente, igual que cualquier otro cambio.
 
+### Arte de la refinería (rama `arte-refineria`)
+
+Para regenerarlo después de mover plataformas (`<tmp>` es cualquier carpeta fuera
+del proyecto; `media` es la capa de estructuras):
+
+```bash
+blender -b --factory-startup -P tools/arte/render_refineria.py -- <tmp> media
+python tools/arte/pixelar.py <tmp> 2 media
+```
+
+`--arte-px 1` muestra el grano fino; el de fábrica es 2. Las texturas de
+`resources/textures/` ya no se ven en `arena_01`: las reemplaza `block_skin.gd`.
+El personaje y las armas siguen siendo provisorios.
+
 ### Ideas mencionadas y no hechas
 
 - Nombres de jugador (hoy el marcador se identifica solo por color)
