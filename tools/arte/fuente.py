@@ -97,8 +97,11 @@ def leer():
         elif a == '\u00dc':
             t[0] = [0, 1, 0, 1, 0]
         else:
+            # En diagonal: un solo pixel se leia como un punto y no como tilde.
             t[0][min(c + 1, w - 1)] = 1
-        g[a] = t + g[b]
+            t[1][c] = 1
+        # Un renglon libre entre la tilde y la letra, menos en la enie, que ya entra.
+        g[a] = t + ([[0] * w] if a not in '\u00d1\u00dc' else []) + g[b]
     return g
 
 
