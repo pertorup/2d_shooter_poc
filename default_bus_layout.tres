@@ -1,0 +1,10 @@
+[gd_resource type="AudioBusLayout" load_steps=2 format=3]
+
+[sub_resource type="AudioEffectHardLimiter" id="limiter"]
+resource_name = "HardLimiter"
+ceiling_db = -0.5
+release = 0.12
+
+[resource]
+bus/0/effect/0/effect = SubResource("limiter")
+bus/0/effect/0/enabled = true

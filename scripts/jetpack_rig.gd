@@ -32,6 +32,26 @@ const AUDIO := preload("res://scripts/weapon_audio.gd")
 ## `WeaponAudio.play`, que instancia una voz por evento y la deja morir.
 const FIRE_STREAM := preload("res://audio/loop/jetpack.wav")
 
+## El encendido y el apagado. Son eventos, pero cuelgan de la mochila y no pasan por
+## `WeaponAudio.play` porque tienen que viajar con el que vuela: medio segundo a
+## velocidad de jetpack son cientos de píxeles.
+const START_STREAM := preload("res://audio/loop/jetpack_start.wav")
+const STOP_STREAM := preload("res://audio/loop/jetpack_stop.wav")
+const START_VOLUME_DB: float = -5.0
+const STOP_VOLUME_DB: float = -7.0
+
+## Cuánto tuvo que arder para que el apagado se note. Volar a toquecitos es lo normal,
+## y sin esto cada toque dispara encendido y apagado y suena a ametralladora de gas.
+const STOP_MIN_BURN: float = 0.25
+
+## Cada cuánto como mucho suena un encendido, por lo mismo.
+const START_COOLDOWN: float = 0.3
+
+## El motor levanta presión: arranca más grave y llega a su tono. Sin esto el loop
+## aparece ya a pleno, que es lo que delata que es un archivo que alguien prendió.
+const SPOOL_PITCH: float = 0.8
+const SPOOL_TIME: float = 0.35
+
 ## [b]El jetpack propio es el sonido más constante del juego y estaba tan bajo como
 ## una pisada.[/b] Con -12 dB sobre un sample de -18 dB de energía, el motor que
 ## llevás en la espalda salía a -30 dBFS: audible en un medidor y no en una partida,
@@ -57,6 +77,15 @@ const SILENCE_DB: float = -40.0
 @onready var _flame: CPUParticles2D = $Flame
 
 var _fire: AudioStreamPlayer2D = null
+var _start: AudioStreamPlayer2D = null
+var _stop: AudioStreamPlayer2D = null
+
+## Presión del motor en [0, 1], cuánto lleva ardiendo, y cuánto falta para que otro
+## encendido pueda sonar.
+var _spool: float = 0.0
+var _burn_time: float = 0.0
+var _start_wait: float = 0.0
+var _was_thrusting: bool = false
 
 ## Cuánto pesa el fuego ahora, en [0, 1]. Es el que sube y baja con los fundidos.
 var _fire_level: float = 0.0
@@ -120,14 +149,21 @@ func _ready() -> void:
 	# duraría un segundo y medio y se apagaría con el jugador todavía volando.
 	_make_loop(FIRE_STREAM)
 
-	_fire = AudioStreamPlayer2D.new()
-	_fire.stream = FIRE_STREAM
-	_fire.max_distance = FIRE_MAX_DISTANCE
-	_fire.attenuation = FIRE_ATTENUATION
-	_fire.volume_db = SILENCE_DB
-	add_child(_fire)
+	_fire = _voice(FIRE_STREAM)
+	_start = _voice(START_STREAM)
+	_stop = _voice(STOP_STREAM)
 
 	set_process(true)
+
+
+func _voice(stream: AudioStream) -> AudioStreamPlayer2D:
+	var voice := AudioStreamPlayer2D.new()
+	voice.stream = stream
+	voice.max_distance = FIRE_MAX_DISTANCE
+	voice.attenuation = FIRE_ATTENUATION
+	voice.volume_db = SILENCE_DB
+	add_child(voice)
+	return voice
 
 
 func _build_jets() -> void:
@@ -229,6 +265,8 @@ func _process(delta: float) -> void:
 	if _fire == null:
 		return
 
+	_advance_edges(delta)
+
 	var rate := 1.0 / (FADE_IN if _thrusting else FADE_OUT)
 	_fire_level = move_toward(_fire_level, 1.0 if _thrusting else 0.0, delta * rate)
 
@@ -236,6 +274,7 @@ func _process(delta: float) -> void:
 		if _burning:
 			_fire.stop()
 			_burning = false
+			_spool = 0.0
 
 		return
 
@@ -246,9 +285,15 @@ func _process(delta: float) -> void:
 	# entonces un jetpack que se fue lejos y volvió ya no suena más. La distancia al
 	# oyente separa los dos casos: dentro del alcance, un relanzamiento produce
 	# sonido y corresponde; afuera no produce nada y no corresponde.
+	#
+	# Arranca en un punto al azar: dos jugadores que despegan juntos con el mismo loop
+	# en fase no suenan a dos motores, suenan a uno más fuerte y metálico.
 	if not _burning or (not _fire.playing and _audible()):
-		_fire.play()
+		_fire.play(randf() * FIRE_STREAM.get_length())
 		_burning = true
+
+	_spool = move_toward(_spool, 1.0 if _thrusting else 0.0, delta / SPOOL_TIME)
+	_fire.pitch_scale = lerpf(SPOOL_PITCH, 1.0, _spool)
 
 	# El nivel entra en dB y no como multiplicador lineal: el oído escucha dB, y un
 	# fundido lineal se oye como que salta al principio y se arrastra al final.
@@ -256,6 +301,32 @@ func _process(delta: float) -> void:
 		lerpf(SILENCE_DB, FIRE_VOLUME_DB, _fire_level)
 		+ AUDIO.muffle_db(self, global_position)
 	)
+
+
+## El encendido y el apagado, en el cuadro en que cambia el acelerador.
+func _advance_edges(delta: float) -> void:
+	_start_wait = maxf(0.0, _start_wait - delta)
+	if _thrusting:
+		_burn_time += delta
+
+	if _thrusting == _was_thrusting:
+		return
+
+	_was_thrusting = _thrusting
+	if _thrusting:
+		_burn_time = 0.0
+		_stop.stop()
+		if _start_wait <= 0.0:
+			_start_wait = START_COOLDOWN
+			_play_edge(_start, START_VOLUME_DB)
+	elif _burn_time >= STOP_MIN_BURN:
+		_play_edge(_stop, STOP_VOLUME_DB)
+
+
+func _play_edge(voice: AudioStreamPlayer2D, volume_db: float) -> void:
+	voice.volume_db = volume_db + AUDIO.muffle_db(self, global_position)
+	voice.pitch_scale = randf_range(0.95, 1.05)
+	voice.play()
 
 
 func _draw() -> void:

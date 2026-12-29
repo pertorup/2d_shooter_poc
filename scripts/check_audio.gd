@@ -32,6 +32,16 @@ const SHOT_FLOOR_DB: float = -16.0
 const IMPACT_FLOOR_DB: float = -18.0
 const SOFT_FLOOR_DB: float = -28.0
 
+## Cuánto pueden diferir en nivel las tomas de un mismo disparo.
+const TAKES_MAX_SPREAD_DB: float = 3.0
+
+## Cuánto dura la ventana con la que se mide el golpe de un disparo, en segundos.
+##
+## [b]Un disparo y una explosión se miden en su tramo más fuerte y no en el archivo
+## entero.[/b] Promediar todo castiga la cola: el mismo disparo con medio segundo de
+## ambiente atrás "pierde" 6 dB sin sonar un solo dB más bajo.
+const LOUD_WINDOW: float = 0.1
+
 ## Cuánto tiene que durar la parte audible de un golpe, en milisegundos.
 ##
 ## [b]Es el número que faltaba.[/b] Un transitorio de 15 ms se mide fuerte —el pico
@@ -89,23 +99,33 @@ func _check_shots() -> void:
 			_check(false, "%s no tiene sonido de disparo (%s)" % [def["id"], path])
 			continue
 
-		var m := _measure(path)
-		if m.is_empty():
-			_check(false, "%s: no se pudo leer %s" % [def["id"], path])
-			continue
+		var levels: Array[float] = []
+		for take in _take_paths(path):
+			var m := _measure(take)
+			if m.is_empty():
+				_check(false, "%s: no se pudo leer %s" % [def["id"], take])
+				continue
 
-		_check_silent(m["rms_db"] >= SHOT_FLOOR_DB,
-			"el disparo de %s tiene %.1f dB de energía (piso %.1f)" % [
-				def["id"], m["rms_db"], SHOT_FLOOR_DB,
-			])
-		_check_silent(m["body_ms"] >= MIN_BODY_MS,
-			"el disparo de %s dura %.0f ms audibles (mínimo %.0f)" % [
-				def["id"], m["body_ms"], MIN_BODY_MS,
+			levels.append(m["loud_db"])
+			_check_silent(m["loud_db"] >= SHOT_FLOOR_DB,
+				"%s tiene %.1f dB de golpe (piso %.1f)" % [
+					take.get_file(), m["loud_db"], SHOT_FLOOR_DB,
+				])
+			_check_silent(m["body_ms"] >= MIN_BODY_MS,
+				"%s dura %.0f ms audibles (mínimo %.0f)" % [
+					take.get_file(), m["body_ms"], MIN_BODY_MS,
+				])
+
+			print("    %-20s %6.1f dB de golpe · %4.0f ms audibles de %4.0f" % [
+				take.get_file().get_basename(), m["loud_db"], m["body_ms"], m["length_ms"],
 			])
 
-		print("    %-16s %6.1f dB rms · %4.0f ms audibles de %4.0f" % [
-			def["id"], m["rms_db"], m["body_ms"], m["length_ms"],
-		])
+		# Tomas disparejas se oyen como un volumen que salta, no como variedad.
+		if not levels.is_empty():
+			_check_silent(levels.max() - levels.min() <= TAKES_MAX_SPREAD_DB,
+				"las tomas de %s difieren %.1f dB (máximo %.1f)" % [
+					def["id"], levels.max() - levels.min(), TAKES_MAX_SPREAD_DB,
+				])
 
 	_check(true, "las %d armas del catálogo suenan al disparar" % weapons.count())
 	weapons.free()
@@ -192,20 +212,21 @@ func _check_materials() -> void:
 		if mi.is_empty() or ms.is_empty():
 			continue
 
+		for take in _take_paths(impact):
+			var m := _measure(take)
+			_check_silent(not m.is_empty() and m["loud_db"] >= IMPACT_FLOOR_DB,
+				"%s no llega al piso de %.1f dB" % [take.get_file(), IMPACT_FLOOR_DB])
+
 		# El impacto es un golpe y le corresponde el piso de los golpes. El paso no:
 		# es débil por diseño, y su contención está en la mezcla (ver la categoría
 		# `step`), así que acá solo se le exige no ser silencio.
-		_check_silent(mi["rms_db"] >= IMPACT_FLOOR_DB,
-			"el impacto en %s tiene %.1f dB (piso %.1f)" % [
-				material, mi["rms_db"], IMPACT_FLOOR_DB,
-			])
 		_check_silent(ms["rms_db"] >= SOFT_FLOOR_DB,
 			"el paso en %s tiene %.1f dB (piso %.1f)" % [
 				material, ms["rms_db"], SOFT_FLOOR_DB,
 			])
 
 		print("    %-10s impacto %6.1f dB / %3.0f ms · paso %6.1f dB / %3.0f ms · %+.0f dB" % [
-			material, mi["rms_db"], mi["body_ms"], ms["rms_db"], ms["body_ms"],
+			material, mi["loud_db"], mi["body_ms"], ms["rms_db"], ms["body_ms"],
 			Surface.volume_db(material),
 		])
 
@@ -241,19 +262,20 @@ func _check_blast() -> void:
 		_check(false, "falta %s" % path)
 		return
 
-	var m := _measure(path)
-	if m.is_empty():
-		_check(false, "no se pudo leer %s" % path)
-		return
+	for take in _take_paths(path):
+		var m := _measure(take)
+		if m.is_empty():
+			_check(false, "no se pudo leer %s" % take)
+			continue
 
-	_check(m["rms_db"] >= SHOT_FLOOR_DB,
-		"la explosión tiene %.1f dB de energía (piso %.1f)" % [
-			m["rms_db"], SHOT_FLOOR_DB,
-		])
-	# Una explosión sin cola larga se lee como un portazo. Es el único sonido del
-	# juego al que se le exige duración y no solo cuerpo.
-	_check(m["length_ms"] >= 600.0,
-		"y dura %.0f ms (mínimo 600: sin cola no se lee como explosión)" % m["length_ms"])
+		_check(m["loud_db"] >= SHOT_FLOOR_DB,
+			"%s tiene %.1f dB de golpe (piso %.1f)" % [
+				take.get_file(), m["loud_db"], SHOT_FLOOR_DB,
+			])
+		# Una explosión sin cola larga se lee como un portazo. Es el único sonido del
+		# juego al que se le exige duración y no solo cuerpo.
+		_check(m["length_ms"] >= 600.0,
+			"y dura %.0f ms (mínimo 600: sin cola no se lee como explosión)" % m["length_ms"])
 
 
 ## Los loops.
@@ -292,6 +314,17 @@ func _check_loops() -> void:
 
 
 # ---------------------------------------------------------------------------
+
+## Las tomas de un sonido, con la misma convención que WeaponAudio: `x.wav`, `x_2.wav`...
+func _take_paths(path: String) -> PackedStringArray:
+	var paths := PackedStringArray()
+	var next := path
+	while FileAccess.file_exists(next):
+		paths.append(next)
+		next = "%s_%d.wav" % [path.get_basename(), paths.size() + 1]
+
+	return paths
+
 
 ## Mide un .wav: energía, cuánto dura la parte audible y cuánto dura entero.
 ##
@@ -361,6 +394,15 @@ func _measure(path: String) -> Dictionary:
 		if absf(v) > threshold:
 			loud += 1
 
+	var window := mini(count, int(LOUD_WINDOW * rate) * channels)
+	var sum := 0.0
+	var loudest := 0.0
+	for i in count:
+		sum += samples[i] * samples[i]
+		if i >= window:
+			sum -= samples[i - window] * samples[i - window]
+		loudest = maxf(loudest, sum)
+
 	var frames := float(count) / float(maxi(1, channels))
 	# La costura: cuánto se despega la última muestra de la primera, medido contra
 	# cuánto se despegan dos muestras vecinas cualesquiera. En un sonido de un solo
@@ -375,6 +417,7 @@ func _measure(path: String) -> Dictionary:
 
 	return {
 		"rms_db": 20.0 * log(sqrt(energy / count)) / log(10.0),
+		"loud_db": 20.0 * log(sqrt(loudest / window)) / log(10.0),
 		"body_ms": 1000.0 * float(loud) / float(maxi(1, channels)) / float(rate),
 		"length_ms": 1000.0 * frames / float(rate),
 		"seam_ratio": seam / neighbour,

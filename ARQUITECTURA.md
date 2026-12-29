@@ -500,7 +500,21 @@ ridícula. Los archivos de hoy tienen 60-200 ms de cuerpo y -12 a -15 dB de RMS,
 nivel medido en la salida es -17,6 dBFS de pico. Si alguien reemplaza estos
 placeholders, esos son los números a igualar.
 
-**Los veintinueve archivos de hoy son placeholders sintetizados**
+**Los disparos, las explosiones y los impactos son grabaciones reales**, CC0, editadas por capas con
+`tools/make_audio_grabado.py`: la toma seca, la misma a media velocidad para el peso, y
+una cola corta. El origen de cada una está en `audio/FUENTES.md`. Cada arma tiene varias
+tomas (`rifle_fire.wav`, `rifle_fire_2.wav`...) y el banco nunca repite la misma dos
+veces seguidas: con una grabación real, el archivo repetido se reconoce enseguida.
+
+**El jetpack es un estado con dos bordes**: encendido, loop de seis segundos y apagado.
+El loop se sintetiza en el espectro, así que es circular y no tiene costura, y su
+turbulencia es ruido lento en vez de un seno, porque un temblor con periodo suena a
+máquina de juguete.
+
+**Master termina en un limitador** (`default_bus_layout.tres`). Una explosión encima de
+cuatro armas suma por arriba de 0 dBFS, y sin él eso recorta en la placa.
+
+**La recarga y los pasos siguen siendo placeholders sintetizados**
 (`tools/make_audio_placeholders.py`, sin dependencias y reproducible). Están
 porque el sistema entero se puede ajustar con ellos —los tiempos, la mezcla, las
 distancias— en vez de esperar a los assets buenos; y están sintetizados en vez de
@@ -1878,8 +1892,8 @@ sentido con una máquina que aguante más de una partida.
 distancia, pero no hay detección de patrones.
 
 **Sonidos de verdad.** El audio del juego está terminado y suena, pero con
-placeholders sintetizados: hay que reemplazar los veintinueve `.wav` de
-`audio/` por sonidos de banco. No requiere tocar código —
+placeholders en la recarga y los pasos: hay que reemplazar esos `.wav`
+de `audio/` por sonidos de banco, como ya se hizo con el resto. No requiere tocar código —
 mismo nombre de archivo y listo—, y `check_audio.gd` avisa si los nuevos vienen sin
 nivel.
 

@@ -6,9 +6,12 @@ class_name WeaponAudio
 ## suena `res://audio/reload/mag_in.wav`; el disparo de la pistola suena
 ## `res://audio/shot/pistola_fire.wav`. Esa es toda la convención. Reemplazar un
 ## sonido es reemplazar el archivo: no hay tabla que actualizar, escena que
-## reimportar ni código que tocar. Es a propósito, porque los veintinueve archivos
-## que hay hoy son placeholders sintetizados (ver
-## `tools/make_audio_placeholders.py`) y su destino es que alguien los tire.
+## reimportar ni código que tocar. De dónde salió cada archivo está en
+## `audio/FUENTES.md`: los disparos, las explosiones y los impactos son grabaciones
+## reales, y la recarga y los pasos siguen siendo placeholders sintetizados.
+##
+## [b]Un evento puede tener varias tomas:[/b] `rifle_fire.wav`, `rifle_fire_2.wav`,
+## `rifle_fire_3.wav`... Se alternan solas; agregar una es agregar el archivo.
 ##
 ## Un evento sin archivo simplemente no suena. Eso hace que agregar un golpe nuevo a
 ## la coreografía no rompa nada y que borrar un `.wav` sea una decisión válida y no
@@ -155,9 +158,12 @@ const SIZE_LARGE: float = 34.0
 ## es peor todavía. Un 3% alcanza para que el oído las tome como eventos distintos.
 const DETUNE: float = 0.03
 
-## Streams ya cargados, por nombre de archivo. Guarda también los que no existen
-## —como null— para no volver a preguntar por el disco en cada golpe.
+## Tomas ya cargadas de cada sonido, por nombre de archivo. Guarda también los que no
+## existen —como lista vacía— para no volver a preguntar por el disco en cada golpe.
 static var _bank: Dictionary = {}
+
+## Qué toma sonó última de cada sonido, para no repetirla.
+static var _last_take: Dictionary = {}
 
 
 ## Suena [param event] de [param category] para el arma [param def], en [param at].
@@ -210,24 +216,45 @@ static func play(
 	voice.play()
 
 
-## El stream de un archivo, o null si no está. Cachea también las ausencias: si no
+## Una toma del sonido, o null si no hay ninguna.
+##
+## [b]Al azar pero nunca la misma dos veces seguidas.[/b] Con grabaciones reales el
+## oído reconoce el archivo repetido enseguida, y en una ráfaga suena a ametralladora
+## de juguete. El azar puro repite una de cada cuatro; la rotación fija se aprende.
+static func _load(category: StringName, name: String) -> AudioStream:
+	var key := "%s/%s" % [category, name]
+	var takes := _takes(category, name)
+	if takes.size() < 2:
+		return null if takes.is_empty() else takes[0]
+
+	var pick := randi() % takes.size()
+	if _last_take.has(key):
+		pick = (int(_last_take[key]) + 1 + randi() % (takes.size() - 1)) % takes.size()
+
+	_last_take[key] = pick
+	return takes[pick]
+
+
+## Todas las tomas de un sonido: `nombre.wav`, `nombre_2.wav`, `nombre_3.wav`... hasta
+## la primera que falte. Vacía si no está ninguna. Cachea también las ausencias: si no
 ## están hoy no van a estar en el golpe siguiente, y preguntarle al disco por cada
 ## disparo de un arma automática son quince consultas por segundo a cambio de nada.
-static func _load(category: StringName, name: String) -> AudioStream:
+static func _takes(category: StringName, name: String) -> Array[AudioStream]:
 	var key := "%s/%s" % [category, name]
 	if _bank.has(key):
 		return _bank[key]
 
-	var path := "%s%s/%s.wav" % [BASE, category, name]
 	# `exists` y no un load a ciegas: un load que falla escribe un error en consola
 	# por cada golpe de cada recarga, y la ausencia de un archivo acá es un caso
 	# normal, no una falla.
-	var stream: AudioStream = null
-	if ResourceLoader.exists(path):
-		stream = load(path) as AudioStream
+	var takes: Array[AudioStream] = []
+	var path := "%s%s/%s.wav" % [BASE, category, name]
+	while ResourceLoader.exists(path):
+		takes.append(load(path) as AudioStream)
+		path = "%s%s/%s_%d.wav" % [BASE, category, name, takes.size() + 1]
 
-	_bank[key] = stream
-	return stream
+	_bank[key] = takes
+	return takes
 
 
 ## Tono que le toca a un arma que comparte el sample con las demás.

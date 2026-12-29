@@ -342,6 +342,32 @@ func _play_impact(world_hit: Dictionary) -> void:
 		get_parent(), global_position, AUDIO.IMPACT, material,
 		{}, Surface.volume_db(material)
 	)
+	_play_ricochet(material)
+
+
+## Qué materiales devuelven la bala silbando, y cada cuánto.
+##
+## Solo la chapa: el silbido es lo que la distingue del concreto de lejos. Y solo a
+## veces, porque un rebote en cada bala deja de ser un accidente y pasa a ser ruido.
+const RICOCHET_CHANCE: Dictionary = {"metal": 0.25}
+
+## Cuánto tiene que pasar entre dos rebotes, en milisegundos. Los perdigones de la
+## escopeta llegan todos juntos, y sin esto silban dos o tres a la vez.
+const RICOCHET_COOLDOWN_MSEC: int = 250
+
+static var _last_ricochet_msec: int = -RICOCHET_COOLDOWN_MSEC
+
+
+func _play_ricochet(material: String) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _last_ricochet_msec < RICOCHET_COOLDOWN_MSEC:
+		return
+
+	if randf() >= float(RICOCHET_CHANCE.get(material, 0.0)):
+		return
+
+	_last_ricochet_msec = now
+	AUDIO.play(get_parent(), global_position, AUDIO.IMPACT, material + "_rebote")
 
 
 ## Si este proyectil ya repartió su daño. Ver [method explode].

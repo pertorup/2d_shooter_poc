@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Genera todos los placeholders de audio del juego, en audio/<categoria>/.
+"""Genera los placeholders de audio que quedan: recarga y pasos.
+
+Los disparos, las explosiones, los impactos y el jetpack ya no salen de aca: ver
+tools/make_audio_grabado.py y audio/FUENTES.md.
 
     python tools/make_audio_placeholders.py     (desde la raiz del proyecto)
 
@@ -25,14 +28,10 @@ SR = 44100
 # Donde va cada categoria. El codigo busca en audio/<categoria>/ (ver
 # scripts/weapon_audio.gd), asi que esto tiene que coincidir con eso.
 RELOAD_DIR = os.path.join("audio", "reload")
-SHOT_DIR = os.path.join("audio", "shot")
-IMPACT_DIR = os.path.join("audio", "impact")
-BLAST_DIR = os.path.join("audio", "blast")
 STEP_DIR = os.path.join("audio", "step")
-LOOP_DIR = os.path.join("audio", "loop")
 
 # Los materiales del escenario. Tienen que ser los mismos que Surface.MATERIALS:
-# el impacto y el paso se buscan por nombre de material (audio/impact/metal.wav).
+# el paso se busca por nombre de material (audio/step/metal.wav).
 MATERIALS = ["concreto", "metal", "madera", "goma"]
 
 def lowpass(x, fc):
@@ -109,22 +108,6 @@ def normalize(x, peak):
     top = max(abs(v) for v in x) or 1.0
     return [v * peak / top for v in x]
 
-def seamless(x, fade):
-    """Cierra un loop cruzando su cola con su cabeza.
-
-    POR QUE. Un loop que empalma en crudo hace un click en cada vuelta, y un
-    click cada 1,6 segundos es lo mas delatador que hay: se escucha como un
-    defecto, no como un motor. Cruzando el final con el principio, el punto de
-    empalme deja de existir. El archivo queda mas corto que lo generado, porque
-    la cola se consume en el cruce."""
-    n = frames(fade)
-    assert len(x) > 2 * n
-    out = x[:len(x) - n]
-    for i in range(n):
-        w = i / n
-        out[i] = out[i] * w + x[len(x) - n + i] * (1.0 - w)
-    return out
-
 def punch(x, drive):
     """Saturacion suave. Sube la energia sin pasar el techo.
 
@@ -161,17 +144,11 @@ def declick(x, ms=0.6):
         x[-1 - i] *= f
     return x
 
-def write(folder, name, samples, target_db=-14.0, drive=0.0, loop=False):
+def write(folder, name, samples, target_db=-14.0, drive=0.0):
     if drive > 0.0:
         samples = punch(samples, drive)
 
-    data = to_rms(samples, target_db)
-    # Un sonido de un solo golpe se apaga en las puntas para que el corte no haga su
-    # propio "pop". Un LOOP no: apagarle las puntas es meterle un bache de silencio
-    # en cada vuelta, que es peor que el click que se queria evitar — el empalme ya
-    # lo resolvio seamless(), cruzando la cola con la cabeza.
-    if not loop:
-        data = declick(data)
+    data = declick(to_rms(samples, target_db))
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, name + ".wav")
     with wave.open(path, "wb") as w:
@@ -285,119 +262,6 @@ DRIVE = {
 }
 
 # ---------------------------------------------------------------------------
-# Disparos
-#
-# POR QUE UNO POR ARMA, cuando la recarga comparte un solo banco. El tono derivado
-# del tamano alcanza para diferenciar mecanismos —un cerrojo grande suena a cerrojo
-# grande— pero no para diferenciar disparos: una escopeta no es una pistola en
-# grave, es otra cosa (mucho mas cuerpo, mucha mas cola, mucho menos filo). El
-# disparo es EL sonido identitario de un arma, asi que lleva archivo propio.
-#
-# Se llaman <id>_fire.wav porque el banco busca primero el archivo especifico del
-# arma y despues el generico (ver WeaponAudio._stream). Un arma nueva sin archivo
-# propio caeria en fire.wav, que hoy no existe: no suena, y no rompe nada.
-#
-# ANATOMIA de un disparo: un transitorio de 2-3 ms muy ancho, un cuerpo de 30-60 ms
-# con el golpe grave, y una cola que es el ambiente. Lo que distingue un arma de
-# otra es la proporcion entre esas tres cosas.
-def shot(low, bright, body_decay, tail_decay, dur, tail_gain):
-    return mix(
-        gain(noise(0.006, 900.0, hp=1500.0), 1.0),
-        gain(noise(0.05, body_decay, lp=bright, hp=120.0), 0.9),
-        gain(thunk(low, 0.1, body_decay * 0.7, drop=0.5), 0.9),
-        place(gain(noise(dur, tail_decay, lp=1800.0, hp=200.0), tail_gain), 0.02),
-    )
-
-SHOTS = {
-    # Pistola: la vara. Chasquido corto y limpio, cola breve.
-    "pistola_fire": lambda: shot(210.0, 6500.0, 45.0, 22.0, 0.22, 0.28),
-    # SMG: mas seca y mas corta que la pistola, y a proposito. Dispara quince veces
-    # por segundo: cualquier cola la convierte en un zumbido y cansa en diez
-    # segundos. Va tambien mas abajo de nivel por lo mismo — quince disparos suman.
-    "smg_fire": lambda: shot(240.0, 7500.0, 60.0, 30.0, 0.16, 0.2),
-    # Escopeta: todo cuerpo y cola, sin filo. Es el unico disparo del catalogo que
-    # se tiene que sentir en el pecho y no en el oido.
-    "escopeta_fire": lambda: shot(110.0, 4800.0, 22.0, 10.0, 0.45, 0.5),
-    # Rifle: el mas fuerte y el mas definido. Filo de pistola con el cuerpo de la
-    # escopeta y una cola larga: es el sonido que dice "esto llega lejos".
-    "rifle_fire": lambda: shot(170.0, 8000.0, 38.0, 16.0, 0.34, 0.38),
-    # Lanzacohetes: no es un disparo, es un lanzamiento. No lleva transitorio seco
-    # —nada golpea— sino un rugido que crece y un silbido que se va con el cohete.
-    "rocket_fire": lambda: mix(
-        gain(swell(noise(0.5, 6.0, lp=1600.0, hp=110.0, curve=0.8), 0.035), 1.0),
-        gain(thunk(70.0, 0.34, 8.0, drop=0.25), 0.8),
-        place(gain(noise(0.42, 5.0, hp=2600.0, curve=0.9), 0.3), 0.03),
-    ),
-}
-
-SHOT_LEVELS = {
-    "pistola_fire": -10.5, "smg_fire": -13.0, "escopeta_fire": -9.5,
-    "rifle_fire": -10.0, "rocket_fire": -11.0,
-}
-
-SHOT_DRIVE = {
-    "pistola_fire": 3.4, "smg_fire": 3.6, "escopeta_fire": 2.8,
-    "rifle_fire": 3.6, "rocket_fire": 1.8,
-}
-
-
-# ---------------------------------------------------------------------------
-# Impactos de bala contra el escenario
-#
-# UNO POR MATERIAL, y la diferencia tiene que ser obvia: el impacto es la unica
-# forma que tiene el jugador de saber que le pego a algo y a QUE le pego. Si los
-# cuatro suenan parecido, el sistema de materiales no existe para el oido.
-#
-# Un impacto de bala es cortisimo —el proyectil se destruye— asi que aca no hay
-# cuerpo largo que buscar como en un disparo: lo que distingue un material es su
-# TIMBRE, no su duracion. Concreto es ruido seco y polvo; metal es un anillo
-# agudo; madera es un golpe hueco con resonancia baja; goma no suena, absorbe.
-IMPACTS = {
-    "concreto": lambda: mix(
-        gain(noise(0.02, 160.0, hp=900.0), 1.0),
-        gain(noise(0.11, 42.0, lp=2600.0, hp=200.0), 0.55),
-        gain(thunk(240.0, 0.05, 70.0), 0.3),
-    ),
-    # Ricochet: el anillo agudo es lo que lo hace inconfundible.
-    "metal": lambda: mix(
-        gain(noise(0.015, 200.0, hp=2200.0), 0.9),
-        gain(metal([2400.0, 3550.0, 4900.0, 6300.0], 0.26, 22.0), 0.85),
-        place(gain(metal([1800.0, 2700.0], 0.18, 30.0), 0.3), 0.012),
-    ),
-    # Hueco: la madera resuena grave y se apaga rapido.
-    "madera": lambda: mix(
-        gain(noise(0.025, 130.0, lp=5000.0, hp=600.0), 0.85),
-        gain(metal([420.0, 640.0, 950.0], 0.16, 34.0), 0.6),
-        gain(thunk(170.0, 0.09, 44.0), 0.5),
-    ),
-    # Absorbe: casi nada de agudos y nada de cola. Es el sonido de "no paso nada",
-    # que es exactamente la informacion que tiene que dar un material sigiloso.
-    "goma": lambda: mix(
-        gain(noise(0.05, 75.0, lp=900.0), 1.0),
-        gain(thunk(120.0, 0.06, 80.0, drop=0.55), 0.5),
-    ),
-}
-
-IMPACT_LEVELS = {"concreto": -14.0, "metal": -13.5, "madera": -14.0, "goma": -17.5}
-IMPACT_DRIVE = {"concreto": 3.0, "metal": 3.2, "madera": 3.0, "goma": 2.4}
-
-# ---------------------------------------------------------------------------
-# Explosion
-#
-# El lanzacohetes suena a esto pegue donde pegue: una explosion no consulta de que
-# esta hecha la pared. Es el sonido mas grande del juego y el unico con cola larga
-# de verdad — 900 ms— porque es lo que le da la escala.
-BLASTS = {
-    "explosion": lambda: mix(
-        gain(noise(0.03, 90.0, hp=800.0), 0.8),
-        gain(thunk(58.0, 0.55, 6.5, drop=0.3), 1.0),
-        gain(noise(0.35, 11.0, lp=1400.0, hp=90.0), 0.9),
-        place(gain(swell(noise(0.9, 4.5, lp=700.0, hp=70.0, curve=0.9), 0.04), 0.45), 0.05),
-        place(gain(noise(0.4, 8.0, hp=2200.0, curve=0.9), 0.16), 0.02),
-    ),
-}
-
-# ---------------------------------------------------------------------------
 # Pasos
 #
 # DEBILES A PROPOSITO. Con seis jugadores corriendo, un paso con presencia de
@@ -429,36 +293,6 @@ STEPS = {
 STEP_LEVELS = {"concreto": -16.0, "metal": -15.0, "madera": -16.5, "goma": -21.0}
 STEP_DRIVE = {"concreto": 2.4, "metal": 2.6, "madera": 2.4, "goma": 0.0}
 
-# ---------------------------------------------------------------------------
-# Loops
-#
-# El jetpack es una combustion continua: ruido grave con un temblor lento encima.
-# El temblor es lo que lo hace sonar a fuego y no a estatica de radio — un fuego
-# nunca es parejo. Se cierra con seamless() para que no haga click en cada vuelta.
-def fire_loop(seconds, rumble_hz, hiss):
-    n = frames(seconds)
-    body = [random.uniform(-1.0, 1.0) for _ in range(n)]
-    body = lowpass(body, 1100.0)
-    body = highpass(body, 90.0)
-
-    air = [random.uniform(-1.0, 1.0) for _ in range(n)]
-    air = highpass(air, 2600.0)
-
-    # Dos temblores a frecuencias que no son multiplo una de la otra: con una sola
-    # se escucha el ciclo, con dos el oido no le encuentra el periodo.
-    out = []
-    for i in range(n):
-        t = i / SR
-        wobble = (1.0
-                  + 0.42 * math.sin(math.tau * rumble_hz * t)
-                  + 0.26 * math.sin(math.tau * rumble_hz * 2.7 * t + 1.1))
-        out.append(body[i] * wobble + air[i] * hiss * wobble)
-    return out
-
-LOOPS = {
-    "jetpack": lambda: seamless(fire_loop(1.9, 7.3, 0.22), 0.35),
-}
-
 print("recarga:")
 for i, (name, recipe) in enumerate(sorted(RECIPES.items())):
     random.seed(1000 + i)  # reproducible
@@ -466,37 +300,9 @@ for i, (name, recipe) in enumerate(sorted(RECIPES.items())):
                       DRIVE.get(name, 0.0))
     print("  %-14s %5.0f ms  %6d bytes" % (name, dur * 1000, os.path.getsize(path)))
 
-print("disparos:")
-for i, (name, recipe) in enumerate(sorted(SHOTS.items())):
-    random.seed(2000 + i)
-    path, dur = write(SHOT_DIR, name, recipe(), SHOT_LEVELS.get(name, -10.0),
-                      SHOT_DRIVE.get(name, 3.2))
-    print("  %-14s %5.0f ms  %6d bytes" % (name, dur * 1000, os.path.getsize(path)))
-
-print("impactos:")
-for i, name in enumerate(MATERIALS):
-    random.seed(3000 + i)
-    path, dur = write(IMPACT_DIR, name, IMPACTS[name](),
-                      IMPACT_LEVELS[name], IMPACT_DRIVE[name])
-    print("  %-14s %5.0f ms  %6d bytes" % (name, dur * 1000, os.path.getsize(path)))
-
-print("explosion:")
-for i, (name, recipe) in enumerate(sorted(BLASTS.items())):
-    random.seed(4000 + i)
-    path, dur = write(BLAST_DIR, name, recipe(), -9.0, 2.2)
-    print("  %-14s %5.0f ms  %6d bytes" % (name, dur * 1000, os.path.getsize(path)))
-
 print("pasos:")
 for i, name in enumerate(MATERIALS):
     random.seed(5000 + i)
     path, dur = write(STEP_DIR, name, STEPS[name](),
                       STEP_LEVELS[name], STEP_DRIVE[name])
-    print("  %-14s %5.0f ms  %6d bytes" % (name, dur * 1000, os.path.getsize(path)))
-
-print("loops:")
-for i, (name, recipe) in enumerate(sorted(LOOPS.items())):
-    random.seed(6000 + i)
-    # -13 y no -18: es un sonido continuo, asi que su energia se compara contra la
-    # de un golpe con la duracion a favor, no en contra.
-    path, dur = write(LOOP_DIR, name, recipe(), -13.0, loop=True)
     print("  %-14s %5.0f ms  %6d bytes" % (name, dur * 1000, os.path.getsize(path)))
