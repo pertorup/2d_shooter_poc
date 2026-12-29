@@ -87,6 +87,7 @@ estar firmado. Hay que ir a "Más información" → "Ejecutar de todas formas".
 
 | Modo | Comando |
 |---|---|
+| Probar en esta máquina, sin exportar | doble click en `PROBAR.bat` |
 | Cliente normal | doble click en `JUGAR.bat` |
 | Cliente manual | `PlatformerTest.exe -- --client 163.176.123.113` |
 | Servidor dedicado | `--headless -- --dedicated --port 9000` |
@@ -107,6 +108,7 @@ estar firmado. Hay que ir a "Más información" → "Ejecutar de todas formas".
 | `--ledge` | maniobra fija: tirarse por el borde e ir y venir contra la plataforma |
 | `--display-offset N` | dibuja el mundo N ticks atrás (buffer de interpolación) |
 | `--sin-input-broadcast` | el input va solo al servidor, no a todos los peers |
+| `--sin-gore` | arranca sin sangre ni cuerpos, sin tocar lo guardado en F1 |
 | `--input-redundancy N` | copias de ticks pasados por paquete de input (10 de base) |
 
 **`--ledge` es el peor caso del netcode.** Ahí unos pocos píxeles deciden si el
@@ -230,7 +232,7 @@ tiene un costo real: netfox aplica el retraso también al personaje propio, o se
 
 El detalle de cada una está en ARQUITECTURA.md, sección *Palancas de red*.
 
-Comprobaciones, todas headless salvo la última:
+Comprobaciones, todas headless salvo las `preview_`:
 
 ```bash
 godot --headless --script res://scripts/check_geometry.gd
@@ -285,11 +287,19 @@ godot --headless --script res://scripts/check_match.gd
 ```
 
 ```bash
+godot --headless --script res://scripts/check_gore.gd
+```
+
+```bash
+godot --script res://scripts/preview_gore.gd -- --peaceful --windowed
+```
+
+```bash
 godot --script res://scripts/preview_rig.gd
 ```
 
-La última va **sin** `--headless` y guarda un PNG con el personaje en cinco
-poses. Hace falta además de las otras: el `z_index` que dejaba el brazo de atrás
+Las dos `preview_` van **sin** `--headless` y guardan un PNG: una con cada muerte del
+modo gore, la otra con el personaje en varias poses. Hace falta además de las otras: el `z_index` que dejaba el brazo de atrás
 detrás del escenario pasaba todas las cuentas y solo apareció mirando la imagen.
 
 ### Lo que quedó abierto

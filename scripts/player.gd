@@ -10,6 +10,7 @@ class_name Player
 
 const MAX_HEALTH: int = 100
 const Parts := preload("res://scripts/body_parts.gd")
+const Muerte := preload("res://scripts/gore/muerte.gd")
 
 ## Estado que manda el servidor y el cliente predice localmente.
 const STATE_PROPERTIES: Array[String] = [
@@ -425,16 +426,12 @@ func _process(delta: float) -> void:
 	_visual_error = Smoothing.decay(_visual_error, delta)
 	_visuals.position = Vector2.ZERO if _no_smoothing else _visual_error
 
-	# Muerto, la cámara corta en vez de viajar.
-	#
-	# El cuerpo se teletransporta al punto de aparición en el momento de morir
-	# (ver `dead`), y la cámara cuelga de él con suavizado: sin esto se va
-	# barriendo medio mapa de un lado al otro, un paneo de más de mil píxeles que
-	# marea y no informa nada. Anulando el suavizado mientras dura la espera, el
-	# salto ocurre en un solo cuadro —tapado por el estallido de la muerte— y lo
-	# que queda es la cámara quieta mirando dónde vas a aparecer.
-	if dead and _camera.enabled:
-		_camera.reset_smoothing()
+	# Red de seguridad: con la espera en 0 la muerte puede no llegar a verse como
+	# estado, y sin esa transición nadie devolvería la cámara.
+	if _camera.top_level and not dead:
+		_held_seconds += delta
+		if _held_seconds > HOLD_TIMEOUT:
+			_release_view()
 
 	if _diag and input.is_multiplayer_authority():
 		var rendered := _visuals.global_position
@@ -1114,7 +1111,12 @@ func _request_cmdline_jetpack() -> void:
 
 
 ## Solo tiene efecto en el servidor: la vida es estado autoritativo.
-func take_damage(amount: int, attacker: Node2D = null, headshot: bool = false) -> void:
+##
+## [param wound] describe el golpe para dibujarlo, y nada más: `kind` (ver muerte.gd),
+## `offset` desde el centro del cuerpo y `direction` hacia donde empujaba.
+func take_damage(
+	amount: int, attacker: Node2D = null, headshot: bool = false, wound: Dictionary = {}
+) -> void:
 	if not multiplayer.is_server():
 		return
 
@@ -1146,7 +1148,10 @@ func take_damage(amount: int, attacker: Node2D = null, headshot: bool = false) -
 	# Recorte por si bajaron la vida máxima desde el panel mientras este jugador
 	# estaba en pie con más vida de la que ahora es posible.
 	health = mini(health, roundi(Tuning.max_health)) - amount
+	var offset: Vector2 = wound.get("offset", Vector2.ZERO)
+	var direction: Vector2 = wound.get("direction", Vector2.ZERO)
 	if health > 0:
+		_game().play_wound.rpc(name.to_int(), offset, direction, amount, headshot)
 		return
 
 	# La baja se acredita antes de morir: morir resetea el estado y sin este
@@ -1155,9 +1160,11 @@ func take_damage(amount: int, attacker: Node2D = null, headshot: bool = false) -
 	if killer != null and killer != self:
 		killer.kills += 1
 
-	# El estallido va antes de mover el cuerpo, con la posición donde murió:
-	# después el personaje ya está en el punto de aparición.
-	_game().play_death_burst.rpc(global_position, color_for_peer(name.to_int()))
+	# El aviso va antes de mover el cuerpo, con la posición donde murió: después el
+	# personaje ya está en el punto de aparición.
+	_game().play_death.rpc(
+		name.to_int(), global_position, int(wound.get("kind", Muerte.BALA)), offset, direction
+	)
 
 	die()
 
@@ -1285,7 +1292,11 @@ func _apply_death_state() -> void:
 	# evitar.
 	_visual_error = Vector2.ZERO
 	_visuals.position = Vector2.ZERO
+	_release_view()
 	weapon.on_respawn()
+	# Vuelve limpio, y se va lo que había dejado tirado.
+	_rig.take_blood()
+	_game().clear_gore(name.to_int())
 	# Murió sin jetpack: hay que sacarle la mochila del dibujo. El estado ya lo
 	# limpió el tick del respawn, pero el setter no corre si el valor no cambió.
 	_refresh_jetpack()
@@ -1323,6 +1334,71 @@ func set_seen(amount: float) -> void:
 
 	_seen = clamped
 	_refresh_visibility()
+
+
+## Deja la cámara donde murió hasta que vuelva. La llama el aviso de la muerte.
+##
+## El cuerpo salta al punto de aparición en el momento de morir (ver `dead`) y la cámara
+## cuelga de él: descolgándola, el jugador ve qué le pasó, y el salto se hace de un corte
+## al revivir en vez de barrer medio mapa.
+##
+## [param at] es donde dice el servidor. Si el dibujo todavía está cerca manda el dibujo,
+## para que la imagen no pegue un tirón.
+func hold_view(at: Vector2) -> void:
+	if not _camera.enabled:
+		return
+
+	var drawn := drawn_position()
+	var jumped := drawn.distance_to(at) > TRUST_DRAWN
+	_camera.top_level = true
+	_camera.global_position = at if jumped else drawn
+	_held_seconds = 0.0
+	if jumped:
+		_camera.reset_smoothing()
+
+
+func _release_view() -> void:
+	if not _camera.top_level:
+		return
+
+	_camera.top_level = false
+	_camera.position = Vector2.ZERO
+	_camera.reset_smoothing()
+
+
+## Desde dónde mira el jugador: su cuerpo, o el lugar donde murió mientras espera.
+func view_position() -> Vector2:
+	return _camera.global_position if _camera.top_level else global_position
+
+
+## Hasta cuánto puede diferir lo que se veía del lugar que dice el servidor. Más que
+## esto es que el personaje ya saltó a su punto de aparición, y manda el servidor.
+const TRUST_DRAWN: float = 96.0
+
+const HOLD_TIMEOUT: float = 0.5
+var _held_seconds: float = 0.0
+
+
+func is_seen() -> bool:
+	return _seen > 0.0
+
+
+## Dónde se está dibujando, que no es donde está simulado: ver `_visual_error`.
+func drawn_position() -> Vector2:
+	return _visuals.global_position
+
+
+## Lo que el modo gore necesita del dibujo. Ver scripts/gore/gore_world.gd.
+func stain(at: Vector2, radius: float) -> void:
+	_rig.stain(at, radius)
+
+
+func take_blood() -> RefCounted:
+	return _rig.take_blood()
+
+
+func body_snapshot() -> Array[Dictionary]:
+	return _rig.snapshot()
 
 
 ## Cuánto se lo ve. Arranca en 1: mientras nadie diga lo contrario —un servidor

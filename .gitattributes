@@ -1,2 +1,4 @@
 # Normalize EOL for all files that Git considers text files.
 * text=auto eol=lf
+# cmd.exe se pierde en los saltos (goto) si el archivo no viene con CRLF.
+*.bat text eol=crlf

@@ -23,7 +23,11 @@ var max_range: float = 900.0
 var explosion_radius: float = 0.0
 var explosion_damage: int = 0
 
+## Con cuántos perdigones salió este disparo. Solo decide qué muerte se ve.
+var pellets: int = 1
+
 const Blast := preload("res://scripts/blast.gd")
+const Muerte := preload("res://scripts/gore/muerte.gd")
 
 ## Techo de vida, en ticks. Red de seguridad por si algo dejara la bala quieta:
 ## sin esto no se liberaría nunca, porque la distancia recorrida dejaría de
@@ -421,7 +425,15 @@ func _apply_damage(at: Vector2, direct: Dictionary) -> void:
 	for player in total:
 		# El headshot solo puede venir del impacto directo: la onda expansiva no
 		# distingue partes del cuerpo.
-		player.take_damage(int(total[player]), shooter, headshot and player == hit_player)
+		var direct_hit: bool = player == hit_player
+		var on_head := headshot and direct_hit
+		var wound := {"kind": Muerte.kind(on_head, blast.has(player), pellets)}
+		if direct_hit:
+			wound["offset"] = direct["offset"]
+			wound["direction"] = global_transform.x
+		else:
+			wound["direction"] = at.direction_to(player.position_at_tick(compensation_tick))
+		player.take_damage(int(total[player]), shooter, on_head, wound)
 
 
 ## Daño de área al impactar, y el fogonazo para todos.
@@ -505,7 +517,7 @@ func _cast_world(from: Vector2, to: Vector2) -> Dictionary:
 ## Jugador más cercano cuyo hitbox rebobinado cruza el tramo, sin pasarse de
 ## [param reach] (la fracción del tramo donde está la pared, si hay).
 ##
-## Devuelve `{player, headshot}` o un diccionario vacío si no le pega a nadie.
+## Devuelve `{player, headshot, offset}` o un diccionario vacío si no le pega a nadie.
 ##
 ## La cabeza se prueba aparte y no compite por cercanía: está contenida dentro
 ## del cuerpo, así que entrar al cuerpo siempre pasa antes o al mismo tiempo. Lo
@@ -529,7 +541,13 @@ func _first_player_hit(from: Vector2, to: Vector2, reach: float) -> Dictionary:
 
 		closest_entry = entry
 		var head := _segment_rect_entry(from, to, player.head_hitbox_at_tick(compensation_tick))
-		result = {"player": player, "headshot": head >= 0.0 and head <= reach}
+		var on_head := head >= 0.0 and head <= reach
+		result = {
+			"player": player,
+			"headshot": on_head,
+			# Desde el centro del cuerpo: el que lo dibuja lo tiene en otro lugar.
+			"offset": from.lerp(to, head if on_head else entry) - player.position_at_tick(compensation_tick),
+		}
 
 	return result
 

@@ -1169,9 +1169,9 @@ dibuja un instante en el lugar donde había muerto. Es el mismo parpadeo con otr
 ropa.
 
 > La cámara cuelga del dibujo y tiene suavizado, así que ese teletransporte la
-> hacía barrer medio mapa. Mientras dura la espera se le anula el suavizado: el
-> salto ocurre en un cuadro, tapado por el estallido de la muerte, y lo que queda
-> es la cámara quieta mirando dónde vas a aparecer.
+> hacía barrer medio mapa. Por eso al morir se la descuelga (`Player.hold_view`):
+> se queda quieta donde moriste, con o sin modo gore, y corta al revivir. Mientras
+> tanto el fog también mira desde ahí (`Player.view_position`).
 
 ### Qué ve cada uno
 
@@ -1186,6 +1186,37 @@ el que está usando el servidor para decidir.
 
 Al volver, los cargadores se llenan solos. Lo hace cada máquina al ver la
 transición de `dead`, sin un mensaje aparte.
+
+---
+
+## Modo gore
+
+Sangre, cuerpos y miembros. Está en `scripts/gore/` y se prende o apaga desde F1; queda
+guardado en `user://gore.cfg`. **Es una preferencia de quien mira y no de la partida**:
+apagado, se ve el estallido de siempre, y el de al lado puede tenerlo prendido.
+
+El servidor avisa dos cosas y el resto lo arma cada máquina:
+
+- `play_wound`: a quién, dónde y hacia dónde. No es confiable: perder uno es una
+  salpicadura menos.
+- `play_death`: lo mismo más **de qué murió** (`muerte.gd`): bala, escopeta, tiro en la
+  cabeza o explosión. La explosión gana sobre la cabeza.
+
+El punto del golpe viaja medido desde el cuerpo y no desde el mapa: el impacto se
+resuelve contra el pasado, y en la pantalla del que mira esa persona ya está en otro lado.
+
+- **El cadáver copia la pose del instante de la muerte** (`Figura.snapshot`) y cae. Una
+  muerte se diferencia de otra por qué uniones se le cortan.
+- **La física es de puntos y distancias (`trapo.gd`), no de cuerpos rígidos.** Se probó
+  con `RigidBody2D` y `PinJoint2D`: con piezas de 5 px los topes de las articulaciones
+  meten energía y el cuerpo salía volando solo.
+- **La sangre del cuerpo se pinta sobre la silueta de cada parte** (`manchado.gd`), así
+  gira con el brazo y se va con él.
+- **Todo está anotado por víctima** y se borra cuando esa víctima vuelve a la vida. No hay
+  reloj.
+- A un rival que no se ve no se le ve la sangre: lo delataría detrás de una pared.
+- Un cadáver cuesta unos 0,2 ms por paso hasta que se queda quieto, y un servidor
+  dedicado no arma ninguno.
 
 ---
 

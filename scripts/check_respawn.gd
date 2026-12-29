@@ -31,6 +31,8 @@ var _moved_while_hidden: bool = false
 ## máquina y no la espera configurada.
 var _death_tick: int = 0
 
+var _view_stayed: bool = true
+
 
 func _initialize() -> void:
 	var scene: PackedScene = load("res://scenes/main.tscn")
@@ -77,10 +79,22 @@ func _process(_delta: float) -> bool:
 			_watch_while_dead()
 			if not _victim.dead:
 				_verify_back()
-				_phase = 4
+				_kill_local()
+				_phase = 5
 			elif _waited > 900:
 				_check(false, "el personaje volvió a la vida dentro del plazo")
 				_phase = 4
+
+		5:
+			_waited += 1
+			if not _victim.dead:
+				_verify_view_back()
+				_phase = 4
+			elif _waited > 900:
+				_check(false, "el jugador propio volvió a la vida dentro del plazo")
+				_phase = 4
+			elif _victim.view_position().distance_to(_died_at) > 1.0:
+				_view_stayed = false
 
 		4:
 			print("")
@@ -141,6 +155,23 @@ func _kill_a_bot() -> void:
 	# hace que el salto no se vea.
 	_check(not _victim.get_node("Visuals/Rig").visible,
 		"el dibujo queda oculto apenas muere")
+
+
+## La cámara es solo del jugador de esta máquina, así que hay que matarlo a él.
+func _kill_local() -> void:
+	_victim = _players().get_node(str(_game.multiplayer.get_unique_id()))
+	print("Matando al jugador propio")
+	_waited = 0
+	# Donde se lo dibujaba: es donde tiene que quedarse mirando.
+	_died_at = _victim.drawn_position()
+	_victim.take_damage(100000)
+	_check(_victim.dead, "queda marcado como muerto")
+
+
+func _verify_view_back() -> void:
+	_check(_view_stayed, "la cámara se queda donde murió toda la espera")
+	_check(_victim.global_position.distance_to(_died_at) > 1.0, "aunque el cuerpo ya se haya ido")
+	_check(not _victim.get_node("Visuals/Camera2D").top_level, "y vuelve a seguirlo al revivir")
 
 
 func _watch_while_dead() -> void:

@@ -22,6 +22,7 @@ const SHOW_SCHEMES: bool = false
 
 const ROW_MIN_WIDTH: float = 330.0
 const Config := preload("res://scripts/game_config.gd")
+const Gore := preload("res://scripts/gore/gore.gd")
 
 var _sliders: Dictionary = {}
 var _values: Dictionary = {}
@@ -170,6 +171,8 @@ func _build() -> void:
 	# Los controles van arriba de los sliders porque son lo que se está probando, y
 	# lo que queda abajo es lo que hay que ir a buscar con el scroll. Con los quince
 	# sliders primero, el esquema de mouse caía abajo del borde y no se encontraba.
+	_build_gore(column)
+	column.add_child(HSeparator.new())
 	_build_controls(column)
 	column.add_child(HSeparator.new())
 
@@ -205,7 +208,17 @@ func _build() -> void:
 	column.add_child(note)
 
 
-## Teclas del jugador. Es lo único del panel que no viaja por red.
+## El modo gore. Tampoco viaja por red: es de quien mira. Ver scripts/gore/gore.gd.
+func _build_gore(column: VBoxContainer) -> void:
+	var toggle := CheckButton.new()
+	toggle.text = "Modo gore (solo esta máquina)"
+	toggle.focus_mode = Control.FOCUS_NONE
+	toggle.button_pressed = Gore.enabled()
+	toggle.toggled.connect(func(on: bool) -> void: Gore.set_enabled(on))
+	column.add_child(toggle)
+
+
+## Teclas del jugador. Tampoco viajan por red.
 ##
 ## Nada de acá toma foco a propósito: con foco, al cerrar el panel las teclas de
 ## movimiento seguirían moviéndose entre botones en vez de mover al personaje.
