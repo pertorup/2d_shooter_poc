@@ -14,6 +14,8 @@ extends Node2D
 ## pasar por encima alcance, no exigir puntería para juntarlo.
 const HALF_EXTENTS: Vector2 = Vector2(22, 24)
 
+const Kit := preload("res://scripts/arte/kit.gd")
+
 const BODY: Color = Color(0.72, 0.74, 0.80)
 const TRIM: Color = Color(1.0, 0.62, 0.25)
 
@@ -30,6 +32,9 @@ func _ready() -> void:
 	_origin_y = position.y
 	# Por encima del escenario, por debajo de los personajes.
 	z_index = 5
+	if Kit.enabled():
+		material = Kit.pixel_material()
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 
 
 func _process(delta: float) -> void:
@@ -54,6 +59,11 @@ func pickup_rect() -> Rect2:
 
 
 func _draw() -> void:
+	if Kit.enabled():
+		draw_texture_rect(Kit.lit("p_jetpack"), Rect2(-15, -18, 30, 32), false)
+		draw_circle(Vector2.ZERO, 26.0, Color(TRIM, 0.10))
+		return
+
 	# Dos tanques y la tobera, en chico: es el mismo dibujo que lleva puesto el
 	# personaje, para que se reconozca de lejos qué es lo que hay en el piso.
 	draw_rect(Rect2(Vector2(-9, -14), Vector2(7, 22)), BODY)

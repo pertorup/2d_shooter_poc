@@ -56,9 +56,41 @@ def guardar(rgb, alpha, name):
     Image.fromarray((im * 255 + .5).astype(np.uint8)).save(os.path.join(OUT, name + '.png'), optimize=True)
 
 
+def personaje(n):
+    """Partes del personaje y armas: 1 px, sin paleta ni borde duro.
+
+    El grano grueso lo pone el juego al componer la figura entera (figura.gdshader),
+    promediando esto. Horneado aca, cada miembro que rota llevaria su propia grilla
+    torcida. Sale en dos capas: `_t` es lo que se tine con el color del jugador.
+    """
+    rgb, cov = reducir(f'{SRC}/{n}_color.png')
+    lum = rgb.mean(2, keepdims=True)
+    blur = sum(np.roll(lum, (dy, dx), (0, 1)) for dy in (-1, 0, 1) for dx in (-1, 0, 1)) / 9
+    rgb = np.clip(rgb + (lum - blur) * .5, 0, 1)
+    mask = cov > .3
+    rgb = sangrar(rgb, mask)
+    guardar(rgb, cov, n)
+    team = reducir(f'{SRC}/{n}_emit.png')[0].mean(2) * cov
+    if team.max() > .5:
+        gris = np.repeat(rgb.mean(2, keepdims=True), 3, 2)
+        guardar(np.clip(gris * 1.12, 0, 1), team, n + '_t')
+    nr, _ = reducir(f'{SRC}/{n}_normal.png')
+    v = nr * 2 - 1
+    v /= np.maximum(np.linalg.norm(v, axis=2, keepdims=True), 1e-4)
+    v[~mask] = (0, 0, 1)
+    guardar(v * .5 + .5, np.ones_like(mask), n + '_n')
+
+
 names = sorted({f[:-10] for f in os.listdir(SRC) if f.endswith('_color.png')})
 for n in names:
     if ONLY and n not in ONLY:
+        continue
+    # el jetpack se dibuja suelto y no rota: va con el grano horneado, como el escenario
+    if n[:2] in ('p_', 'w_') and n != 'p_jetpack':
+        px, dest, PX, OUT = PX, OUT, 1, 'resources/arte/personaje'
+        os.makedirs(OUT, exist_ok=True)
+        personaje(n)
+        PX, OUT = px, dest
         continue
     rgb, cov = reducir(f'{SRC}/{n}_color.png')
     mask = cov > .45

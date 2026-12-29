@@ -48,6 +48,8 @@ extends Node2D
 
 const Parts := preload("res://scripts/body_parts.gd")
 const Choreo := preload("res://scripts/reload_choreography.gd")
+const Kit := preload("res://scripts/arte/kit.gd")
+const Figura := preload("res://scripts/arte/figura.gd")
 
 ## Un golpe de la recarga: el cargador que sale, el que entra, la corredera, el
 ## bombeo. Ver [ReloadChoreography].
@@ -248,6 +250,9 @@ var _slots: Dictionary = {}
 ## Placeholder del arma, mientras no haya escenas de arma con arte propio.
 var _weapon_placeholder: BodyPart = null
 
+## El dibujo del personaje, o null donde no hay a quién mostrárselo.
+var _figura: Figura = null
+
 
 ## Blanco de 1x1 para dibujos provisorios. Sigue acá, y no en [BodyPart], porque
 ## lo usa death_burst.gd, que no tiene nada que ver con el rig.
@@ -267,6 +272,11 @@ func _ready() -> void:
 	_weapon_placeholder.anchor = Vector2(0.0, 0.5)
 	_weapon_placeholder.tintable = false
 	_weapon_holder.attach_node(_weapon_placeholder)
+
+	if Kit.enabled():
+		_figura = Figura.new()
+		add_child(_figura)
+		_figura.setup(_parts, _weapon_placeholder)
 
 	# El ciclo de paso solo tiene sentido donde hay pantalla. En un servidor
 	# dedicado el rig existe —el personaje es la misma escena en todas las
@@ -416,6 +426,9 @@ func set_player_color(color: Color) -> void:
 	for part in _parts.values():
 		(part as BodyPart).apply_tint(color)
 
+	if _figura != null:
+		_figura.set_tint(color)
+
 
 ## Cambia el arma que se ve. El personaje no se toca.
 ##
@@ -433,6 +446,8 @@ func set_weapon(def: Dictionary) -> void:
 	var size: Vector2 = def.get("sprite_size", Vector2(16, 5))
 	_weapon_placeholder.part_size = size
 	_weapon_placeholder.self_modulate = def.get("sprite_color", Color.WHITE)
+	if _figura != null:
+		_figura.set_weapon_id(String(def.get("id", "")))
 
 	# La punta del caño para el fogonazo. No es de donde sale la bala: eso lo
 	# decide el nodo Weapon, que es simulación y vive fuera de Visuals.
@@ -775,6 +790,9 @@ func _apply_pose() -> void:
 	_head_pivot.set_local_angle(
 		deg_to_rad(Parts.HEAD_MAX_TILT_DEGREES) * clampf(_aim.y, -1.0, 1.0) * facing
 	)
+
+	if _figura != null:
+		_figura.refresh()
 
 
 ## Avanza el reloj de la recarga y el peso de su pose. Corre por cuadro.

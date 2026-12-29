@@ -60,6 +60,8 @@ func _make_light(size: float) -> PointLight2D:
 	light.texture = light_texture()
 	light.color = color
 	light.energy = LIGHT_ENERGY
+	# Sin altura, una superficie con relieve que mira de frente queda a oscuras.
+	light.height = 30.0
 	# La textura mide LIGHT_TEXTURE_SIZE, así que su radio dibujado es la mitad por
 	# la escala. El factor deja la pistola en ~55 px y la escopeta en ~90.
 	light.texture_scale = size * 0.13

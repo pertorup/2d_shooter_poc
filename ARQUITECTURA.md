@@ -929,6 +929,20 @@ En el juego lo arma `scripts/arte/refineria.gd`, y cada bloque se viste solo con
 - **El ruido de los shaders usa un hash entero.** Con el clásico de seno aparecían
   escalones rectangulares, por pérdida de precisión entre celdas vecinas.
 
+### El personaje se dibuja como una sola figura
+
+`tools/arte/personaje.py` modela las partes y las armas; `scripts/arte/figura.gd` las
+dibuja donde el rig dejó cada hueso. **El rig no cambió**: los nodos `BodyPart` siguen
+siendo la geometría y la pose, y de ellos salen los hitboxes y las comprobaciones.
+
+- **El grano grueso se aplica al final**, sobre la figura armada e iluminada
+  (`figura.gdshader`). Pixelar cada parte por separado daría una grilla girada por
+  miembro. Por eso las partes se guardan a 1 px, sin endurecer.
+- **La capa `_t` es la que toma el color del jugador**; el resto conserva el suyo.
+- **La boca del caño cae en `sprite_size.x`**, que es de donde sale el fogonazo. Un arma
+  nueva sin dibujo se ve como rectángulo hasta que se agregue a `WEAPON_REACH`.
+- **Toda luz nueva necesita `height`.** Sin altura no ilumina lo que tiene relieve.
+
 ### La sombra, y por qué el oclusor no va donde uno cree
 
 Cada bloque genera también su `LightOccluder2D`, así que las luces del nivel

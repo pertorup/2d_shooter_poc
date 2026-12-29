@@ -61,6 +61,13 @@ static var _blank: ImageTexture
 ## propio va en false: se dibuja con sus colores y no con los del equipo.
 @export var tintable: bool = true
 
+## Si el dibujo lo hace otro: con el arte puesta, la figura entera se compone en un
+## solo lugar (ver scripts/arte/figura.gd) y esta parte queda como geometría y pose.
+var drawn_elsewhere: bool = false:
+	set(value):
+		drawn_elsewhere = value
+		queue_redraw()
+
 var _last_texture: Texture2D
 
 
@@ -98,7 +105,7 @@ func _draw() -> void:
 	# Con arte asignada dibuja el Sprite2D y este _draw no pinta nada. El
 	# rectángulo es exactamente el hueco que va a ocupar el sprite: mismo
 	# tamaño, mismo anclaje, misma cuenta.
-	if texture != null:
+	if texture != null or drawn_elsewhere:
 		return
 
 	draw_rect(placeholder_rect(), Color.WHITE)

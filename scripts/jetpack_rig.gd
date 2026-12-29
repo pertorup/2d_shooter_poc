@@ -8,6 +8,8 @@ extends Node2D
 ## Es presentación pura. El combustible, el empuje y quién puede volar los
 ## resuelve la simulación en player.gd; acá solo se prende y se apaga el fuego.
 
+const Kit := preload("res://scripts/arte/kit.gd")
+
 const BODY: Color = Color(0.66, 0.68, 0.74)
 const TRIM: Color = Color(1.0, 0.62, 0.25)
 
@@ -82,6 +84,10 @@ func set_thrusting(thrusting: bool) -> void:
 
 
 func _ready() -> void:
+	if Kit.enabled():
+		material = Kit.pixel_material()
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+
 	# Con `--sin-efectos` no hay fuego que suene: el loop no se crea siquiera, que es
 	# lo que hace que la prueba sea limpia. Ver [Presentation.extras].
 	if not Presentation.extras():
@@ -172,6 +178,10 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
+	if Kit.enabled():
+		draw_texture_rect(Kit.lit("p_jetpack"), Rect2(-15, -16, 30, 32), false)
+		return
+
 	# Dos tanques pegados a la espalda y las toberas mirando abajo.
 	draw_rect(Rect2(Vector2(-7, -9), Vector2(6, 17)), BODY)
 	draw_rect(Rect2(Vector2(1, -9), Vector2(6, 17)), BODY)

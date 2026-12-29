@@ -59,7 +59,7 @@ func _draw() -> void:
 	# Con arte asignada dibuja el Sprite2D y este _draw no pinta nada, igual que en
 	# BodyPart. La silueta que se calcula acá es exactamente el hueco que va a
 	# ocupar el sprite: mismo largo, mismo ancho, mismo anclaje.
-	if texture != null:
+	if texture != null or drawn_elsewhere:
 		return
 
 	draw_colored_polygon(silhouette(), Color.WHITE)

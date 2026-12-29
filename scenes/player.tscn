@@ -44,6 +44,7 @@ color = Color(0.48235294, 0.84705883, 0.56078434, 1)
 
 [node name="Aura" type="PointLight2D" parent="Visuals" unique_id=1688431312]
 energy = 0.7
+height = 40.0
 texture = SubResource("GradientTexture2D_aura")
 texture_scale = 0.32
 

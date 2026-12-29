@@ -533,9 +533,11 @@ blender -b --factory-startup -P tools/arte/render_refineria.py -- <tmp> media
 python tools/arte/pixelar.py <tmp> 2 media
 ```
 
-`--arte-px 1` muestra el grano fino; el de fábrica es 2. Las texturas de
+Se eligió el grano grueso (2 px); el fino se descartó. Las texturas de
 `resources/textures/` ya no se ven en `arena_01`: las reemplaza `block_skin.gd`.
-El personaje y las armas siguen siendo provisorios.
+
+El personaje, las armas y el jetpack salen de `tools/arte/personaje.py` con los mismos
+dos comandos, cambiando `media` por la parte (`p_cabeza`, `w_rifle`…).
 
 ### Ideas mencionadas y no hechas
 

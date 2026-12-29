@@ -68,7 +68,7 @@ def lin(h):
 
 
 def material(name, base, dark, wear=None, rust=0.0, scale=6.0, bump=0.25, emit=0.0,
-             streak=0.5, rustcol='6e3d27'):
+             streak=0.5, rustcol='6e3d27', fino=False, equipo=False):
     """Pintura con mugre en los rincones, chorreaduras, oxido y cantos gastados."""
     if name in MATS:
         return MATS[name]
@@ -128,12 +128,12 @@ def material(name, base, dark, wear=None, rust=0.0, scale=6.0, bump=0.25, emit=0
         col = mix(r, col, lin(rustcol))
         col = mix(mul(ramp(streaks, .52, .62), rust), col, lin('54301f'))
     ao = N('ShaderNodeAmbientOcclusion')
-    ao.inputs['Distance'].default_value = .12
+    ao.inputs['Distance'].default_value = .035 if fino else .12
     col = mix(ramp(ao.outputs['AO'], .85, .35), col, lin('0d1116'))
     if wear:
         bev = N('ShaderNodeBevel')
         bev.samples = 6
-        bev.inputs['Radius'].default_value = .016
+        bev.inputs['Radius'].default_value = .009 if fino else .016
         dot = N('ShaderNodeVectorMath')
         dot.operation = 'DOT_PRODUCT'
         L(bev.outputs[0], dot.inputs[0])
@@ -168,7 +168,8 @@ def material(name, base, dark, wear=None, rust=0.0, scale=6.0, bump=0.25, emit=0
     en = N('ShaderNodeEmission')
     L(comb.outputs[0], en.inputs[0])
     ee = N('ShaderNodeEmission')
-    ee.inputs[0].default_value = lin(base) if emit else (0, 0, 0, 1)
+    # `equipo` marca lo que toma el color del jugador; ver personaje.py
+    ee.inputs[0].default_value = lin(base) if emit else (1, 1, 1, 1) if equipo else (0, 0, 0, 1)
     if emit:
         diff = N('ShaderNodeEmission')
         diff.inputs[0].default_value = lin(base)
@@ -195,6 +196,9 @@ def set_mode(mode):
         m.node_tree.links.new(md[mode], md['out'].inputs['Surface'])
 
 
+FINO = dict(scale=22.0, bump=.1, streak=.1, fino=True)
+
+
 def M(n):
     P = {
         'acero': dict(base='6f8190', dark='43525f', wear='b9c9d2', rust=.25),
@@ -210,6 +214,17 @@ def M(n):
         'verde': dict(base='3f7a72', dark='28504d', wear='8fbcb0', rust=.4),
         'crema': dict(base='a7a894', dark='74776b', wear='d5d6c4', rust=.4),
         'negro': dict(base='14191f', dark='0c1014', wear='2c363f'),
+        # personaje y armas: poca mugre y sin oxido, a esta escala ensucia la lectura
+        'equipo': dict(base='d6d9dc', dark='b4b9be', wear='ffffff', equipo=True, **FINO),
+        'tela': dict(base='46525f', dark='35404c', wear='6f7f8d', **FINO),
+        'armadura': dict(base='6d7b87', dark='515e6a', wear='b4c4cf', **FINO),
+        'claro': dict(base='a9b5bd', dark='84929c', wear='e4ecef', **FINO),
+        'cuero': dict(base='7d5638', dark='5b3d28', wear='b98a5e', **FINO),
+        'madera_a': dict(base='9a5f35', dark='734325', wear='cf935c', **FINO),
+        'oliva': dict(base='6f7d56', dark='525e41', wear='a5b286', **FINO),
+        'naranja': dict(base='e98a35', dark='c56b22', wear='ffc27a', **FINO),
+        'celeste': dict(base='62b6c4', dark='468e9c', wear='a8e2ea', **FINO),
+        'vidrio': dict(base='9be8ee', dark='62c3d0', wear='effdff', **FINO),
         'e_calida': dict(base='ffc46b', dark='ffc46b', emit=1),
         'e_roja': dict(base='ff4a35', dark='ff4a35', emit=1),
         'e_cian': dict(base='6fe6e0', dark='6fe6e0', emit=1),
@@ -809,6 +824,11 @@ ASSETS = {
     'lejos1': lambda: a_lejos('lejos1', 21, 0, 220, 520, 2700, 700),
     'lejos2': lambda: a_lejos('lejos2', 44, 0, 160, 430, 2200, 600),
 }
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'personaje.py'),
+          encoding='utf8') as fuente:
+    exec(compile(fuente.read(), 'personaje.py', 'exec'))
+ASSETS.update(PERSONAJE)
+
 setup()
 for n, f in ASSETS.items():
     if ONLY and n not in ONLY:
