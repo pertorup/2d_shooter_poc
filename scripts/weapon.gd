@@ -479,6 +479,7 @@ func _make_projectile(def: Dictionary, tick: int, index: int, recoil: float, blo
 	bullet.damage = int(def["damage"])
 	bullet.speed = def["bullet_speed"]
 	bullet.max_range = def["bullet_range"]
+	bullet.pellets = int(def["pellets"])
 	bullet.explosion_radius = def["explosion_radius"]
 	bullet.explosion_damage = int(def["explosion_damage"])
 

@@ -10,6 +10,7 @@ class_name Player
 
 const MAX_HEALTH: int = 100
 const Parts := preload("res://scripts/body_parts.gd")
+const Muerte := preload("res://scripts/gore/muerte.gd")
 
 ## Estado que manda el servidor y el cliente predice localmente.
 const STATE_PROPERTIES: Array[String] = [
@@ -1114,7 +1115,12 @@ func _request_cmdline_jetpack() -> void:
 
 
 ## Solo tiene efecto en el servidor: la vida es estado autoritativo.
-func take_damage(amount: int, attacker: Node2D = null, headshot: bool = false) -> void:
+##
+## [param wound] describe el golpe para dibujarlo, y nada más: `kind` (ver muerte.gd),
+## `offset` desde el centro del cuerpo y `direction` hacia donde empujaba.
+func take_damage(
+	amount: int, attacker: Node2D = null, headshot: bool = false, wound: Dictionary = {}
+) -> void:
 	if not multiplayer.is_server():
 		return
 
@@ -1146,7 +1152,10 @@ func take_damage(amount: int, attacker: Node2D = null, headshot: bool = false) -
 	# Recorte por si bajaron la vida máxima desde el panel mientras este jugador
 	# estaba en pie con más vida de la que ahora es posible.
 	health = mini(health, roundi(Tuning.max_health)) - amount
+	var offset: Vector2 = wound.get("offset", Vector2.ZERO)
+	var direction: Vector2 = wound.get("direction", Vector2.ZERO)
 	if health > 0:
+		_game().play_wound.rpc(name.to_int(), offset, direction, amount, headshot)
 		return
 
 	# La baja se acredita antes de morir: morir resetea el estado y sin este
@@ -1155,9 +1164,11 @@ func take_damage(amount: int, attacker: Node2D = null, headshot: bool = false) -
 	if killer != null and killer != self:
 		killer.kills += 1
 
-	# El estallido va antes de mover el cuerpo, con la posición donde murió:
-	# después el personaje ya está en el punto de aparición.
-	_game().play_death_burst.rpc(global_position, color_for_peer(name.to_int()))
+	# El aviso va antes de mover el cuerpo, con la posición donde murió: después el
+	# personaje ya está en el punto de aparición.
+	_game().play_death.rpc(
+		name.to_int(), global_position, int(wound.get("kind", Muerte.BALA)), offset, direction
+	)
 
 	die()
 
@@ -1286,6 +1297,9 @@ func _apply_death_state() -> void:
 	_visual_error = Vector2.ZERO
 	_visuals.position = Vector2.ZERO
 	weapon.on_respawn()
+	# Vuelve limpio, y se va lo que había dejado tirado.
+	_rig.take_blood()
+	_game().clear_gore(name.to_int())
 	# Murió sin jetpack: hay que sacarle la mochila del dibujo. El estado ya lo
 	# limpió el tick del respawn, pero el setter no corre si el valor no cambió.
 	_refresh_jetpack()
@@ -1323,6 +1337,28 @@ func set_seen(amount: float) -> void:
 
 	_seen = clamped
 	_refresh_visibility()
+
+
+func is_seen() -> bool:
+	return _seen > 0.0
+
+
+## Dónde se está dibujando, que no es donde está simulado: ver `_visual_error`.
+func drawn_position() -> Vector2:
+	return _visuals.global_position
+
+
+## Lo que el modo gore necesita del dibujo. Ver scripts/gore/gore_world.gd.
+func stain(at: Vector2, radius: float) -> void:
+	_rig.stain(at, radius)
+
+
+func take_blood() -> RefCounted:
+	return _rig.take_blood()
+
+
+func body_snapshot() -> Array[Dictionary]:
+	return _rig.snapshot()
 
 
 ## Cuánto se lo ve. Arranca en 1: mientras nadie diga lo contrario —un servidor

@@ -430,6 +430,22 @@ func set_player_color(color: Color) -> void:
 		_figura.set_tint(color)
 
 
+## Mancha de sangre el dibujo alrededor de [param at], en coordenadas globales.
+func stain(at: Vector2, radius: float) -> void:
+	if _figura != null:
+		_figura.stain(at, radius)
+
+
+## Le saca la sangre de encima y la devuelve, o null si este proceso no dibuja.
+func take_blood() -> RefCounted:
+	return _figura.take_blood() if _figura != null else null
+
+
+## La pose de este instante, parte por parte. Ver `Figura.snapshot`.
+func snapshot() -> Array[Dictionary]:
+	return _figura.snapshot() if _figura != null else [] as Array[Dictionary]
+
+
 ## Cambia el arma que se ve. El personaje no se toca.
 ##
 ## [param def] es una entrada del catálogo de armas (weapons.gd).

@@ -13,6 +13,7 @@ extends CanvasGroup
 ## junta a los hijos que tienen otro `z_index`, y el rig usa uno distinto por parte.
 
 const Kit := preload("res://scripts/arte/kit.gd")
+const Manchado := preload("res://scripts/gore/manchado.gd")
 
 const SHADER := "res://resources/arte/personaje/figura.gdshader"
 
@@ -61,14 +62,16 @@ var _weapon: BodyPart = null
 var _weapon_id: String = ""
 var _tint: Color = Color.WHITE
 
+## La sangre que lleva encima.
+var _blood := Manchado.new()
+
 
 ## [param parts] son las partes del rig por nombre; [param weapon], el arma.
 func setup(parts: Dictionary, weapon: BodyPart) -> void:
 	name = "Figura"
 	fit_margin = 6.0
 	clear_margin = 6.0
-	_look = ShaderMaterial.new()
-	_look.shader = load(SHADER)
+	_look = make_look(_tint)
 	material = _look
 
 	_weapon = weapon
@@ -91,8 +94,87 @@ func setup(parts: Dictionary, weapon: BodyPart) -> void:
 
 func set_tint(color: Color) -> void:
 	_tint = color
-	_look.set_shader_parameter("contorno", Color(color.darkened(1.0 - OUTLINE_TINT), 0.95))
+	_look.set_shader_parameter("contorno", _outline(color))
 	refresh()
+
+
+## El material de una figura del color [param color]. Lo usa también el cadáver.
+static func make_look(color: Color) -> ShaderMaterial:
+	var look := ShaderMaterial.new()
+	look.shader = load(SHADER)
+	look.set_shader_parameter("contorno", _outline(color))
+	return look
+
+
+static func _outline(color: Color) -> Color:
+	return Color(color.darkened(1.0 - OUTLINE_TINT), 0.95)
+
+
+## Mancha de sangre lo que haya cerca de [param at], en coordenadas globales.
+func stain(at: Vector2, radius: float) -> void:
+	for part in _parts:
+		if part == _weapon or part.texture != null:
+			continue
+
+		var piece: Array = PIECES[part.name]
+		var art := Kit.piece(piece[0])
+		var pixel: Vector2 = _matrix(part).affine_inverse() * at + piece[1]
+		if art != null and Rect2(Vector2.ZERO, art.get_size()).grow(radius).has_point(pixel):
+			_blood.splat(part.name, piece[0], pixel, radius)
+
+	refresh()
+
+
+## Entrega la sangre que llevaba encima y queda limpio.
+func take_blood() -> Manchado:
+	var taken := _blood
+	_blood = Manchado.new()
+	refresh()
+	return taken
+
+
+## Dónde está y cómo se dibuja cada parte en este instante, de atrás para adelante. Es
+## de lo que se arma un cadáver: ver scripts/gore/cadaver.gd.
+func snapshot() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+	for part in _parts:
+		var entry := {
+			"name": part.name, "matrix": _matrix(part), "size": part.part_size,
+			"joint": part.global_position,
+			"center": part.global_transform * part.placeholder_rect().get_center(),
+			"angle": part.global_transform.x.angle(),
+		}
+		if part == _weapon:
+			if not WEAPON_REACH.has(_weapon_id):
+				continue
+			entry["name"] = &"Weapon"
+			entry["image"] = "w_" + _weapon_id
+			entry["origin"] = WEAPON_GRIP
+			entry["dark"] = 0.0
+			entry["matrix"] = part.global_transform * _weapon_stretch()
+		else:
+			entry["image"] = PIECES[part.name][0]
+			entry["origin"] = PIECES[part.name][1]
+			entry["dark"] = _darkness(part)
+		parts.append(entry)
+
+	return parts
+
+
+## De la imagen de una parte (con su articulación en el origen) al mundo.
+func _matrix(part: BodyPart) -> Transform2D:
+	return part.global_transform * Transform2D(PIECES[part.name][2], Vector2.ZERO) if part != _weapon else part.global_transform
+
+
+func _weapon_stretch() -> Transform2D:
+	var stretch := _weapon.part_size.x / float(WEAPON_REACH[_weapon_id])
+	return Transform2D(0.0, Vector2.ONE * stretch, 0.0, Vector2.ZERO)
+
+
+static func _darkness(part: BodyPart) -> float:
+	if String(part.name).begins_with("Back"):
+		return BACK_DARKEN
+	return ARM_DARKEN if part.name == &"FrontArm" else 0.0
 
 
 func set_weapon_id(id: String) -> void:
@@ -131,44 +213,38 @@ func _draw_figure() -> void:
 		if part.texture != null:
 			continue
 
-		var base := to_local_space * part.global_transform
 		if part == _weapon:
-			_draw_weapon(base)
+			_draw_weapon(to_local_space * part.global_transform)
 			continue
 
 		var piece: Array = PIECES[part.name]
-		var origin: Vector2 = piece[1]
-		var turn: float = piece[2]
-		var dark := 0.0
-		if String(part.name).begins_with("Back"):
-			dark = BACK_DARKEN
-		elif part.name == &"FrontArm":
-			dark = ARM_DARKEN
-
-		_canvas.draw_set_transform_matrix(base * Transform2D(turn, Vector2.ZERO))
-		_draw_image(piece[0], Rect2(-origin, Vector2.ZERO), dark)
+		_canvas.draw_set_transform_matrix(to_local_space * _matrix(part))
+		draw_piece(_canvas, piece[0], piece[1], _tint, _darkness(part), _blood.texture(part.name))
 
 
 func _draw_weapon(base: Transform2D) -> void:
-	var length := _weapon.part_size.x
 	_canvas.draw_set_transform_matrix(base)
 	if not WEAPON_REACH.has(_weapon_id):
 		# Un arma agregada por configuración no tiene dibujo: queda el rectángulo.
 		_canvas.draw_rect(_weapon.placeholder_rect(), _weapon.self_modulate)
 		return
 
-	var stretch := length / float(WEAPON_REACH[_weapon_id])
-	_canvas.draw_set_transform_matrix(base * Transform2D(0.0, Vector2.ONE * stretch, 0.0, Vector2.ZERO))
-	_draw_image("w_" + _weapon_id, Rect2(-WEAPON_GRIP, Vector2.ZERO), 0.0)
+	_canvas.draw_set_transform_matrix(base * _weapon_stretch())
+	draw_piece(_canvas, "w_" + _weapon_id, WEAPON_GRIP, _tint, 0.0, null)
 
 
-func _draw_image(image: String, at: Rect2, dark: float) -> void:
+## Una parte: el cuerpo, la capa del color del jugador y la sangre encima.
+static func draw_piece(
+	canvas: CanvasItem, image: String, origin: Vector2, tint: Color, dark: float, blood: Texture2D
+) -> void:
 	var body := Kit.piece(image)
 	if body == null:
 		return
 
-	at.size = body.get_size()
-	_canvas.draw_texture_rect(body, at, false, Color.WHITE.darkened(dark))
+	var at := Rect2(-origin, body.get_size())
+	canvas.draw_texture_rect(body, at, false, Color.WHITE.darkened(dark))
 	var team := Kit.piece(image + "_t")
 	if team != null:
-		_canvas.draw_texture_rect(team, at, false, _tint.darkened(dark))
+		canvas.draw_texture_rect(team, at, false, tint.darkened(dark))
+	if blood != null:
+		canvas.draw_texture_rect(blood, at, false, Color.WHITE.darkened(dark * 0.6))

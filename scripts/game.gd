@@ -12,6 +12,7 @@ const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
 const GameVersion := preload("res://scripts/version.gd")
 const Config := preload("res://scripts/game_config.gd")
 const Level := preload("res://scripts/level.gd")
+const GoreWorld := preload("res://scripts/gore/gore_world.gd")
 const DEFAULT_PORT: int = 9000
 ## Conexiones reales. Los bots no ocupan lugar acá: los corre el servidor.
 const MAX_CLIENTS: int = 16
@@ -83,6 +84,7 @@ var _tried_ports: Array[int] = []
 
 @onready var _players: Node2D = $Players
 @onready var _pickups: Node2D = $Pickups
+@onready var _gore: GoreWorld = $Gore
 @onready var _spawner: MultiplayerSpawner = $MultiplayerSpawner
 @onready var _menu: Control = $UI/Menu
 @onready var _address: LineEdit = $UI/Menu/Address
@@ -155,6 +157,7 @@ func _ready() -> void:
 	# lo que permite que la limpieza local del arranque de partida no necesite un
 	# RPC propio.
 	match_flow.phase_changed.connect(_on_phase_changed)
+	_players.child_exiting_tree.connect(func(node: Node) -> void: _gore.clear(node.name.to_int()))
 
 	NetworkEvents.on_server_start.connect(_on_server_start)
 	NetworkEvents.on_peer_join.connect(_on_peer_join)
@@ -347,9 +350,12 @@ func _free_color() -> int:
 ## el estado autoritativo; acá solo va lo que no viaja por red y por lo tanto
 ## cada peer tiene que limpiar por su cuenta.
 func _on_phase_changed(to: int) -> void:
+	if to == MatchFlow.Phase.IDLE:
+		_gore.clear_all()
 	if to != MatchFlow.Phase.LIVE:
 		return
 
+	_gore.clear_all()
 	for node in _players.get_children():
 		var player := node as Player
 		if player != null and not player.is_queued_for_deletion():
@@ -1003,8 +1009,32 @@ func play_explosion(at: Vector2, radius: float) -> void:
 	blast.global_position = at
 
 
+## Un golpe que hirió sin matar. [param victim] es el id del dueño del personaje.
+##
+## No es confiable a propósito: perder uno es una salpicadura menos, y con la partida
+## llena salen varios por tick. La muerte sí lo es, porque deja un cuerpo.
+@rpc("authority", "call_local", "unreliable")
+func play_wound(victim: int, offset: Vector2, direction: Vector2, amount: int, headshot: bool) -> void:
+	var player := _players.get_node_or_null(NodePath(str(victim))) as Player
+	if player != null:
+		_gore.wound(player, offset, direction, amount, headshot)
+
+
+## Una muerte. Con el modo gore apagado —o sin personaje del que copiar el cuerpo— se
+## ve el estallido de siempre.
 @rpc("authority", "call_local", "reliable")
-func play_death_burst(at: Vector2, tint: Color) -> void:
+func play_death(victim: int, at: Vector2, kind: int, offset: Vector2, direction: Vector2) -> void:
+	var player := _players.get_node_or_null(NodePath(str(victim))) as Player
+	if _gore.death(player, at, kind, offset, direction) == null:
+		_play_death_burst(at, Player.color_for_peer(victim))
+
+
+## Saca el cuerpo y la sangre de un jugador que volvió, o que se fue.
+func clear_gore(victim: int) -> void:
+	_gore.clear(victim)
+
+
+func _play_death_burst(at: Vector2, tint: Color) -> void:
 	# Un servidor dedicado no dibuja: instanciar partículas ahí sería gastar CPU
 	# de la que justamente anda escasa. Ver [Presentation]: la pregunta es si hay
 	# alguien mirando, no si hay pantalla.
