@@ -87,6 +87,7 @@ estar firmado. Hay que ir a "Más información" → "Ejecutar de todas formas".
 
 | Modo | Comando |
 |---|---|
+| Probar en esta máquina, sin exportar | doble click en `PROBAR.bat` |
 | Cliente normal | doble click en `JUGAR.bat` |
 | Cliente manual | `PlatformerTest.exe -- --client 163.176.123.113` |
 | Servidor dedicado | `--headless -- --dedicated --port 9000` |
