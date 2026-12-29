@@ -4,3 +4,6 @@
 
 # Binarios exportados
 /builds/
+
+# Videos para redes: pesan mucho y se comparten aparte
+difusion/*.mp4
