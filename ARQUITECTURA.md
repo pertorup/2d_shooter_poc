@@ -943,6 +943,34 @@ siendo la geometría y la pose, y de ellos salen los hitboxes y las comprobacion
   nueva sin dibujo se ve como rectángulo hasta que se agregue a `WEAPON_REACH`.
 - **Toda luz nueva necesita `height`.** Sin altura no ilumina lo que tiene relieve.
 
+### Reconocer a cada jugador
+
+Los colores salen de una lista fija de doce (`Player.COLORS`). El servidor reparte el
+primero libre al crear el personaje y viaja en ese aviso, así que no se repiten entre
+los que están jugando, hasta doce. El contorno lleva ese color y `figura.gdshader`
+levanta las sombras (`realce`). El aura es casi blanca: más cargada teñía el metal gris
+y se perdían las formas.
+
+### Efectos
+
+Los shaders están en `resources/arte/efectos/`, en la misma grilla de 2 px.
+`scripts/efectos/chispas.gd` hace todo lo que salta y tiene un tope de emisores vivos.
+
+- **La onda de la explosión se detiene en el radio que hace daño.**
+- **El fuego del jetpack y su luz se apagan con el personaje.** Una luz no hereda el
+  desvanecido: sin pasárselo a mano, delata a un rival escondido.
+
+### Los carteles
+
+La tipografía la genera `tools/arte/fuente.py`. Usarla en tamaños múltiplos de 10: en
+otros, los píxeles salen desparejos. El HEADSHOT se dibuja sobre la víctima y a la
+escala de la cámara; por eso su RPC lleva la posición.
+
+### El techo
+
+`arena_01` está cerrada arriba con el bloque `Ceiling`. La cámara no sube de y=0, y sin
+él el jetpack sacaba al jugador de la pantalla. Un nivel nuevo necesita el suyo.
+
 ### La sombra, y por qué el oclusor no va donde uno cree
 
 Cada bloque genera también su `LightOccluder2D`, así que las luces del nivel
@@ -1487,7 +1515,9 @@ quemarropa. **La pared no tiene esta excepción**, y es a propósito: no ver a t
 de algo no es un problema de vista cansada, y acercarse no lo arregla.
 
 Los números están puestos contra lo que entra en pantalla, así que el escondite
-opera en la mitad lejana de la vista y se desactiva en la cercana.
+opera en el último tramo de la vista (entre 520 y 820 px, con unos 800 visibles a cada
+lado) y se desactiva más cerca. Empezó entre 220 y 600: jugándolo, los rivales aparecían
+demasiado encima.
 
 ### Es de cliente, y esa fue la decisión
 

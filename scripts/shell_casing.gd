@@ -37,8 +37,10 @@ const FADE_FROM: float = 1.1
 ## Un casquillo de latón sobre cemento rebota poco y se muere ahí mismo.
 const BOUNCE: float = 0.32
 
-const SIZE: Vector2 = Vector2(5.0, 2.0)
+const SIZE: Vector2 = Vector2(6.0, 2.0)
 const COLOR: Color = Color(0.85, 0.68, 0.32)
+const SHELL_SIZE: Vector2 = Vector2(8.0, 4.0)
+const SHELL_COLOR: Color = Color(0.78, 0.2, 0.15)
 
 
 ## Tira un casquillo desde [param at], saliendo hacia atrás y arriba respecto de
@@ -47,13 +49,22 @@ const COLOR: Color = Color(0.85, 0.68, 0.32)
 ## [param scale_hint] sale del tamaño del sprite del arma, igual que el fogonazo: el
 ## casquillo de la escopeta salta un poco más lejos que el de la pistola sin
 ## configurar uno por arma.
-static func spawn(parent: Node, at: Vector2, aim: Vector2, scale_hint: float) -> Node2D:
+static func spawn(parent: Node, at: Vector2, aim: Vector2, scale_hint: float, weapon_id: String = "") -> Node2D:
 	if parent == null or not Debris.has_room():
 		return null
 
 	var casing := Debris.new()
 	casing.part_size = SIZE
 	casing.color = COLOR
+	casing.hot = 0.16
+	if weapon_id == "escopeta":
+		# El cartucho es de plástico rojo con culote de latón, y más gordo.
+		casing.part_size = SHELL_SIZE
+		casing.color = SHELL_COLOR
+		casing.base = COLOR
+		casing.hot = 0.0
+	elif weapon_id == "rifle":
+		casing.part_size = Vector2(8.0, 2.0)
 	casing.lifetime = LIFETIME
 	casing.fade_from = FADE_FROM
 	casing.bounce = BOUNCE

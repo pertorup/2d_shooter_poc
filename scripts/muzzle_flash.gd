@@ -1,5 +1,5 @@
 extends Node2D
-## Fogonazo en la punta del caño. Placeholder hasta que haya arte.
+## Fogonazo en la punta del caño.
 ##
 ## Existe por dos motivos, y el segundo importa más que el primero. Uno: sin un
 ## destello, un arma automática se ve igual disparando que sin disparar. Dos: es
@@ -10,7 +10,13 @@ extends Node2D
 ## Cuelga de `PlayerRig.effects_root()`, que está fuera del espejado del cuerpo,
 ## así que no hay que darle vuelta nada al mirar a la izquierda.
 
-const DURATION: float = 0.06
+const SHADER := "res://resources/arte/efectos/fogonazo.gdshader"
+
+## Queda en memoria: si se suelta entre un uso y otro, Godot la vuelve a compilar y se
+## nota como un tirón. Se carga recién al dibujar, para que el servidor no la toque.
+static var _shader: Shader = null
+
+const DURATION: float = 0.07
 
 ## La luz dura un poco más que el dibujo.
 ##
@@ -35,6 +41,7 @@ var _size: float = 7.0
 @export var color: Color = Color(1.0, 0.88, 0.55)
 
 var _light: PointLight2D = null
+var _star: ColorRect = null
 
 
 ## [param scale_hint] sale del tamaño del sprite del arma: el fogonazo de la
@@ -47,6 +54,26 @@ func setup(at: Vector2, angle: float, scale_hint: float) -> void:
 
 	_light = _make_light(_size)
 	add_child(_light)
+
+	# El cuadro no gira con el tiro: gira la forma adentro del shader, y así los
+	# píxeles quedan derechos como los del resto.
+	var side := ceilf(_size * 8.0 / 4.0) * 4.0
+	_star = ColorRect.new()
+	_star.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_star.size = Vector2(side, side)
+	_star.pivot_offset = _star.size * 0.5
+	_star.position = -_star.size * 0.5
+	_star.rotation = -global_rotation
+	var look := ShaderMaterial.new()
+	if _shader == null:
+		_shader = load(SHADER)
+	look.shader = _shader
+	look.set_shader_parameter("lado", side)
+	look.set_shader_parameter("escala", _size)
+	look.set_shader_parameter("angulo", angle)
+	look.set_shader_parameter("semilla", randf() * 90.0)
+	_star.material = look
+	add_child(_star)
 
 
 ## La luz del disparo.
@@ -116,22 +143,6 @@ func _process(delta: float) -> void:
 		var left := 1.0 - clampf(_age / LIGHT_DURATION, 0.0, 1.0)
 		_light.energy = LIGHT_ENERGY * left * left
 
-	queue_redraw()
-
-
-func _draw() -> void:
-	var fade := 1.0 - clampf(_age / DURATION, 0.0, 1.0)
-	if fade <= 0.0:
-		return
-
-	# Un triángulo apuntando hacia adelante en vez de un círculo: marca la
-	# dirección del tiro, que con el retroceso no siempre es la de la mira.
-	draw_colored_polygon(
-		PackedVector2Array([
-			Vector2(_size * 1.9, 0.0),
-			Vector2(0.0, -_size * 0.62),
-			Vector2(0.0, _size * 0.62),
-		]),
-		Color(color, 0.85 * fade)
-	)
-	draw_circle(Vector2.ZERO, _size * 0.5, Color(color, 0.7 * fade))
+	if _star != null:
+		_star.visible = _age < DURATION
+		(_star.material as ShaderMaterial).set_shader_parameter("t", clampf(_age / DURATION, 0.0, 1.0))

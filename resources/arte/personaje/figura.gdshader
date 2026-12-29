@@ -7,6 +7,7 @@ render_mode unshaded;
 uniform sampler2D pantalla : hint_screen_texture, repeat_disable, filter_nearest;
 uniform float pixel = 2.0;
 uniform vec4 contorno : source_color = vec4(0.02, 0.035, 0.055, 0.85);
+uniform float realce = 0.36;
 varying vec2 pos;
 
 void vertex() {
@@ -22,7 +23,13 @@ vec4 leer(vec2 celda, vec2 aca, vec2 uv, mat2 a_pantalla, vec2 tam) {
 vec4 celda_en(vec2 c, vec2 aca, vec2 uv, mat2 m, vec2 tam) {
 	vec4 v = leer(c, aca, uv, m, tam);
 	if (v.a > 0.45) {
-		return vec4(v.rgb / v.a, 1.0);
+		// Levanta las sombras sin tocar el tono: de noche los colores se iban a gris y
+		// no se sabia quien era quien.
+		vec3 rgb = v.rgb / v.a;
+		float brillo = max(max(rgb.r, rgb.g), max(rgb.b, 0.02));
+		rgb *= pow(brillo, -realce);
+		float gris = dot(rgb, vec3(0.3, 0.59, 0.11));
+		return vec4(max(mix(vec3(gris), rgb, 1.2), vec3(0.0)), 1.0);
 	}
 	float vecino = max(
 		max(leer(c + vec2(1.0, 0.0), aca, uv, m, tam).a, leer(c - vec2(1.0, 0.0), aca, uv, m, tam).a),

@@ -10,6 +10,18 @@ extends Node2D
 
 const Kit := preload("res://scripts/arte/kit.gd")
 
+const CHORRO := "res://resources/arte/efectos/chorro.gdshader"
+
+## Queda en memoria: si se suelta entre un uso y otro, Godot la vuelve a compilar y se
+## nota como un tirón. Se carga recién al dibujar, para que el servidor no la toque.
+static var _shader: Shader = null
+const Flash := preload("res://scripts/muzzle_flash.gd")
+
+## Boca de cada tobera y medida del cuadro donde arde el chorro.
+const NOZZLES: Array[Vector2] = [Vector2(-4, 10), Vector2(4, 10)]
+const JET_SIZE: Vector2 = Vector2(28, 44)
+const JET_LIGHT: float = 0.85
+
 const BODY: Color = Color(0.66, 0.68, 0.74)
 const TRIM: Color = Color(1.0, 0.62, 0.25)
 
@@ -83,10 +95,20 @@ func set_thrusting(thrusting: bool) -> void:
 	_flame.emitting = thrusting
 
 
+var _jets: Array[ShaderMaterial] = []
+var _light: PointLight2D = null
+
+## Cuánto arde, en [0, 1], y para dónde lo tira el aire.
+var _burn: float = 0.0
+var _lean: float = 0.0
+var _last_x: float = 0.0
+
+
 func _ready() -> void:
 	if Kit.enabled():
 		material = Kit.pixel_material()
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		_build_jets()
 
 	# Con `--sin-efectos` no hay fuego que suene: el loop no se crea siquiera, que es
 	# lo que hace que la prueba sea limpia. Ver [Presentation.extras].
@@ -106,6 +128,62 @@ func _ready() -> void:
 	add_child(_fire)
 
 	set_process(true)
+
+
+func _build_jets() -> void:
+	for nozzle in NOZZLES:
+		var jet := ColorRect.new()
+		jet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		jet.size = JET_SIZE
+		jet.position = nozzle - Vector2(JET_SIZE.x * 0.5, 0.0)
+		var look := ShaderMaterial.new()
+		if _shader == null:
+			_shader = load(CHORRO)
+		look.shader = _shader
+		look.set_shader_parameter("tam", JET_SIZE)
+		look.set_shader_parameter("semilla", nozzle.x * 3.7 + 50.0)
+		jet.material = look
+		add_child(jet)
+		_jets.append(look)
+
+	_light = PointLight2D.new()
+	_light.texture = Flash.light_texture()
+	_light.texture_scale = 2.0
+	_light.color = Color(1.0, 0.58, 0.26)
+	_light.height = 34.0
+	_light.position = Vector2(0, 26)
+	_light.visible = false
+	add_child(_light)
+	_last_x = global_position.x
+
+
+func _advance_jets(delta: float) -> void:
+	_burn = move_toward(_burn, 1.0 if _thrusting else 0.0, delta * (12.0 if _thrusting else 6.0))
+	# La velocidad sale de cuánto se movió el dibujo: la mochila no conoce al jugador.
+	var speed := (global_position.x - _last_x) / maxf(delta, 0.001)
+	_last_x = global_position.x
+	# El rig se espeja, así que el viento se pasa al lado del cuerpo.
+	var side := signf(global_transform.determinant())
+	_lean = lerpf(_lean, clampf(-speed * side / 420.0, -1.0, 1.0), minf(1.0, delta * 10.0))
+	for look in _jets:
+		look.set_shader_parameter("fuerza", _burn)
+		look.set_shader_parameter("viento", _lean)
+
+	# Una luz no hereda el desvanecido: hay que aplicárselo, o delata a quien se fue.
+	var shown := _shown()
+	_light.visible = _burn > 0.0 and shown > 0.0
+	_light.energy = JET_LIGHT * _burn * shown * randf_range(0.88, 1.0)
+
+
+## Cuánto se está viendo al personaje que lleva esto, multiplicando a los padres.
+func _shown() -> float:
+	var alpha := 1.0
+	var node: Node = self
+	while node is CanvasItem:
+		alpha *= (node as CanvasItem).modulate.a
+		node = node.get_parent()
+
+	return alpha
 
 
 ## Le marca el bucle al stream.
@@ -145,6 +223,9 @@ static func _make_loop(stream: AudioStream) -> void:
 ## **cambiar de altura**. Calculada una sola vez, un jugador que despega al lado
 ## tuyo se seguiría escuchando igual de cerca treinta metros más arriba.
 func _process(delta: float) -> void:
+	if not _jets.is_empty():
+		_advance_jets(delta)
+
 	if _fire == null:
 		return
 

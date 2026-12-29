@@ -18,6 +18,7 @@ const EMPTY: Color = Color(0.92, 0.24, 0.20)
 
 const TRACK: Color = Color(0.10, 0.11, 0.14, 0.72)
 const BORDER: Color = Color(0.0, 0.0, 0.0, 0.55)
+const FONT := preload("res://resources/fuentes/refineria.ttf")
 const LABEL: Color = Color(1.0, 1.0, 1.0, 0.85)
 
 ## Cuando queda poco, la barra late. Es lo que hace que se note sin mirarla —el
@@ -82,11 +83,11 @@ func _draw() -> void:
 	if fill.size.x > 0.0:
 		draw_rect(fill, tint)
 
-	var font := ThemeDB.fallback_font
+	var font := FONT
 	var text := "JETPACK  %d%%" % roundi(level * 100.0)
 	draw_string(
-		font, Vector2(box.position.x + 8.0, box.position.y + size.y * 0.5 + 5.0),
-		text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, LABEL
+		font, Vector2(box.position.x + 8.0, box.position.y + size.y * 0.5 + 7.0),
+		text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, LABEL
 	)
 
 

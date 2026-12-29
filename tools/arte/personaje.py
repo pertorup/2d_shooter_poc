@@ -34,8 +34,7 @@ def p_torso():                        # cuello en (18, 6), cintura en (18, 26)
     box(8.4, 7, 19.6, 12.5, 15, 'equipo', -7, bevel=3.4)
     box(13, 5, 10, 4, 12, 'tela', -6, bevel=1.6)
     # placa de pecho, arnes y mochila de radio
-    box(17.6, 9.2, 9, 7.6, 3, 'armadura', -8.6, bevel=1.6)
-    box(19.4, 11, 5.2, 1.4, 2, 'claro', -9.6, bevel=.3)
+    box(20, 11.6, 6, 4.6, 3, 'armadura', -8.6, bevel=1.2)
     box(12.2, 6.6, 3, 13.4, 2, 'cuero', -8.4, bevel=.6)
     box(6.4, 9.5, 4, 8.5, 9, 'armadura', -4, bevel=1.2)
     # cinturon con cartucheras
@@ -56,17 +55,16 @@ def p_brazo():                        # hombro en (6, 7), codo en (14.6, 7)
 
 def p_antebrazo():                    # codo en (5, 6), mano en (13.6, 6)
     tube((5, 6, 0), (11.5, 6, 0), 2.5, 'tela', 18, r2=2.0)
-    box(5.6, 3.5, 5.6, 4.2, 5, 'armadura', -3.6, bevel=1.2)
+    box(5.4, 3.3, 5.8, 5.0, 5, 'equipo', -3.6, bevel=1.2)
     ball(13.4, 6, 2.5, 'cuero', -1, sx=1.1)
     box(10.6, 4, 1.6, 4, 5, 'negro', -3, bevel=.5)
     pieza('p_antebrazo', 20, 12)
 
 
 def p_muslo():                        # cadera en (8, 5), rodilla en (8, 12.1)
-    tube((8, 4.4, 0), (8, 12.1, 0), 3.4, 'tela', 20, r2=2.9)
-    ball(8, 5, 3.4, 'tela')
+    tube((8, 4.4, 0), (8, 11.4, 0), 3.4, 'equipo', 20, r2=3.0)
+    ball(8, 5, 3.4, 'equipo')
     ball(8, 12.1, 2.9, 'tela')
-    box(6.8, 4.4, 4.8, 5.4, 4, 'equipo', -4.2, bevel=1.5)
     pieza('p_muslo', 16, 18)
 
 

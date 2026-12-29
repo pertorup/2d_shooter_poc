@@ -317,7 +317,28 @@ func _spawn_player(data: Dictionary) -> Node:
 	# Viaja en el spawn para que todos los peers sepan que ese personaje es un
 	# bot; el input igual lo genera solo el servidor, que es su autoridad.
 	player.bot_profile = data.get("bot", "")
+	Player.assign_color(data["peer_id"], int(data.get("color", data["peer_id"])))
+	_color_of[player.name] = int(data.get("color", 0))
 	return player
+
+
+## Color de cada personaje vivo, por nombre de nodo. Lo mira el servidor para no
+## repetir. Ver [method _free_color].
+var _color_of: Dictionary = {}
+
+
+## El primer color que no esté usando nadie.
+func _free_color() -> int:
+	var used: Dictionary = {}
+	for node in _players.get_children():
+		if not node.is_queued_for_deletion():
+			used[_color_of.get(node.name, -1)] = true
+
+	for slot in Player.COLORS.size():
+		if not used.has(slot):
+			return slot
+
+	return _players.get_child_count()
 
 
 ## Arrancó una partida: cada máquina tira lo suyo.
@@ -623,7 +644,9 @@ func _on_client_stop() -> void:
 
 
 func _request_spawn(peer_id: int) -> void:
-	_spawner.spawn({"peer_id": peer_id, "position": pick_spawn_point()})
+	_spawner.spawn({
+		"peer_id": peer_id, "position": pick_spawn_point(), "color": _free_color(),
+	})
 
 
 func _is_networked() -> bool:
@@ -742,6 +765,7 @@ func sync_bots() -> void:
 			"peer_id": _next_bot_id,
 			"position": pick_spawn_point(),
 			"bot": "simulado",
+			"color": _free_color(),
 		})
 
 	while _bot_ids.size() > wanted:
@@ -996,8 +1020,8 @@ func play_death_burst(at: Vector2, tint: Color) -> void:
 ## Va solo al que consiguió el tiro. Con diez bots disparando, mostrarla a todos
 ## sería un cartel permanente en pantalla.
 @rpc("authority", "reliable")
-func show_headshot() -> void:
-	_headshot.show_headshot()
+func show_headshot(at: Vector2) -> void:
+	_headshot.show_headshot(at)
 
 
 ## Le avisa **solo al que consiguió el tiro**, sea un cliente o el propio host.
@@ -1007,7 +1031,9 @@ func show_headshot() -> void:
 ## avisarle, y hay que cortar acá. Antes se pasaba la autoridad del input, que
 ## para un bot es el servidor, así que en la máquina que hostea el cartel
 ## aparecía con cada headshot de cada bot como si lo hubiera hecho el jugador.
-func notify_headshot(shooter_peer: int) -> void:
+## [param at] es dónde estaba la víctima: el cartel sale ahí y no en el medio de la
+## pantalla.
+func notify_headshot(shooter_peer: int, at: Vector2 = Vector2.ZERO) -> void:
 	if not multiplayer.is_server() or shooter_peer <= 0:
 		return
 
@@ -1015,10 +1041,10 @@ func notify_headshot(shooter_peer: int) -> void:
 	# directo.
 	if shooter_peer == multiplayer.get_unique_id():
 		if not _dedicated:
-			show_headshot()
+			show_headshot(at)
 		return
 
-	show_headshot.rpc_id(shooter_peer)
+	show_headshot.rpc_id(shooter_peer, at)
 
 
 ## El servidor avisa que un proyectil impactó y hay que sacarlo de todas las

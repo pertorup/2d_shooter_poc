@@ -539,11 +539,12 @@ Se eligió el grano grueso (2 px); el fino se descartó. Las texturas de
 El personaje, las armas y el jetpack salen de `tools/arte/personaje.py` con los mismos
 dos comandos, cambiando `media` por la parte (`p_cabeza`, `w_rifle`…).
 
+La tipografía sale de `python tools/arte/fuente.py`; después hay que reimportar.
+
 ### Ideas mencionadas y no hechas
 
 - Nombres de jugador (hoy el marcador se identifica solo por color)
 - Reserva de munición y pickups (hoy la reserva es infinita a propósito)
-- Sonidos y fogonazo: los enganches están, los assets no
 - Indicador en el borde de pantalla apuntando al rival, que con la cámara
   siguiendo a cada uno se pierde de vista
 - Separar versión de protocolo de versión de build, para no tener que reenviar

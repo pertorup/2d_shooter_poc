@@ -50,7 +50,10 @@ const BACK_DARKEN: float = 0.42
 ## Y el brazo de adelante, apenas: es del mismo color que el pecho que tiene detrás.
 const ARM_DARKEN: float = 0.16
 
-static var _look: ShaderMaterial = null
+## Cuánto del color del jugador lleva el contorno. Es lo que lo recorta de noche.
+const OUTLINE_TINT: float = 0.5
+
+var _look: ShaderMaterial = null
 
 var _canvas: Node2D = null
 var _parts: Array[BodyPart] = []
@@ -64,9 +67,8 @@ func setup(parts: Dictionary, weapon: BodyPart) -> void:
 	name = "Figura"
 	fit_margin = 6.0
 	clear_margin = 6.0
-	if _look == null:
-		_look = ShaderMaterial.new()
-		_look.shader = load(SHADER)
+	_look = ShaderMaterial.new()
+	_look.shader = load(SHADER)
 	material = _look
 
 	_weapon = weapon
@@ -89,6 +91,7 @@ func setup(parts: Dictionary, weapon: BodyPart) -> void:
 
 func set_tint(color: Color) -> void:
 	_tint = color
+	_look.set_shader_parameter("contorno", Color(color.darkened(1.0 - OUTLINE_TINT), 0.95))
 	refresh()
 
 

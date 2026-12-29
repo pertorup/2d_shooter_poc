@@ -92,8 +92,56 @@ func _ready() -> void:
 	# El offset se aplica en coordenadas globales, así que hay que sacarle la
 	# rotación de la bala: el nodo Visual cuelga de una bala que está girada
 	# hacia donde viaja.
+	_dress()
 	_visual_origin = _visual.position
 	_apply_visual_offset()
+
+
+const Chispas := preload("res://scripts/efectos/chispas.gd")
+const TRACER := "res://resources/arte/efectos/bala.gdshader"
+
+static var _tracer: ShaderMaterial = null
+
+
+## Le pone al proyectil su dibujo: trazador, o fuego y humo si es un cohete.
+func _dress() -> void:
+	if not Presentation.enabled():
+		return
+
+	if _tracer == null:
+		_tracer = ShaderMaterial.new()
+		_tracer.shader = load(TRACER)
+	_visual.material = _tracer
+	_visual.color = Color.WHITE
+	if explosion_radius <= 0.0:
+		return
+
+	_visual.position = Vector2(-44, -6)
+	_visual.size = Vector2(34, 12)
+	var body := ColorRect.new()
+	body.color = Color(0.62, 0.68, 0.52)
+	body.position = Vector2(32, 3)
+	body.size = Vector2(10, 6)
+	_visual.add_child(body)
+	var tip := ColorRect.new()
+	tip.color = Color(0.95, 0.5, 0.2)
+	tip.position = Vector2(42, 4)
+	tip.size = Vector2(4, 4)
+	_visual.add_child(tip)
+
+	var smoke := CPUParticles2D.new()
+	smoke.position = Vector2(-20, 6)
+	smoke.amount = 22
+	smoke.lifetime = 0.5
+	smoke.local_coords = false
+	smoke.spread = 180.0
+	smoke.gravity = Vector2(0, -40)
+	smoke.initial_velocity_min = 4.0
+	smoke.initial_velocity_max = 22.0
+	smoke.scale_amount_min = 4.0
+	smoke.scale_amount_max = 8.0
+	smoke.color = Color(0.5, 0.5, 0.52, 0.4)
+	_visual.add_child(smoke)
 
 
 func _process(delta: float) -> void:
@@ -289,6 +337,7 @@ func _play_impact(world_hit: Dictionary) -> void:
 		return
 
 	var material := Surface.of(world_hit.get("collider"))
+	Chispas.impact(get_parent(), global_position, world_hit.get("normal", Vector2.UP), material)
 	AUDIO.play(
 		get_parent(), global_position, AUDIO.IMPACT, material,
 		{}, Surface.volume_db(material)

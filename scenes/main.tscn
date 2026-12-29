@@ -1,9 +1,11 @@
-[gd_scene load_steps=11 format=3 uid="uid://cyvclqvt74bke"]
+[gd_scene format=3 uid="uid://cyvclqvt74bke"]
 
 [ext_resource type="Script" uid="uid://cq4rtlmn46t26" path="res://scripts/game.gd" id="1_o5qli"]
 [ext_resource type="Script" uid="uid://gy1ublwrdho1" path="res://scripts/crosshair.gd" id="2_cross"]
 [ext_resource type="Script" uid="uid://b6hucoqoc1aw2" path="res://scripts/debug_panel.gd" id="3_debug"]
 [ext_resource type="Script" uid="uid://cujmx2dnf5ssn" path="res://scripts/headshot_label.gd" id="4_hs"]
+[ext_resource type="FontFile" path="res://resources/fuentes/refineria.ttf" id="20_f"]
+[ext_resource type="FontFile" path="res://resources/fuentes/refineria_gruesa.ttf" id="21_fg"]
 [ext_resource type="Script" path="res://scripts/weapon_hud.gd" id="5_whud"]
 [ext_resource type="Script" path="res://scripts/respawn_notice.gd" id="6_resp"]
 [ext_resource type="Script" path="res://scripts/jetpack_gauge.gd" id="8_gauge"]
@@ -61,8 +63,9 @@ offset_bottom = -10.0
 grow_vertical = 0
 theme_override_colors/font_color = Color(1, 1, 1, 0.75)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
-theme_override_constants/outline_size = 6
-theme_override_font_sizes/font_size = 13
+theme_override_constants/outline_size = 4
+theme_override_fonts/font = ExtResource("20_f")
+theme_override_font_sizes/font_size = 10
 text = "Sin conexión"
 
 [node name="Scoreboard" type="RichTextLabel" parent="UI" unique_id=170424817]
@@ -72,9 +75,11 @@ offset_top = 12.0
 offset_bottom = 56.0
 theme_override_colors/default_color = Color(1, 1, 1, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
-theme_override_constants/outline_size = 8
-theme_override_font_sizes/normal_font_size = 24
-theme_override_font_sizes/bold_font_size = 24
+theme_override_constants/outline_size = 6
+theme_override_fonts/normal_font = ExtResource("20_f")
+theme_override_fonts/bold_font = ExtResource("21_fg")
+theme_override_font_sizes/normal_font_size = 20
+theme_override_font_sizes/bold_font_size = 20
 bbcode_enabled = true
 fit_content = true
 scroll_active = false
@@ -99,19 +104,12 @@ offset_bottom = 690.0
 script = ExtResource("3_debug")
 
 [node name="Headshot" type="Label" parent="UI" unique_id=170424820]
-anchors_preset = -1
-anchor_left = 0.5
-anchor_top = 0.28
-anchor_right = 0.5
-anchor_bottom = 0.28
-offset_left = -200.0
-offset_top = -30.0
-offset_right = 200.0
-offset_bottom = 30.0
-theme_override_colors/font_color = Color(1, 0.83137256, 0.34901962, 1)
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_outline_color = Color(0.15686275, 0.09803922, 0.02745098, 1)
-theme_override_constants/outline_size = 8
-theme_override_font_sizes/font_size = 44
+theme_override_constants/outline_size = 6
+theme_override_fonts/font = ExtResource("21_fg")
+theme_override_font_sizes/font_size = 20
 text = "HEADSHOT"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -132,9 +130,11 @@ grow_vertical = 0
 mouse_filter = 2
 theme_override_colors/default_color = Color(1, 1, 1, 0.92)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
-theme_override_constants/outline_size = 7
-theme_override_font_sizes/normal_font_size = 17
-theme_override_font_sizes/bold_font_size = 19
+theme_override_constants/outline_size = 6
+theme_override_fonts/normal_font = ExtResource("20_f")
+theme_override_fonts/bold_font = ExtResource("21_fg")
+theme_override_font_sizes/normal_font_size = 20
+theme_override_font_sizes/bold_font_size = 20
 bbcode_enabled = true
 fit_content = true
 scroll_active = false
@@ -153,8 +153,9 @@ offset_bottom = 32.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.92, 0.92, 1)
 theme_override_colors/font_outline_color = Color(0.12, 0.02, 0.02, 1)
-theme_override_constants/outline_size = 8
-theme_override_font_sizes/font_size = 38
+theme_override_constants/outline_size = 10
+theme_override_fonts/font = ExtResource("21_fg")
+theme_override_font_sizes/font_size = 40
 text = "REAPARECIENDO EN 3..."
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -190,8 +191,9 @@ grow_vertical = 0
 mouse_filter = 2
 theme_override_colors/font_color = Color(1, 1, 1, 0.92)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
-theme_override_constants/outline_size = 8
-theme_override_font_sizes/font_size = 22
+theme_override_constants/outline_size = 6
+theme_override_fonts/font = ExtResource("20_f")
+theme_override_font_sizes/font_size = 20
 horizontal_alignment = 1
 vertical_alignment = 1
 

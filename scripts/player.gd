@@ -338,7 +338,9 @@ func _ready() -> void:
 	_rig.set_player_color(tint)
 	# El aura lleva el color del jugador: con el mapa a oscuras es lo que hace
 	# que un personaje se distinga del fondo y de los demás.
-	$Visuals/Aura.color = tint.lightened(0.35)
+	# Casi blanca: más cargada teñía también el metal gris y el personaje quedaba de
+	# un solo color, sin formas.
+	$Visuals/Aura.color = tint.lightened(0.72)
 	_refresh_weapon()
 	_refresh_jetpack()
 	_request_cmdline_weapon.call_deferred()
@@ -771,7 +773,7 @@ func _on_weapon_fired(def: Dictionary, _tick: int) -> void:
 	# y no irse caminando con el que disparó. Va al mismo contenedor que las balas y
 	# las explosiones, que es lo que se limpia al salir de la partida.
 	if def["casing"]:
-		CASING.spawn(_effects_parent(), barrel, angle, scale_hint)
+		CASING.spawn(_effects_parent(), barrel, angle, scale_hint, String(def.get("id", "")))
 
 	# El disparo suena desde el personaje y no desde el caño: son 40 px de
 	# diferencia contra 2200 de alcance, o sea nada, y el caño se mueve con el
@@ -1140,7 +1142,7 @@ func take_damage(amount: int, attacker: Node2D = null, headshot: bool = false) -
 			# autoridad es 1 y el cartel de HEADSHOT le aparecía al que hostea
 			# cada vez que un bot acertaba uno. Los bots tienen id negativo, así
 			# que por acá no le corresponden a nadie.
-			_game().notify_headshot(shooter.name.to_int())
+			_game().notify_headshot(shooter.name.to_int(), global_position)
 	# Recorte por si bajaron la vida máxima desde el panel mientras este jugador
 	# estaba en pie con más vida de la que ahora es posible.
 	health = mini(health, roundi(Tuning.max_health)) - amount
@@ -1597,8 +1599,27 @@ func _apply_movement(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, direction * top_speed, Tuning.acceleration * delta)
 
 
-## Color estable por peer, para distinguir jugadores sin arte todavía.
+## Colores de jugador, del más distinto al menos: una partida de seis usa los seis
+## primeros y no tiene dos parecidos.
+##
+## [b]Elegidos a mano y no repartidos en el círculo de tonos.[/b] Antes salían de una
+## cuenta sobre el id y nada impedía que tocaran dos verdes casi iguales. Todos son
+## claros: el mapa es de noche y azulado, y un azul oscuro ahí se pierde.
+const COLORS: Array[Color] = [
+	Color("ff4f45"), Color("4fc8ff"), Color("ffdc3c"), Color("4be070"),
+	Color("f45fd8"), Color("f4f6f8"), Color("ff932e"), Color("a27bff"),
+	Color("2fe3c6"), Color("ffb0bc"), Color("5a86ff"), Color("b9f23d"),
+]
+
+## Qué color le tocó a cada uno. Lo reparte el servidor al crear el personaje y viaja
+## en ese mismo aviso, así que todas las pantallas muestran el mismo.
+static var _color_slots: Dictionary = {}
+
+
+static func assign_color(peer_id: int, slot: int) -> void:
+	_color_slots[peer_id] = slot
+
+
 static func color_for_peer(peer_id: int) -> Color:
-	# fposmod y no fmod: los bots tienen id negativo y fmod devolvería un tono
-	# negativo, que no es un color válido.
-	return Color.from_hsv(fposmod(peer_id * 0.381966, 1.0), 0.6, 0.95)
+	# posmod y no %: los bots tienen id negativo.
+	return COLORS[posmod(int(_color_slots.get(peer_id, peer_id)), COLORS.size())]

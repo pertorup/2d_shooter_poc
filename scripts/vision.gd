@@ -94,11 +94,11 @@ const DARK: float = 0.05
 ## y entre los dos números se cruza de un régimen al otro sin escalón.
 ##
 ## Los valores están puestos contra lo que entra en pantalla: con la cámara actual
-## se ven unos 800 px a cada lado, así que esto deja el escondite operando en la
-## mitad lejana de la vista —que es donde uno espera perderle el rastro a alguien—
-## y lo desactiva en la cercana.
-const NEAR_FULL: float = 220.0
-const NEAR_FADE: float = 600.0
+## se ven unos 800 px a cada lado, así que esto deja el escondite operando en el
+## último tercio de la vista. Empezó en 220 y 600, y jugándolo los rivales aparecían
+## demasiado encima: a 600 px ya hay que poder decidir, no recién enterarse.
+const NEAR_FULL: float = 520.0
+const NEAR_FADE: float = 820.0
 
 ## Debajo de esta atenuación, la luz de una lámpara ni se consulta.
 ##

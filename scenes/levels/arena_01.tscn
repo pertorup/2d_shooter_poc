@@ -270,6 +270,14 @@ size = Vector2(16, 1200)
 base_color = Color(0.22745098, 0.2784314, 0.3372549, 1)
 texture = ExtResource("5_ladrillo")
 
+[node name="Ceiling" parent="Geometry" instance=ExtResource("3_block")]
+texture_repeat = 2
+position = Vector2(1700, 12)
+size = Vector2(3368, 24)
+surface = "metal"
+casts_shadow = false
+texture = ExtResource("6_chapa")
+
 [node name="Platform1" parent="Geometry" unique_id=1169179244 instance=ExtResource("3_block")]
 texture_repeat = 2
 position = Vector2(320, 1000)

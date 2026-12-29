@@ -24,7 +24,7 @@ const BLOCK: PackedScene = preload("res://scenes/pieces/block.tscn")
 ## faroles y [constant FADING_SPOT] a mitad de camino. Si alguien mueve una lámpara
 ## de `arena_01`, esta prueba lo va a avisar, y eso es correcto: mover una lámpara
 ## es mover un escondite.
-const WATCHER := Vector2(1100, 1100)
+const WATCHER := Vector2(860, 1100)
 const LIT_SPOT := Vector2(2060, 1100)
 const FADING_SPOT := Vector2(1926, 1100)
 const DARK_SPOT := Vector2(1720, 1100)

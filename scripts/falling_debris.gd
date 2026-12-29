@@ -43,6 +43,15 @@ static var _alive: int = 0
 var part_size: Vector2 = Vector2(5.0, 2.0)
 var color: Color = Color(0.85, 0.68, 0.32)
 
+## Color de la primera celda —el culote de un cartucho—, o transparente para que
+## salga del propio [member color].
+var base: Color = Color(0, 0, 0, 0)
+
+## Segundos que tarda en enfriarse si sale al rojo. 0 es una pieza fría.
+var hot: float = 0.0
+
+const CELL: float = 2.0
+
 ## Cuánto vive y a partir de cuándo se empieza a apagar, en segundos.
 var lifetime: float = 1.6
 var fade_from: float = 1.1
@@ -155,7 +164,30 @@ func _alpha() -> float:
 	return clampf(1.0 - (_age - fade_from) / maxf(0.0001, lifetime - fade_from), 0.0, 1.0)
 
 
+## Se dibuja como una tira de píxeles de 2, con la punta clara y el culote oscuro, y
+## el giro va de a octavos: en esos ángulos los píxeles caen parejos en la grilla.
 func _draw() -> void:
-	# Un rectángulo apoyado en su centro: el nodo ya está girado, así que gira con él
-	# y se ve dar vueltas en el aire.
-	draw_rect(Rect2(-part_size * 0.5, part_size), Color(color, _alpha()))
+	var alpha := _alpha()
+	var turn := snappedf(rotation, PI * 0.25)
+	var along := Vector2.RIGHT.rotated(turn)
+	var side := along.orthogonal()
+	along /= maxf(absf(along.x), absf(along.y))
+	side /= maxf(absf(side.x), absf(side.y))
+
+	# Se deshace el giro del nodo: el dibujo ya lo trae, redondeado.
+	draw_set_transform(Vector2.ZERO, -rotation)
+	var cells := Vector2i((part_size / CELL).round().max(Vector2.ONE))
+	var shift := global_position.posmod(CELL)
+	var heat := clampf(1.0 - _age / hot, 0.0, 1.0) if hot > 0.0 else 0.0
+	for y in cells.y:
+		for x in cells.x:
+			var tone := color
+			if x == 0:
+				tone = base if base.a > 0.0 else color.darkened(0.4)
+			elif x == cells.x - 1:
+				tone = color.lightened(0.35)
+			if y > 0:
+				tone = tone.darkened(0.25)
+			tone = tone.lerp(Color(1.0, 0.55, 0.15), heat)
+			var at := (along * (x - cells.x / 2) + side * (y - cells.y / 2)).round() * CELL
+			draw_rect(Rect2(at - shift, Vector2(CELL, CELL)), Color(tone, alpha))

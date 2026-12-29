@@ -74,7 +74,7 @@ func _process(_delta: float) -> void:
 	lines.append("[b]%s[/b]   %s" % [
 		String(info["name"]).to_upper(), _slot_strip(player.weapon_index)
 	])
-	lines.append("[font_size=30]%d[/font_size] / ∞" % int(info["ammo"]))
+	lines.append("[font_size=40]%d[/font_size] / ∞" % int(info["ammo"]))
 	lines.append(_ammo_bar(int(info["ammo"]), int(info["magazine"]), info["reloading"]))
 
 	if info["reloading"]:
@@ -150,11 +150,11 @@ func _ammo_bar(ammo: int, magazine: int, reloading: bool) -> String:
 
 	var on := color.to_html(false)
 	var off := AMMO_EMPTY_CELL.to_html(false)
-	var parts := PackedStringArray()
-	for i in cells:
-		parts.append("[bgcolor=#%s]  [/bgcolor]" % (on if i < filled else off))
-
-	return " ".join(parts)
+	# Con el cuadrado de la tipografía y no con fondo de texto: el fondo llena todo el
+	# renglón y pega las celdas entre sí.
+	return "[color=#%s]%s[/color][color=#%s]%s[/color]" % [
+		on, "■".repeat(filled), off, "■".repeat(cells - filled),
+	]
 
 
 ## Cuánto costaría recargar **ahora**, en segundos.
@@ -177,7 +177,7 @@ func _reload_cost(info: Dictionary) -> String:
 	var suffix := " por bala" if info["reload_per_shell"] else ""
 	var color := "#7fe08a" if info["reload_tactical"] else "#8a8a95"
 
-	return "[color=%s][font_size=14]R · %.2f s%s[/font_size][/color]" % [
+	return "[color=%s][font_size=10]R · %.2f s%s[/font_size][/color]" % [
 		color, seconds, suffix,
 	]
 
@@ -189,22 +189,22 @@ func _debug_lines(info: Dictionary) -> PackedStringArray:
 	var names := ["Idle", "Firing", "Reloading"]
 	var lines := PackedStringArray()
 
-	lines.append("[color=#7fd1ff][font_size=13]estado %s · cooldown %d/%d ticks[/font_size][/color]" % [
+	lines.append("[color=#7fd1ff][font_size=10]estado %s · cooldown %d/%d ticks[/font_size][/color]" % [
 		names[clampi(int(info["state"]), 0, 2)],
 		int(info["cooldown_left"]), int(info["cooldown_ticks"]),
 	])
-	lines.append("[color=#7fd1ff][font_size=13]recarga %.2f de %d ticks · %s[/font_size][/color]" % [
+	lines.append("[color=#7fd1ff][font_size=10]recarga %.2f de %d ticks · %s[/font_size][/color]" % [
 		float(info["reload_progress"]), int(info["reload_stage_ticks"]),
 		"tactica" if info["reload_tactical"] else "en seco",
 	])
-	lines.append("[color=#7fd1ff][font_size=13]retroceso %.1f° / %.1f°[/font_size][/color]" % [
+	lines.append("[color=#7fd1ff][font_size=10]retroceso %.1f° / %.1f°[/font_size][/color]" % [
 		float(info["recoil"]), float(info["recoil_max"]),
 	])
 	# El cono es el número que hay que mirar para ajustar el bloom: `bloom` es lo
 	# acumulado disparando y `cono` es lo que sale de verdad, o sea con la
 	# dispersión propia del arma y con lo que suma estar corriendo. La diferencia
 	# entre los dos es justamente el costo de moverse.
-	lines.append("[color=#7fd1ff][font_size=13]bloom %.1f° / %.1f° · cono %.1f° · rafaga %d[/font_size][/color]" % [
+	lines.append("[color=#7fd1ff][font_size=10]bloom %.1f° / %.1f° · cono %.1f° · rafaga %d[/font_size][/color]" % [
 		float(info["bloom"]), float(info["bloom_max"]),
 		float(info["cone"]), int(info["burst"]),
 	])
