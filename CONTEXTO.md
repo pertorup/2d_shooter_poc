@@ -3,7 +3,7 @@
 Estado del proyecto para retomar la conversación en otra sesión. La explicación
 técnica del netcode está aparte, en [ARQUITECTURA.md](ARQUITECTURA.md).
 
-**Última versión desplegada: v0.4.7** · en el árbol: v0.9.1 (sin desplegar)
+**Última versión desplegada: v0.9.2** (29 de diciembre de 2026)
 
 ---
 
