@@ -98,8 +98,16 @@ func set_weapon_id(id: String) -> void:
 
 
 func refresh() -> void:
-	if _canvas != null:
-		_canvas.queue_redraw()
+	if _canvas == null:
+		return
+
+	# La figura se compone siempre opaca y recién después se desvanece entera. Godot
+	# les pasa el desvanecido del rig también a los hijos del grupo, así que acá se
+	# compensa: si no, con un rival casi oculto el borde queda por debajo del umbral
+	# de figura.gdshader y el cuerpo se cae a pedazos en vez de atenuarse.
+	var fade := (get_parent() as CanvasItem).modulate.a
+	_canvas.self_modulate.a = 1.0 / maxf(fade, 0.01)
+	_canvas.queue_redraw()
 
 
 ## z del rig hacia abajo, sumando padres, como lo resuelve el motor.

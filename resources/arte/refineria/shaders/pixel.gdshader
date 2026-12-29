@@ -11,9 +11,17 @@ vec2 afinar(vec2 uv, vec2 tam) {
 	return (borde + clamp((p - borde) / max(fwidth(p), vec2(1e-5)), -0.5, 0.5)) / tam;
 }
 
+// El modulate llega por el color del vertice. Hay que arrastrarlo a mano: al pisar
+// COLOR se pierde, y el jetpack de un rival escondido quedaba a la vista.
+varying vec4 modulado;
+
+void vertex() {
+	modulado = COLOR;
+}
+
 void fragment() {
 	vec2 uv = afinar(UV, 1.0 / TEXTURE_PIXEL_SIZE);
-	COLOR = texture(TEXTURE, uv);
+	COLOR = texture(TEXTURE, uv) * modulado;
 	COLOR.rgb *= tinte;
 	NORMAL_MAP = texture(NORMAL_TEXTURE, uv).rgb;
 	NORMAL_MAP_DEPTH = 1.0;
