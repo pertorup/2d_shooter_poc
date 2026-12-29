@@ -1025,6 +1025,8 @@ func play_wound(victim: int, offset: Vector2, direction: Vector2, amount: int, h
 @rpc("authority", "call_local", "reliable")
 func play_death(victim: int, at: Vector2, kind: int, offset: Vector2, direction: Vector2) -> void:
 	var player := _players.get_node_or_null(NodePath(str(victim))) as Player
+	if player != null:
+		player.hold_view(at)
 	if _gore.death(player, at, kind, offset, direction) == null:
 		_play_death_burst(at, Player.color_for_peer(victim))
 

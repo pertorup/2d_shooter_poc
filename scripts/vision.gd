@@ -151,7 +151,9 @@ func _process(delta: float) -> void:
 		_show_all(players)
 		return
 
-	var eye := local.global_position + EYE
+	# Muerto se mira desde donde quedó la cámara, no desde el punto de aparición: si no,
+	# el que te mató desaparecería de la pantalla.
+	var eye := local.view_position() + EYE
 
 	for node in players.get_children():
 		var player := node as Player

@@ -1169,9 +1169,9 @@ dibuja un instante en el lugar donde había muerto. Es el mismo parpadeo con otr
 ropa.
 
 > La cámara cuelga del dibujo y tiene suavizado, así que ese teletransporte la
-> hacía barrer medio mapa. Mientras dura la espera se le anula el suavizado: el
-> salto ocurre en un cuadro, tapado por el estallido de la muerte, y lo que queda
-> es la cámara quieta mirando dónde vas a aparecer.
+> hacía barrer medio mapa. Por eso al morir se la descuelga (`Player.hold_view`):
+> se queda quieta donde moriste, con o sin modo gore, y corta al revivir. Mientras
+> tanto el fog también mira desde ahí (`Player.view_position`).
 
 ### Qué ve cada uno
 

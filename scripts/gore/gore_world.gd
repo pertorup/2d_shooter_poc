@@ -20,10 +20,6 @@ const STAIN_Z: int = 1
 const BODY_Z: int = 2
 const DROP_Z: int = 20
 
-## Hasta cuánto puede diferir lo que se veía del lugar que dice el servidor. Más que
-## esto es que el personaje ya saltó a su punto de aparición, y manda el servidor.
-const TRUST_DRAWN: float = 96.0
-
 var _drops: Gotas = null
 var _stains: Dictionary = {}
 var _bodies: Dictionary = {}
@@ -77,7 +73,7 @@ func death(player: Player, at: Vector2, how: int, offset: Vector2, direction: Ve
 		return null
 
 	var drawn := player.drawn_position()
-	var move := Vector2.ZERO if drawn.distance_to(at) <= TRUST_DRAWN else at - drawn
+	var move := Vector2.ZERO if drawn.distance_to(at) <= Player.TRUST_DRAWN else at - drawn
 	var victim := player.name.to_int()
 	var hit := drawn + _onto_body(offset)
 	player.stain(hit, 5.0)
