@@ -492,3 +492,29 @@ position = Vector2(2900, 660)
 
 [node name="SueloDer2" type="Marker2D" parent="PickupPoints" unique_id=577354874]
 position = Vector2(2900, 1130)
+
+[node name="ChestPoints" type="Node2D" parent="."]
+
+[node name="SueloIzq" type="Marker2D" parent="ChestPoints"]
+position = Vector2(900, 1140)
+
+[node name="SueloCentro" type="Marker2D" parent="ChestPoints"]
+position = Vector2(1600, 1140)
+
+[node name="SueloDer" type="Marker2D" parent="ChestPoints"]
+position = Vector2(3050, 1140)
+
+[node name="Platform10" type="Marker2D" parent="ChestPoints"]
+position = Vector2(680, 688)
+
+[node name="Platform4" type="Marker2D" parent="ChestPoints"]
+position = Vector2(1390, 858)
+
+[node name="Platform12" type="Marker2D" parent="ChestPoints"]
+position = Vector2(1160, 388)
+
+[node name="Platform6" type="Marker2D" parent="ChestPoints"]
+position = Vector2(2270, 848)
+
+[node name="Platform15" type="Marker2D" parent="ChestPoints"]
+position = Vector2(2840, 688)

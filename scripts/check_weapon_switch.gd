@@ -65,6 +65,9 @@ func _process(_delta: float) -> bool:
 
 		2:
 			_describe()
+			# Se arranca solo con la pistola.
+			_local().receive_weapon(SLOT)
+			_local().equip(0)
 			_press(KEY_1 + SLOT)
 			_phase = 3
 			_waited = 0

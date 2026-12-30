@@ -12,6 +12,7 @@ const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
 const GameVersion := preload("res://scripts/version.gd")
 const Config := preload("res://scripts/game_config.gd")
 const Level := preload("res://scripts/level.gd")
+const LootWorld := preload("res://scripts/botin/loot_world.gd")
 const GoreWorld := preload("res://scripts/gore/gore_world.gd")
 const DEFAULT_PORT: int = 9000
 ## Conexiones reales. Los bots no ocupan lugar acá: los corre el servidor.
@@ -85,6 +86,9 @@ var _tried_ports: Array[int] = []
 @onready var _players: Node2D = $Players
 @onready var _pickups: Node2D = $Pickups
 @onready var _gore: GoreWorld = $Gore
+
+## Los cofres y las armas del piso.
+@onready var loot: LootWorld = $Loot
 @onready var _spawner: MultiplayerSpawner = $MultiplayerSpawner
 @onready var _menu: Control = $UI/Menu
 @onready var _address: LineEdit = $UI/Menu/Address
@@ -158,6 +162,7 @@ func _ready() -> void:
 	# RPC propio.
 	match_flow.phase_changed.connect(_on_phase_changed)
 	_players.child_exiting_tree.connect(func(node: Node) -> void: _gore.clear(node.name.to_int()))
+	_players.child_exiting_tree.connect(_on_player_leaving)
 
 	NetworkEvents.on_server_start.connect(_on_server_start)
 	NetworkEvents.on_peer_join.connect(_on_peer_join)
@@ -352,14 +357,22 @@ func _free_color() -> int:
 func _on_phase_changed(to: int) -> void:
 	if to == MatchFlow.Phase.IDLE:
 		_gore.clear_all()
+		loot.clear_all()
 	if to != MatchFlow.Phase.LIVE:
 		return
 
 	_gore.clear_all()
+	loot.clear_all()
 	for node in _players.get_children():
 		var player := node as Player
 		if player != null and not player.is_queued_for_deletion():
 			player.on_match_started()
+
+
+## El que se va se lleva su arma: ya no hay quien la reclame al volver.
+func _on_player_leaving(node: Node) -> void:
+	if _is_networked() and multiplayer.is_server():
+		loot.retire_drop(node.name.to_int())
 
 
 func _on_server_start() -> void:
@@ -509,6 +522,8 @@ func _submit_version(client_version: String) -> void:
 	# Y en qué punto de la partida está entrando: los cambios de fase son avisos
 	# puntuales, así que el que llega tarde no se enteró de ninguno.
 	match_flow.push_to_peer(id)
+	# Después de la fase, que al llegar deja todo como al empezar.
+	loot.push_to_peer(id)
 	_report("Entró el peer %d" % id)
 
 
@@ -595,6 +610,8 @@ func _teardown_session() -> void:
 	# jetpack ya levantado quedaba dibujado en el piso para siempre.
 	for pickup in _pickups.get_children():
 		pickup.queue_free()
+
+	loot.clear_all()
 
 	NetworkTime.stop()
 
@@ -1269,10 +1286,10 @@ func _log_positions_on_tick(_delta: float, tick: int) -> void:
 
 	var report := PackedStringArray()
 	for player in _players.get_children():
-		report.append("%s=(%.1f, %.1f) hp=%d impactos=%d(hs=%d) bajas=%d arma=%s%s" % [
+		report.append("%s=(%.1f, %.1f) hp=%d impactos=%d(hs=%d) bajas=%d arma=%s inv=%d%s" % [
 			player.name, player.position.x, player.position.y,
 			player.health, player.hits_taken, player.headshots_taken, player.kills,
-			player.weapon_def()["id"],
+			player.weapon_def()["id"], player.owned,
 			" jp=%.1f" % player.jetpack_fuel if player.has_jetpack else "",
 		])
 	var ajustes := Tuning.describe_changes()
@@ -1310,7 +1327,7 @@ func _describe_health() -> String:
 func _live_bullets() -> int:
 	var count := 0
 	for node in $Projectiles.get_children():
-		if node is Bullet:
+		if node is Bullet and node.melee_range <= 0.0:
 			count += 1
 
 	return count

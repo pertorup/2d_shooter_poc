@@ -22,11 +22,13 @@ const STATE_PROPERTIES: Array[String] = [
 ## restauraría el valor grabado, borrando el impacto.
 const SYNCED_PROPERTIES: Array[String] = [
 	":health", ":kills", ":weapon_index", ":dead", ":respawn_tick",
+	":owned",
 ]
 
 ## Input que manda el cliente dueño del personaje.
 const INPUT_PROPERTIES: Array[String] = [
 	"Input:movement", "Input:jump", "Input:crouch", "Input:aim", "Input:shoot", "Input:reload", "Input:up", "Input:jetpack",
+	"Input:interact",
 ]
 
 ## Se interpola entre ticks para que el movimiento no se vea a 60 pasos por
@@ -129,6 +131,18 @@ var weapon_index: int = 0:
 		# antes de que el rig exista.
 		if is_node_ready():
 			_refresh_weapon()
+
+## Qué armas tiene, un bit por índice del catálogo. La decide el servidor.
+var owned: int = Weapons.starting_mask()
+
+## Cuál le robaron mientras estaba muerto, o -1. Solo la lleva el servidor: se la saca al
+## volver.
+var stolen_weapon: int = -1
+
+## El cofre que está abriendo y hace cuántos ticks. Lo escribe loot_world.gd en todas las
+## máquinas, a partir del input.
+var opening: Node2D = null
+var opening_ticks: int = 0
 
 ## Buffer circular tick -> posición, la materia prima de la compensación de lag.
 var _history_positions: PackedVector2Array
@@ -344,6 +358,7 @@ func _ready() -> void:
 	$Visuals/Aura.color = tint.lightened(0.72)
 	_refresh_weapon()
 	_refresh_jetpack()
+	_grant_cmdline_arsenal.call_deferred()
 	_request_cmdline_weapon.call_deferred()
 	_request_cmdline_jetpack.call_deferred()
 
@@ -473,9 +488,8 @@ func is_local_player() -> bool:
 	return name.to_int() == multiplayer.get_unique_id()
 
 
-## Cambio de arma con las teclas 1..9. Es provisorio para poder probarlas: lo
-## definitivo va a ser levantar un arma del piso, pero el camino por red ya es
-## el mismo (se le pide al servidor, que decide).
+## Cambio de arma con las teclas 1..9, entre las que se tienen. Se le pide al servidor,
+## que decide.
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not is_local_player():
 		return
@@ -484,11 +498,16 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if key == null or not key.pressed or key.echo:
 		return
 
-	var slot := key.keycode - KEY_1
-	if slot < 0 or slot >= Weapons.count():
+	var slot := key.keycode - KEY_1 + 1
+	if slot < 1 or slot > 9:
 		return
 
-	_ask_for_weapon(slot)
+	var index := Weapons.pick_for_slot(slot, owned, weapon_index)
+	if index < 0:
+		return
+
+	if index != weapon_index:
+		_ask_for_weapon(index)
 	get_viewport().set_input_as_handled()
 
 
@@ -758,6 +777,10 @@ func _on_weapon_fired(def: Dictionary, _tick: int) -> void:
 	if not is_inside_tree():
 		return
 
+	if def["melee"]:
+		_on_strike(def)
+		return
+
 	var barrel := _rig.muzzle_position()
 	var angle := input.aim.rotated(weapon.visual_recoil(input.aim))
 	var scale_hint := float(def["sprite_size"].x)
@@ -779,6 +802,23 @@ func _on_weapon_fired(def: Dictionary, _tick: int) -> void:
 	# [b]Cada arma tiene su propio archivo, al revés que la recarga.[/b] El tono
 	# derivado del tamaño alcanza para diferenciar mecanismos, pero no disparos: una
 	# escopeta no es una pistola en grave. Ver la nota en WeaponAudio.PITCH_HIGH.
+	if Presentation.extras():
+		AUDIO.play(_effects_parent(), global_position, AUDIO.SHOT, AUDIO.FIRE, def)
+
+
+const TAJO := preload("res://scripts/efectos/tajo.gd")
+
+
+## Un golpe de arma de mano: el brazo revolea, el arco marca hasta dónde llega y suena.
+func _on_strike(def: Dictionary) -> void:
+	var swing := int(def["swing_ticks"])
+	_rig.swing(swing * NetworkTime.ticktime)
+	if swing > 0:
+		var trail := TAJO.new()
+		_rig.effects_root().add_child(trail)
+		trail.position = Vector2(0.0, weapon.position.y)
+		trail.setup(input.aim, float(def["melee_range"]), float(def["melee_arc_degrees"]))
+
 	if Presentation.extras():
 		AUDIO.play(_effects_parent(), global_position, AUDIO.SHOT, AUDIO.FIRE, def)
 
@@ -1054,14 +1094,58 @@ func weapon_def() -> Dictionary:
 ## estado sincronizado. Es el mismo criterio que la vida: si el cliente pudiera
 ## elegir, elegiría la que más daño hace.
 func equip(index: int) -> void:
+	if not multiplayer.is_server() or not owns(index):
+		return
+
+	weapon_index = index
+
+
+func owns(index: int) -> bool:
+	return index >= 0 and index < Weapons.count() and owned & (1 << index) != 0
+
+
+## Le da un arma, o munición si ya la tenía. Solo el servidor.
+##
+## La nueva se equipa sola únicamente si en la mano hay una pistola o un arma vacía:
+## cambiarle el arma a alguien en medio de un tiroteo es peor que no dársela.
+func receive_weapon(index: int, silent: bool = false) -> void:
 	if not multiplayer.is_server():
 		return
 
-	weapon_index = posmod(index, Weapons.count())
+	var fresh := not owns(index)
+	owned |= 1 << index
+	weapon.grant.rpc(index, fresh, silent)
+
+	# Un bot no sabe pelear de cerca.
+	if name.to_int() < 0 and Weapons.get_def(index)["melee"]:
+		return
+	if fresh and (weapon_def()["infinite_ammo"] or weapon.state.spent(weapon_def())):
+		equip(index)
 
 
-## Pedido del dueño del personaje para cambiar de arma. Por ahora lo dispara una
-## tecla; más adelante será agarrar un arma del piso.
+## Pierde un arma. La que no se acaba no se pierde nunca.
+func lose_weapon(index: int) -> void:
+	if not multiplayer.is_server() or not owns(index) or Weapons.get_def(index)["infinite_ammo"]:
+		return
+
+	owned &= ~(1 << index)
+	if weapon_index == index:
+		weapon_index = 0
+
+
+## "--arsenal", en el servidor: todos arrancan con todo. Para probar armas sin ir a
+## buscarlas.
+func _grant_cmdline_arsenal() -> void:
+	if not multiplayer.is_server() or not OS.get_cmdline_user_args().has("--arsenal"):
+		return
+
+	for i in Weapons.count():
+		if not owns(i):
+			owned |= 1 << i
+			weapon.grant.rpc(i, true, true)
+
+
+## Pedido del dueño del personaje para cambiar de arma.
 @rpc("any_peer", "reliable")
 func request_weapon(index: int) -> void:
 	if not multiplayer.is_server():
@@ -1084,9 +1168,10 @@ func _refresh_weapon() -> void:
 		weapon.on_weapon_changed(weapon_index, NetworkTime.tick)
 
 
-## "--weapon N" arranca con un arma concreta. Sirve para probar el balance de a
-## dos sin tener que apretar teclas, y para que los bots del banco de pruebas
-## puedan usar armas distintas.
+## "--weapon N" arranca con un arma concreta, contando desde 0. En un cliente hace falta
+## además que el servidor corra con "--arsenal": si no, no la tiene. Sirve para probar el
+## balance de a dos sin tener que apretar teclas, y para que los bots del banco de
+## pruebas puedan usar armas distintas.
 func _request_cmdline_weapon() -> void:
 	if not input.is_multiplayer_authority():
 		return
@@ -1096,7 +1181,10 @@ func _request_cmdline_weapon() -> void:
 	if idx == -1 or idx + 1 >= args.size() or not args[idx + 1].is_valid_int():
 		return
 
-	_ask_for_weapon(args[idx + 1].to_int())
+	var index := args[idx + 1].to_int()
+	if multiplayer.is_server() and index >= 0 and index < Weapons.count() and not owns(index):
+		receive_weapon(index, true)
+	_ask_for_weapon(index)
 
 
 ## "--jetpack" arranca la partida con todos equipados. Es para probar el vuelo
@@ -1186,6 +1274,12 @@ func die() -> void:
 	if not multiplayer.is_server():
 		return
 
+	# Antes de moverlo: el arma cae donde murió.
+	stolen_weapon = -1
+	var loot: Node = _game().get("loot")
+	if loot != null and not weapon_def()["infinite_ammo"]:
+		loot.drop_weapon(self, weapon_index)
+
 	health = 0
 	dead = true
 	# Al menos un tick, para que la muerte exista como estado aunque la espera
@@ -1222,8 +1316,11 @@ func reset_for_match(at: Vector2) -> void:
 	dead = false
 	respawn_tick = 0
 	weapon_index = 0
+	owned = Weapons.starting_mask()
+	stolen_weapon = -1
 	_pickup_pending = false
 	_respawn_to = at
+	weapon.reset_inventory()
 	weapon.on_respawn()
 
 
@@ -1252,6 +1349,11 @@ func on_match_started() -> void:
 	_visuals.position = Vector2.ZERO
 	_interpolator.teleport()
 
+	weapon.reset_inventory()
+	# Después del reset y no antes, o se lo llevaría puesto.
+	_grant_cmdline_arsenal()
+	_request_cmdline_weapon()
+
 
 ## Cuántos segundos faltan para volver. Para la cuenta regresiva del HUD.
 func respawn_seconds_left() -> float:
@@ -1265,6 +1367,14 @@ func respawn_seconds_left() -> float:
 func respawn() -> void:
 	if not multiplayer.is_server():
 		return
+
+	# Antes de revivir: vuelve ya sin la que le robaron, y la que nadie agarró se va del
+	# piso porque la tiene él.
+	lose_weapon(stolen_weapon)
+	stolen_weapon = -1
+	var loot: Node = _game().get("loot")
+	if loot != null:
+		loot.retire_drop(name.to_int())
 
 	health = roundi(Tuning.max_health)
 	dead = false

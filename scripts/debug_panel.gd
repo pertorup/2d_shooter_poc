@@ -224,7 +224,7 @@ func _build_gore(column: VBoxContainer) -> void:
 ## movimiento seguirían moviéndose entre botones en vez de mover al personaje.
 func _build_controls(column: VBoxContainer) -> void:
 	var title := Label.new()
-	title.text = "Tecla del jetpack (solo esta máquina)"
+	title.text = "Teclas (solo esta máquina)"
 	column.add_child(title)
 
 	if SHOW_SCHEMES:

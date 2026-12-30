@@ -105,6 +105,8 @@ estar firmado. Hay que ir a "Más información" → "Ejecutar de todas formas".
 | `--no-lag-comp` | apaga la compensación de lag |
 | `--sim` | conecta por el NetworkSimulator de netfox (solo en editor) |
 | `--jetpack` | todos arrancan con jetpack, y se les repone al reaparecer |
+| `--arsenal` | en el servidor: todos arrancan con todas las armas |
+| `--weapon N` | arranca con el arma N (desde 0); en un cliente, el servidor necesita `--arsenal` |
 | `--ledge` | maniobra fija: tirarse por el borde e ir y venir contra la plataforma |
 | `--display-offset N` | dibuja el mundo N ticks atrás (buffer de interpolación) |
 | `--sin-input-broadcast` | el input va solo al servidor, no a todos los peers |
@@ -168,10 +170,13 @@ Funciona y está verificado punta a punta:
 - Escaleras colgantes a tres plataformas elevadas. Se pasa corriendo por delante
   sin engancharse; W sube, S baja, soltar la tecla frena, A o D suelta, y se
   puede disparar trepando
-- Seis slots de arma (teclas 1 a 6) con cinco armas y el sexto libre: pistola,
-  SMG, escopeta, rifle y lanzacohetes, cada una con su cargador, su cadencia, su
-  recarga y su retroceso. Munición de reserva infinita a propósito: hay que
-  recargar, pero todavía no hay que administrar munición
+- Seis teclas de arma: pistola, SMG, escopeta, rifle, lanzacohetes, y en el 6 las
+  de mano (hacha, motosierra, cuchilla y katana; apretar de nuevo pasa a la
+  siguiente). Se arranca solo con la pistola, que es la única con reserva infinita
+- Ocho cofres (`ChestPoints` en el nivel) que se abren manteniendo E y dan un arma,
+  o munición si ya estaba. Al morir se conservan armas y balas, sin recargar; la
+  que estaba en la mano queda en el piso hasta que el dueño vuelve, y quien la
+  agarre se la roba. Tiempos y apagado en F1. Ver "Botín" en ARQUITECTURA.md
 - Mapa 2560×1200 con nueve plataformas
 - Personaje armado como rig por partes (`scenes/player_rig.tscn`), preparado
   para sprites y skins. Todavía son rectángulos: no hay arte ni animaciones.
@@ -554,7 +559,6 @@ La tipografía sale de `python tools/arte/fuente.py`; después hay que reimporta
 ### Ideas mencionadas y no hechas
 
 - Nombres de jugador (hoy el marcador se identifica solo por color)
-- Reserva de munición y pickups (hoy la reserva es infinita a propósito)
 - Indicador en el borde de pantalla apuntando al rival, que con la cámara
   siguiendo a cada uno se pierde de vista
 - Separar versión de protocolo de versión de build, para no tener que reenviar

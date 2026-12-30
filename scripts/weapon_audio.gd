@@ -47,6 +47,7 @@ const CATEGORIES: Dictionary = {
 	&"shot": {"volume_db": -1.0, "max_distance": 2200.0, "attenuation": 1.1},
 	&"impact": {"volume_db": -5.0, "max_distance": 1200.0, "attenuation": 1.2},
 	&"blast": {"volume_db": 2.0, "max_distance": 2800.0, "attenuation": 1.0},
+	&"loot": {"volume_db": -4.0, "max_distance": 900.0, "attenuation": 1.2},
 	# El paso es el sonido más contenido del juego, y en tres frentes a la vez: el
 	# sample es corto y sin cola, el volumen es el más bajo de la tabla y el alcance
 	# es un tercio del de un disparo. Con seis jugadores corriendo, cualquiera de los
@@ -60,6 +61,7 @@ const SHOT := &"shot"
 const IMPACT := &"impact"
 const BLAST := &"blast"
 const STEP := &"step"
+const LOOT := &"loot"
 
 ## Los loops no pasan por [method play] —no son un evento, son un estado— pero viven
 ## en el mismo banco y comparten el modelo espacial. Ver `jetpack_rig.gd`.

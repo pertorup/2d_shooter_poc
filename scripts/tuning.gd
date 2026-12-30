@@ -44,6 +44,10 @@ const PARAMS: Array[Dictionary] = [
 	{"name": "max_health", "label": "Vida máxima", "min": 20.0, "max": 400.0, "step": 10.0},
 	{"name": "headshot_multiplier", "label": "Multip. headshot", "min": 1.0, "max": 6.0, "step": 0.1},
 	{"name": "respawn_seconds", "label": "Espera respawn", "min": 0.0, "max": 15.0, "step": 0.5},
+	{"name": "chest_open_seconds", "label": "Cofre: abrir (s)", "min": 0.5, "max": 10.0, "step": 0.5},
+	{"name": "chest_respawn_seconds", "label": "Cofre: renovar (s)", "min": 3.0, "max": 180.0, "step": 1.0},
+	{"name": "drop_on_death", "label": "Soltar arma al morir", "min": 0.0, "max": 1.0, "step": 1.0},
+	{"name": "bots_loot", "label": "Bots juntan armas", "min": 0.0, "max": 1.0, "step": 1.0},
 	{"name": "match_size", "label": "Jugadores/partida", "min": 2.0, "max": 16.0, "step": 1.0},
 	{"name": "fill_with_bots", "label": "Rellenar con bots", "min": 0.0, "max": 1.0, "step": 1.0},
 ]
@@ -143,6 +147,17 @@ var headshot_multiplier: float = 2.5
 ##
 ## En 0 el respawn es inmediato, que es como estaba antes y sirve para comparar.
 var respawn_seconds: float = 3.0
+
+## Segundos que hay que mantener la tecla para abrir un cofre, y cuánto tarda en
+## volver a cerrarse con otra cosa adentro. Ver loot_world.gd.
+var chest_open_seconds: float = 3.0
+var chest_respawn_seconds: float = 30.0
+
+## Si el arma que se tenía en la mano queda en el piso al morir, para que otro la robe.
+var drop_on_death: float = 1.0
+
+## Si los bots abren cofres y levantan armas. Apagado, juegan siempre con la pistola.
+var bots_loot: float = 1.0
 
 ## Cupo total de la partida. Los lugares que no ocupan personas los llenan bots,
 ## y cuando entra alguien real se va un bot para hacerle sitio.

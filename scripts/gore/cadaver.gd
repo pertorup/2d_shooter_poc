@@ -184,6 +184,13 @@ func _choose_cuts(hit: Vector2) -> void:
 			# El miembro que estaba a la altura del golpe.
 			var limbs := LEGS if hit.y > global_position.y + 8.0 else ARMS
 			_cut[limbs[randi() % limbs.size()]] = true
+		Muerte.CORTE:
+			# Limpio: una sola cosa, y si el golpe entró alto puede ser la cabeza.
+			if hit.y < global_position.y + 2.0 and randf() < 0.5:
+				_cut[&"Head"] = true
+			else:
+				var near := LEGS if hit.y > global_position.y + 8.0 else ARMS
+				_cut[near[randi() % near.size()]] = true
 
 
 func _add_bone(bone: StringName, part: Dictionary) -> void:
@@ -300,6 +307,9 @@ func _throw(hit: Vector2, direction: Vector2, momentum: Vector2) -> void:
 		for bone: StringName in _cut:
 			_launch(bone, direction * 150.0 + Vector2.UP * randf_range(120.0, 220.0), side * randf_range(8.0, 14.0))
 		_scatter_flesh(4, hit, direction, 300.0)
+	elif kind == Muerte.CORTE:
+		for bone: StringName in _cut:
+			_launch(bone, direction * 120.0 + Vector2.UP * randf_range(170.0, 280.0), side * randf_range(8.0, 15.0))
 	elif kind == Muerte.CABEZA:
 		_scatter_flesh(6, hit, direction, 280.0)
 
@@ -395,6 +405,8 @@ func _open_wounds(by_name: Dictionary, hit: Vector2, direction: Vector2) -> void
 		Muerte.ESCOPETA:
 			bled.emit(hit, direction, 44, 1.5, 120.0, 560.0)
 			bled.emit(hit, -direction, 10, 1.8, 60.0, 220.0)
+		Muerte.CORTE:
+			bled.emit(hit, (direction + Vector2.UP * 0.6).normalized(), 40, 1.3, 110.0, 520.0)
 		_:
 			_open(&"Torso", hit, direction, 0.7, 0.6)
 			bled.emit(hit, direction, 22, 1.0, 110.0, 460.0)

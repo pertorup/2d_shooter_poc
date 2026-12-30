@@ -25,6 +25,7 @@ const ACTIONS: Array[Dictionary] = [
 	{"name": "aim_cw", "label": "Mira horario"},
 	{"name": "shoot", "label": "Disparar"},
 	{"name": "reload", "label": "Recargar"},
+	{"name": "interact", "label": "Abrir cofre", "tunable": true},
 	# La única que el panel deja reasignar hoy. Ver `tunable`.
 	{"name": "jetpack", "label": "Jetpack", "tunable": true},
 ]
@@ -87,6 +88,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_cw": [],
 			"shoot": [],
 			"reload": [KEY_R],
+			"interact": [KEY_E],
 			"jetpack": [KEY_SPACE],
 		},
 		"mouse_bindings": {
@@ -105,6 +107,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_cw": [KEY_D],
 			"shoot": [KEY_SPACE],
 			"reload": [KEY_R],
+			"interact": [KEY_E],
 			"jetpack": [KEY_SHIFT],
 		},
 	},
@@ -120,6 +123,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_cw": [KEY_E],
 			"shoot": [KEY_SPACE],
 			"reload": [KEY_R],
+			"interact": [KEY_F],
 			"jetpack": [KEY_SHIFT],
 		},
 	},
@@ -135,6 +139,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_cw": [KEY_DOWN],
 			"shoot": [KEY_SPACE],
 			"reload": [KEY_R],
+			"interact": [KEY_E],
 			"jetpack": [KEY_SHIFT],
 		},
 	},
@@ -150,6 +155,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_cw": [KEY_RIGHT],
 			"shoot": [KEY_SPACE],
 			"reload": [KEY_R],
+			"interact": [KEY_E],
 			"jetpack": [KEY_SHIFT],
 		},
 	},
@@ -170,6 +176,7 @@ const SCHEMES: Array[Dictionary] = [
 			"aim_cw": [],
 			"shoot": [],
 			"reload": [KEY_R],
+			"interact": [KEY_E],
 			"jetpack": [KEY_SPACE],
 		},
 		"mouse_bindings": {
