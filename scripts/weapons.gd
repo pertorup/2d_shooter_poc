@@ -25,6 +25,7 @@ extends Node
 ## más: el arma ya es un objeto reemplazable.
 
 const Config := preload("res://scripts/game_config.gd")
+const WeaponState := preload("res://scripts/weapon_state.gd")
 
 ## Estadísticas de un arma, con su valor de fábrica.
 ##
@@ -144,6 +145,28 @@ const FIELDS: Dictionary = {
 	## no toca la simulación; está acá y no en el rig porque es una propiedad del
 	## arma, y un lanzacohetes no escupe latón.
 	"casing": true,
+
+	# --- Inventario (ver loot_world.gd) -----------------------------------
+	## Con qué tecla se equipa. En 0 es su lugar en la lista. Varias armas pueden
+	## compartir tecla: apretarla de nuevo pasa a la siguiente que se tenga.
+	"slot": 0,
+	## Reserva que no se acaba. Es lo que hace que la pistola no se pierda nunca.
+	"infinite_ammo": false,
+	## Balas de reserva que da un cofre, o un arma del piso, y cuántas se pueden
+	## llevar. El cargador va aparte: un arma nueva viene además con él lleno.
+	"ammo_pickup": 0,
+	"ammo_max": 0,
+	## Qué tan seguido sale de un cofre, comparada con las demás. En 0 no sale.
+	"chest_weight": 1.0,
+
+	# --- Cuerpo a cuerpo --------------------------------------------------
+	## Golpea en un arco delante del personaje en vez de tirar un proyectil.
+	"melee": false,
+	## Hasta dónde llega, medido desde el hombro, y qué tan ancho es el golpe.
+	"melee_range": 0.0,
+	"melee_arc_degrees": 90.0,
+	## Cuánto dura el dibujo del golpe. En 0 el arma no se revolea: vibra.
+	"swing_ticks": 12,
 }
 
 ## Catálogo en uso. Arranca con los valores de fábrica y lo pisa el archivo de
@@ -162,9 +185,9 @@ var _factory: Array[Dictionary] = []
 ## este — lo cual está cubierto por el chequeo de versión, que no deja entrar a
 ## un cliente distinto.
 ##
-## El slot 6 está libre a propósito. Agregar una entrada más acá (o en
-## `game_config.json`, que no requiere recompilar) alcanza para que la tecla 6
-## equipe un arma nueva: no hay nada más que registrar en ningún lado.
+## La tecla 6 es la del cuerpo a cuerpo y la comparten varias, por el campo `slot`.
+## Agregar otra es agregar una entrada más acá y en `game_config.json`: no hay nada
+## más que registrar en ningún lado.
 const DEFAULTS: Array[Dictionary] = [
 	{
 		# 1 — Precisión. Cadencia media, retroceso bajo, recarga rápida. Es la
@@ -174,6 +197,10 @@ const DEFAULTS: Array[Dictionary] = [
 		"damage": 20,
 		"cooldown_ticks": 12,   # 300 RPM
 		"magazine_size": 12,
+		# La única que nunca se queda sin reserva, que no sale de un cofre y que no
+		# se cae al morir.
+		"infinite_ammo": true,
+		"chest_weight": 0.0,
 		"reload_ticks": 48,     # 0,80 s en seco
 		"reload_ticks_tactical": 36,  # 0,60 s con bala en recámara
 		"reload_style": "pistol",
@@ -206,6 +233,8 @@ const DEFAULTS: Array[Dictionary] = [
 		"damage": 9,
 		"cooldown_ticks": 4,    # 900 RPM
 		"magazine_size": 30,
+		"ammo_pickup": 60,
+		"ammo_max": 180,
 		"reload_ticks": 72,     # 1,20 s en seco
 		"reload_ticks_tactical": 54,  # 0,90 s con bala en recámara
 		"reload_style": "smg",
@@ -241,6 +270,8 @@ const DEFAULTS: Array[Dictionary] = [
 		"damage": 11,
 		"cooldown_ticks": 51,   # 70 RPM
 		"magazine_size": 6,
+		"ammo_pickup": 12,
+		"ammo_max": 36,
 		# Bala por bala: 20 ticks cada una, o sea 2,0 s el cargador entero.
 		"reload_ticks": 20,
 		"reload_per_shell": true,
@@ -280,6 +311,8 @@ const DEFAULTS: Array[Dictionary] = [
 		"damage": 16,
 		"cooldown_ticks": 7,    # ~514 RPM
 		"magazine_size": 20,
+		"ammo_pickup": 40,
+		"ammo_max": 120,
 		"reload_ticks": 84,     # 1,40 s en seco
 		"reload_ticks_tactical": 62,  # 1,03 s con bala en recámara
 		"reload_style": "rifle",
@@ -313,6 +346,9 @@ const DEFAULTS: Array[Dictionary] = [
 		"damage": 45,           # impacto directo, aparte de la explosión
 		"cooldown_ticks": 90,   # 40 RPM
 		"magazine_size": 1,
+		"ammo_pickup": 2,
+		"ammo_max": 6,
+		"chest_weight": 0.5,
 		"reload_ticks": 150,    # 2,50 s
 		# La recarga más grande del catálogo: el arma baja del hombro entera y el
 		# cohete entra por atrás. No tira cargador — no hay cargador que tirar.
@@ -351,6 +387,106 @@ const DEFAULTS: Array[Dictionary] = [
 		"casing": false,
 		"sprite_size": Vector2(34, 9),
 		"sprite_color": Color(0.69, 0.42, 0.29),
+	},
+	{
+		# 6 — Cuerpo a cuerpo. Las cuatro comparten la tecla: se junta la que toque y
+		# apretando 6 de nuevo se pasa a la siguiente. Ninguna gasta munición; lo que
+		# pagan es tener que llegar.
+		#
+		# Hacha: el golpe más fuerte y el más lento. Errarlo cuesta caro.
+		"id": "hacha",
+		"name": "Hacha",
+		"slot": 6,
+		"melee": true,
+		"pinpoint": true,
+		"bloom_per_shot": 0.0,
+		"bloom_max": 0.0,
+		"bloom_move": 0.0,
+		"damage": 150,
+		"cooldown_ticks": 48,
+		"melee_range": 62.0,
+		"melee_arc_degrees": 110.0,
+		"swing_ticks": 20,
+		"magazine_size": 0,
+		"chest_weight": 0.6,
+		"casing": false,
+		"reload_drop_mag": false,
+		"recoil_kick": 0.0,
+		"sprite_size": Vector2(32, 6),
+		"sprite_color": Color(0.70, 0.72, 0.76),
+	},
+	{
+		# Motosierra: poco por golpe y diez golpes por segundo. No perdona al que se
+		# deja alcanzar, y se escucha venir.
+		"id": "motosierra",
+		"name": "Motosierra",
+		"slot": 6,
+		"melee": true,
+		"pinpoint": true,
+		"bloom_per_shot": 0.0,
+		"bloom_max": 0.0,
+		"bloom_move": 0.0,
+		"automatic": true,
+		"damage": 34,
+		"cooldown_ticks": 6,
+		"melee_range": 56.0,
+		"melee_arc_degrees": 60.0,
+		"swing_ticks": 0,
+		"magazine_size": 0,
+		"chest_weight": 0.4,
+		"casing": false,
+		"reload_drop_mag": false,
+		"recoil_kick": 0.8,
+		"recoil_max": 3.0,
+		"recoil_recovery": 0.3,
+		"sprite_size": Vector2(36, 8),
+		"sprite_color": Color(0.90, 0.45, 0.15),
+	},
+	{
+		# Cuchilla: corta y rápida. Tres golpes.
+		"id": "cuchilla",
+		"name": "Cuchilla de carnicero",
+		"slot": 6,
+		"melee": true,
+		"pinpoint": true,
+		"bloom_per_shot": 0.0,
+		"bloom_max": 0.0,
+		"bloom_move": 0.0,
+		"damage": 60,
+		"cooldown_ticks": 20,
+		"melee_range": 48.0,
+		"melee_arc_degrees": 100.0,
+		"swing_ticks": 11,
+		"magazine_size": 0,
+		"chest_weight": 0.6,
+		"casing": false,
+		"reload_drop_mag": false,
+		"recoil_kick": 0.0,
+		"sprite_size": Vector2(20, 7),
+		"sprite_color": Color(0.80, 0.82, 0.86),
+	},
+	{
+		# Katana: la de más alcance y el arco más ancho. Dos golpes.
+		"id": "katana",
+		"name": "Katana",
+		"slot": 6,
+		"melee": true,
+		"pinpoint": true,
+		"bloom_per_shot": 0.0,
+		"bloom_max": 0.0,
+		"bloom_move": 0.0,
+		"damage": 80,
+		"cooldown_ticks": 30,
+		"melee_range": 74.0,
+		"melee_arc_degrees": 130.0,
+		"swing_ticks": 13,
+		"magazine_size": 0,
+		"chest_weight": 0.4,
+		"casing": false,
+		"reload_drop_mag": false,
+		"recoil_kick": 0.0,
+		"sprite_size": Vector2(42, 3),
+		"sprite_color": Color(0.88, 0.90, 0.95),
 	},
 ]
 
@@ -414,6 +550,81 @@ func magazine_sizes() -> PackedInt32Array:
 		sizes[i] = int(catalog[i]["magazine_size"])
 
 	return sizes
+
+
+## Reserva con la que arranca cada arma: sin fondo la que es infinita, nada el resto.
+func starting_reserves() -> PackedInt32Array:
+	var reserves := PackedInt32Array()
+	reserves.resize(catalog.size())
+	for i in catalog.size():
+		reserves[i] = WeaponState.INFINITE if catalog[i]["infinite_ammo"] else 0
+
+	return reserves
+
+
+## Con qué tecla se equipa un arma, de 1 en adelante.
+func slot_of(index: int) -> int:
+	var slot := int(get_def(index)["slot"])
+	return slot if slot > 0 else index + 1
+
+
+## Las armas con las que arranca todo el mundo, como máscara de bits por índice.
+func starting_mask() -> int:
+	var mask := 0
+	for i in catalog.size():
+		if catalog[i]["infinite_ammo"]:
+			mask |= 1 << i
+
+	# Un catálogo sin ninguna infinita dejaría a la gente con las manos vacías.
+	return mask if mask != 0 else 1
+
+
+## A qué arma lleva apretar la tecla [param slot] teniendo [param owned] y con
+## [param current] en la mano, o -1 si no hay ninguna.
+func pick_for_slot(slot: int, owned: int, current: int) -> int:
+	# Se arranca a buscar después de la actual: si la tecla es la suya, eso es pasar a
+	# la siguiente de las que la comparten.
+	for step in range(1, catalog.size() + 1):
+		var index := posmod(current + step, catalog.size())
+		if slot_of(index) == slot and owned & (1 << index) != 0:
+			return index
+
+	return -1
+
+
+## La siguiente de las que se tienen ([param step] 1) o la anterior (-1), dando la vuelta.
+func cycle(owned: int, current: int, step: int) -> int:
+	for i in range(1, catalog.size() + 1):
+		var index := posmod(current + step * i, catalog.size())
+		if owned & (1 << index) != 0:
+			return index
+
+	return current
+
+
+## Sortea qué sale de un cofre para quien ya tiene [param owned], o -1 si nada.
+##
+## Un arma de mano repetida no serviría de nada —no lleva munición—, así que esas solo
+## salen si no se la tiene.
+func roll_chest(owned: int, roll: float) -> int:
+	var weights := PackedFloat32Array()
+	var total := 0.0
+	for i in catalog.size():
+		var weight := maxf(0.0, float(catalog[i]["chest_weight"]))
+		if catalog[i]["melee"] and owned & (1 << i) != 0:
+			weight = 0.0
+		weights.append(weight)
+		total += weight
+
+	var left := clampf(roll, 0.0, 0.999999) * total
+	for i in catalog.size():
+		if weights[i] <= 0.0:
+			continue
+		if left < weights[i]:
+			return i
+		left -= weights[i]
+
+	return -1
 
 
 ## Relee el archivo. Devuelve cuántas armas quedaron cargadas.
@@ -521,7 +732,18 @@ func differs_from_defaults() -> bool:
 
 	for i in catalog.size():
 		for key in catalog[i]:
-			if not _factory[i].has(key) or catalog[i][key] != _factory[i][key]:
+			if not _factory[i].has(key):
+				return true
+
+			# El color se escribe en el archivo con 8 bits por canal: comparado como
+			# número, el mismo color da siempre distinto.
+			var ours: Variant = catalog[i][key]
+			var theirs: Variant = _factory[i][key]
+			if ours is Color:
+				var gap: Color = ours - theirs
+				if maxf(absf(gap.r), maxf(absf(gap.g), absf(gap.b))) > 0.01:
+					return true
+			elif ours != theirs:
 				return true
 
 	return false

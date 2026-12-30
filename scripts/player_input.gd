@@ -71,6 +71,10 @@ var jetpack: bool = false
 ## tecla apretada sigue metiendo balas sin tener que zapatearla.
 var reload: bool = false
 
+## La tecla de abrir un cofre, sostenida. Viaja con el resto del input porque el avance se
+## cuenta en ticks en todas las máquinas: ver loot_world.gd.
+var interact: bool = false
+
 ## Un salto apretado entre dos ticks se guarda acá para no perderse.
 var _jump_buffer: bool = false
 
@@ -161,14 +165,15 @@ func _gather() -> void:
 		_gather_bot()
 		return
 
-	movement = Input.get_axis("move_left", "move_right")
+	var stick := Controls.pad_move()
+	movement = clampf(Input.get_axis("move_left", "move_right") + stick.x, -1.0, 1.0)
 
 	jump = _jump_buffer
 	_jump_buffer = false
 
 	# La misma tecla que el salto, pero sin consumir: ver `up`.
-	up = Input.is_action_pressed("jump")
-	crouch = Input.is_action_pressed("crouch")
+	up = Input.is_action_pressed("jump") or stick.y < 0.0
+	crouch = Input.is_action_pressed("crouch") or stick.y > 0.0
 	jetpack = Input.is_action_pressed("jetpack")
 
 	_sync_aim_settings()
@@ -181,6 +186,7 @@ func _gather() -> void:
 
 	shoot = Input.is_action_pressed("shoot")
 	reload = Input.is_action_pressed("reload")
+	interact = Input.is_action_pressed("interact")
 
 
 ## Pone el componente de apuntado al día con lo elegido en el panel.
@@ -216,12 +222,13 @@ func _sync_aim_settings() -> void:
 	)
 
 
-## Formas de apuntar disponibles. Son tres y no dos: el mouse tiene dos, y la de
+## Formas de apuntar disponibles. El mouse tiene dos, y la de
 ## barrido se mantiene porque no está dicho cuál de las dos se siente mejor.
 enum AimKind {
 	KEYBOARD,
 	MOUSE_SWEEP,
 	MOUSE_FREE,
+	GAMEPAD,
 }
 
 ## Con cuál está armado el origen actual. Se guarda en vez de preguntarle al origen
@@ -230,6 +237,9 @@ var _source_kind: AimKind = AimKind.KEYBOARD
 
 
 func _wanted_kind() -> AimKind:
+	if Controls.pad_in_use:
+		return AimKind.GAMEPAD
+
 	if Controls.aim_device != Controls.DEVICE_MOUSE:
 		return AimKind.KEYBOARD
 
@@ -242,6 +252,7 @@ func _make_source(kind: AimKind) -> AimSource:
 		# desde él.
 		AimKind.MOUSE_FREE: return MousePointerAimSource.new(_player)
 		AimKind.MOUSE_SWEEP: return MouseAimSource.new()
+		AimKind.GAMEPAD: return GamepadAimSource.new()
 
 	return KeyboardAimSource.new()
 
@@ -444,8 +455,11 @@ var _reverse_until: int = -1
 func _gather_simulated() -> void:
 	reload = _dry()
 	jetpack = _brakes_fall()
+	_drop_empty_weapon()
 
 	var target := _current_target()
+	if _go_loot(target):
+		return
 	if target == null:
 		_wander()
 		return
@@ -477,6 +491,46 @@ func _gather_simulated() -> void:
 		and _tracking_ticks > REACTION_TICKS
 		and _in_burst()
 	)
+
+
+## Desde cuánto va a buscar un cofre, y con qué rival cerca ni lo piensa.
+const LOOT_REACH: float = 420.0
+const LOOT_DANGER: float = 300.0
+
+
+## Va al cofre que tiene a mano y lo abre. Devuelve si está en eso.
+func _go_loot(target: Node2D) -> bool:
+	interact = false
+	var loot: Node = get_tree().current_scene.get("loot")
+	if loot == null or Tuning.bots_loot < 0.5 or not get_tree().current_scene.match_flow.is_live():
+		return false
+	if target != null and target.global_position.distance_to(_player.global_position) < LOOT_DANGER:
+		return false
+
+	var chest: Node2D = loot.chest_nearby(_player.position, LOOT_REACH)
+	if chest == null:
+		return false
+
+	var away: float = chest.global_position.x - _player.position.x
+	shoot = false
+	crouch = false
+	jump = false
+	interact = absf(away) < 20.0
+	movement = 0.0 if interact else signf(away)
+	return true
+
+
+## Sin una bala, pasa a la mejor que le quede; en el peor caso la pistola.
+func _drop_empty_weapon() -> void:
+	if not _player.weapon.state.spent(_player.weapon_def()):
+		return
+
+	var best := 0
+	for i in Weapons.count():
+		var state = _player.weapon.state
+		if _player.owns(i) and not Weapons.get_def(i)["melee"] and state.magazines[i] + maxi(0, state.reserves[i]) > 0:
+			best = i
+	_player.equip(best)
 
 
 ## Ráfagas con pausa en vez de gatillo permanente.

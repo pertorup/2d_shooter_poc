@@ -19,6 +19,10 @@ extends Control
 ## A qué distancia del personaje se dibuja, en píxeles de mundo.
 const DISTANCE: float = 96.0
 
+## Con joystick va más lejos: es la única referencia del ángulo, y cuanto más lejos, más fino
+## se lee.
+const PAD_DISTANCE: float = 170.0
+
 const RADIUS: float = 7.0
 const THICKNESS: float = 2.0
 const CENTER_DOT: float = 1.5
@@ -101,7 +105,11 @@ func _local_player() -> Player:
 ## Si la mira es el cursor. Se pregunta por cuadro porque se puede cambiar en vivo
 ## desde el panel.
 func _follows_pointer() -> bool:
-	return Controls.aim_device == Controls.DEVICE_MOUSE and Tuning.aim_mouse_free > 0.5
+	return (
+		not Controls.pad_in_use
+		and Controls.aim_device == Controls.DEVICE_MOUSE
+		and Tuning.aim_mouse_free > 0.5
+	)
 
 
 func _draw() -> void:
@@ -117,7 +125,7 @@ func _draw() -> void:
 		var origin: Node2D = player.get_node_or_null("Visuals")
 		var from: Vector2 = origin.global_position if origin != null else player.global_position
 
-		var target := from + player.input.aim * DISTANCE
+		var target := from + player.input.aim * (PAD_DISTANCE if Controls.pad_in_use else DISTANCE)
 		p = get_viewport().get_canvas_transform() * target - global_position
 
 	# El anillo se abre con el cono del arma: dispersión propia + bloom acumulado +

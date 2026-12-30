@@ -162,6 +162,12 @@ var _beat_cursor: float = -1.0
 var _reload_hand: Vector2 = Vector2.ZERO
 var _reload_hand_weight: float = 0.0
 
+## Golpe de un arma de mano: hace cuánto arrancó y cuánto dura. Con duración 0 el arma no
+## se revolea, tiembla: es la motosierra.
+var _melee: bool = false
+var _swing_age: float = 100.0
+var _swing_seconds: float = 0.0
+
 ## La pose de recarga de este cuadro. Se reescribe, igual que `_pose`.
 var _motion := Choreo.Motion.new()
 
@@ -459,6 +465,10 @@ func set_weapon(def: Dictionary) -> void:
 	_reload_dip = float(def.get("reload_dip_degrees", 0.0))
 	_reload_pull = float(def.get("reload_pull", 0.0))
 
+	# La que se revolea se lleva en alto; la motosierra, apuntando.
+	_melee = bool(def.get("melee", false)) and int(def.get("swing_ticks", 0)) > 0
+	_swing_age = 100.0
+
 	var size: Vector2 = def.get("sprite_size", Vector2(16, 5))
 	_weapon_placeholder.part_size = size
 	_weapon_placeholder.self_modulate = def.get("sprite_color", Color.WHITE)
@@ -468,6 +478,41 @@ func set_weapon(def: Dictionary) -> void:
 	# La punta del caño para el fogonazo. No es de donde sale la bala: eso lo
 	# decide el nodo Weapon, que es simulación y vive fuera de Visuals.
 	_muzzle_point.position = Vector2(size.x, 0.0)
+
+
+## Cuánto en alto se lleva un arma de mano, desde dónde baja y hasta dónde, en grados
+## respecto de la mira.
+const SWING_REST: float = -38.0
+const SWING_FROM: float = -80.0
+const SWING_TO: float = 62.0
+
+## Cuánto tarda en volver a la guardia, y cuánto tiembla la motosierra cortando.
+const SWING_RETURN: float = 0.16
+const RATTLE_SECONDS: float = 0.12
+const RATTLE_PIXELS: float = 1.6
+
+
+## Un golpe que dura [param seconds], o un temblor si es 0.
+func swing(seconds: float) -> void:
+	_swing_age = 0.0
+	_swing_seconds = seconds
+	_apply_pose()
+
+
+func _apply_swing_pose() -> void:
+	if not _melee:
+		if _swing_age < RATTLE_SECONDS:
+			_pose.weapon_offset += Vector2(sin(_swing_age * 260.0), cos(_swing_age * 210.0)) * RATTLE_PIXELS
+		return
+
+	var degrees := SWING_REST
+	if _swing_age < _swing_seconds:
+		# Rápido al principio: el golpe pega cuando arranca, no cuando termina.
+		degrees = lerpf(SWING_FROM, SWING_TO, ease(_swing_age / _swing_seconds, 0.35))
+	elif _swing_age < _swing_seconds + SWING_RETURN:
+		degrees = lerpf(SWING_TO, SWING_REST, smoothstep(0.0, 1.0, (_swing_age - _swing_seconds) / SWING_RETURN))
+
+	_pose.weapon_sway += (1.0 if _facing == AimFacing.RIGHT else -1.0) * deg_to_rad(degrees)
 
 
 ## [param aim] apunta a donde mira el jugador, normalizado.
@@ -539,6 +584,7 @@ func _process(delta: float) -> void:
 	if _landing_age < Locomotion.LANDING_TIME:
 		_landing_age += delta
 
+	_swing_age += delta
 	_advance_reload(delta)
 	_apply_pose()
 
@@ -763,6 +809,7 @@ func _apply_pose() -> void:
 	# lugar: se puede recargar corriendo, saltando o cayendo, y en todos esos casos
 	# el cuerpo sigue haciendo lo suyo mientras el arma está abajo.
 	_apply_reload_pose()
+	_apply_swing_pose()
 
 	var drop := _pose.body_drop
 

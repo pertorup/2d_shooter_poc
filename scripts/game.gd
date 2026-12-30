@@ -12,6 +12,7 @@ const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
 const GameVersion := preload("res://scripts/version.gd")
 const Config := preload("res://scripts/game_config.gd")
 const Level := preload("res://scripts/level.gd")
+const LootWorld := preload("res://scripts/botin/loot_world.gd")
 const GoreWorld := preload("res://scripts/gore/gore_world.gd")
 const DEFAULT_PORT: int = 9000
 ## Conexiones reales. Los bots no ocupan lugar acá: los corre el servidor.
@@ -85,6 +86,9 @@ var _tried_ports: Array[int] = []
 @onready var _players: Node2D = $Players
 @onready var _pickups: Node2D = $Pickups
 @onready var _gore: GoreWorld = $Gore
+
+## Los cofres y las armas del piso.
+@onready var loot: LootWorld = $Loot
 @onready var _spawner: MultiplayerSpawner = $MultiplayerSpawner
 @onready var _menu: Control = $UI/Menu
 @onready var _address: LineEdit = $UI/Menu/Address
@@ -158,6 +162,7 @@ func _ready() -> void:
 	# RPC propio.
 	match_flow.phase_changed.connect(_on_phase_changed)
 	_players.child_exiting_tree.connect(func(node: Node) -> void: _gore.clear(node.name.to_int()))
+	_players.child_exiting_tree.connect(_on_player_leaving)
 
 	NetworkEvents.on_server_start.connect(_on_server_start)
 	NetworkEvents.on_peer_join.connect(_on_peer_join)
@@ -181,6 +186,9 @@ func _ready() -> void:
 ## está en `Controls.DEFAULT_SCHEME`. "--scheme N" lo sigue pisando, que es lo
 ## que hace falta para probar los otros.
 func _enter_tree() -> void:
+	# Sin esto, con dos ventanas abiertas un mismo joystick maneja a los dos personajes.
+	Input.ignore_joypad_on_unfocused_application = true
+
 	# Antes que nada: las palancas de red globales se escriben sobre los autoloads
 	# de netfox, y tienen que estar puestas antes de que exista un solo personaje.
 	# Ver [Netcode].
@@ -190,6 +198,14 @@ func _enter_tree() -> void:
 	Controls.load_tunable()
 	Controls.apply_cmdline()
 	_apply_window_mode()
+
+
+func _input(event: InputEvent) -> void:
+	Controls.note_device(event)
+
+	# El menú se recorre con la cruceta, pero solo si algo tiene el foco para empezar.
+	if Controls.pad_in_use and _menu.visible and get_viewport().gui_get_focus_owner() == null:
+		$UI/Menu/HostButton.grab_focus()
 
 
 ## El juego arranca en pantalla completa (lo fija project.godot) porque apuntando
@@ -352,14 +368,22 @@ func _free_color() -> int:
 func _on_phase_changed(to: int) -> void:
 	if to == MatchFlow.Phase.IDLE:
 		_gore.clear_all()
+		loot.clear_all()
 	if to != MatchFlow.Phase.LIVE:
 		return
 
 	_gore.clear_all()
+	loot.clear_all()
 	for node in _players.get_children():
 		var player := node as Player
 		if player != null and not player.is_queued_for_deletion():
 			player.on_match_started()
+
+
+## El que se va se lleva su arma: ya no hay quien la reclame al volver.
+func _on_player_leaving(node: Node) -> void:
+	if _is_networked() and multiplayer.is_server():
+		loot.retire_drop(node.name.to_int())
 
 
 func _on_server_start() -> void:
@@ -509,6 +533,8 @@ func _submit_version(client_version: String) -> void:
 	# Y en qué punto de la partida está entrando: los cambios de fase son avisos
 	# puntuales, así que el que llega tarde no se enteró de ninguno.
 	match_flow.push_to_peer(id)
+	# Después de la fase, que al llegar deja todo como al empezar.
+	loot.push_to_peer(id)
 	_report("Entró el peer %d" % id)
 
 
@@ -595,6 +621,8 @@ func _teardown_session() -> void:
 	# jetpack ya levantado quedaba dibujado en el piso para siempre.
 	for pickup in _pickups.get_children():
 		pickup.queue_free()
+
+	loot.clear_all()
 
 	NetworkTime.stop()
 
@@ -1116,7 +1144,7 @@ func pick_spawn_point() -> Vector2:
 ##                     **capturado**, porque un cursor libre deja de generar
 ##                     desplazamiento cuando llega al borde de la pantalla y la mira
 ##                     se trabaría sola mirando para el mismo lado.
-##   teclado           el cursor no hace nada: escondido y libre.
+##   teclado, joystick el cursor no hace nada: escondido y libre.
 func _update_crosshair() -> void:
 	# Con el panel de ajustes abierto hace falta el cursor real para arrastrar
 	# los sliders, así que ahí no se juega ni se dibuja la mira.
@@ -1129,7 +1157,7 @@ func _update_crosshair() -> void:
 	var wanted := Input.MOUSE_MODE_VISIBLE
 	if jugando:
 		wanted = Input.MOUSE_MODE_HIDDEN
-		if Controls.aim_device == Controls.DEVICE_MOUSE:
+		if Controls.aim_device == Controls.DEVICE_MOUSE and not Controls.pad_in_use:
 			wanted = (
 				Input.MOUSE_MODE_CONFINED_HIDDEN
 				if Tuning.aim_mouse_free > 0.5
@@ -1269,10 +1297,10 @@ func _log_positions_on_tick(_delta: float, tick: int) -> void:
 
 	var report := PackedStringArray()
 	for player in _players.get_children():
-		report.append("%s=(%.1f, %.1f) hp=%d impactos=%d(hs=%d) bajas=%d arma=%s%s" % [
+		report.append("%s=(%.1f, %.1f) hp=%d impactos=%d(hs=%d) bajas=%d arma=%s inv=%d%s" % [
 			player.name, player.position.x, player.position.y,
 			player.health, player.hits_taken, player.headshots_taken, player.kills,
-			player.weapon_def()["id"],
+			player.weapon_def()["id"], player.owned,
 			" jp=%.1f" % player.jetpack_fuel if player.has_jetpack else "",
 		])
 	var ajustes := Tuning.describe_changes()
@@ -1310,7 +1338,7 @@ func _describe_health() -> String:
 func _live_bullets() -> int:
 	var count := 0
 	for node in $Projectiles.get_children():
-		if node is Bullet:
+		if node is Bullet and node.melee_range <= 0.0:
 			count += 1
 
 	return count

@@ -22,11 +22,17 @@ const FIRING_TICKS: int = 8
 ## cadencia para que el primer disparo de la partida salga sin esperar.
 const NEVER: int = -100000
 
+## Reserva que no se gasta.
+const INFINITE: int = -1
+
 ## Cargador de cada arma del catálogo.
 ##
 ## Se guarda por arma y no uno solo porque cambiar de arma no puede rellenar el
 ## cargador: si no, alternar 1-2-1 sería una recarga instantánea y gratis.
 var magazines: PackedInt32Array = PackedInt32Array()
+
+## Balas fuera del cargador, por arma. [constant INFINITE] no se descuenta nunca.
+var reserves: PackedInt32Array = PackedInt32Array()
 
 ## Último tick en que se disparó cada arma. También por arma, y por el mismo
 ## motivo: con un contador compartido, pasar al lanzacohetes y volver saltearía
@@ -55,19 +61,26 @@ var last_event_tick: int = NEVER
 ## Ajusta el estado a un catálogo de [param count] armas, conservando lo que ya
 ## había. El catálogo puede cambiar de tamaño en vivo: el servidor lo manda al
 ## entrar y el panel de debug lo relee del archivo.
-func configure(count: int, magazine_sizes: PackedInt32Array) -> void:
+##
+## Sin [param starting_reserves] las reservas son infinitas.
+func configure(
+	count: int, magazine_sizes: PackedInt32Array,
+	starting_reserves: PackedInt32Array = PackedInt32Array()
+) -> void:
 	var previous := magazines.size()
 	if previous == count:
 		return
 
 	magazines.resize(count)
 	fired_ticks.resize(count)
+	reserves.resize(count)
 
 	# Las armas que aparecen arrancan con el cargador lleno; las que ya estaban
 	# conservan el suyo.
 	for i in range(previous, count):
 		magazines[i] = magazine_sizes[i] if i < magazine_sizes.size() else 0
 		fired_ticks[i] = NEVER
+		reserves[i] = starting_reserves[i] if i < starting_reserves.size() else INFINITE
 
 	slot = clampi(slot, 0, maxi(0, count - 1))
 
@@ -80,6 +93,59 @@ func ammo() -> int:
 func set_ammo(value: int) -> void:
 	if slot >= 0 and slot < magazines.size():
 		magazines[slot] = maxi(0, value)
+
+
+## Balas de reserva del arma equipada, o [constant INFINITE].
+func reserve() -> int:
+	return reserves[slot] if slot >= 0 and slot < reserves.size() else INFINITE
+
+
+## Si no queda con qué tirar ni con qué recargar.
+func spent(def: Dictionary) -> bool:
+	return uses_ammo(def) and ammo() <= 0 and reserve() == 0
+
+
+## Un arma sin cargador —las de mano— no gasta nada.
+static func uses_ammo(def: Dictionary) -> bool:
+	return int(def["magazine_size"]) > 0
+
+
+## Todo como al empezar una partida.
+func reset(magazine_sizes: PackedInt32Array, starting_reserves: PackedInt32Array) -> void:
+	for i in magazines.size():
+		magazines[i] = magazine_sizes[i] if i < magazine_sizes.size() else 0
+		reserves[i] = starting_reserves[i] if i < starting_reserves.size() else INFINITE
+
+	state = IDLE
+	reload_ends = NEVER
+
+
+## Entra un arma nueva: cargador lleno y [param bullets] de reserva.
+func give_weapon(index: int, magazine: int, bullets: int) -> void:
+	if index < 0 or index >= magazines.size():
+		return
+
+	magazines[index] = magazine
+	if reserves[index] != INFINITE:
+		reserves[index] = maxi(0, bullets)
+
+
+## Suma balas a la reserva de un arma que ya se tiene, hasta [param limit].
+func add_reserve(index: int, bullets: int, limit: int) -> void:
+	if index < 0 or index >= reserves.size() or reserves[index] == INFINITE:
+		return
+
+	reserves[index] = mini(maxi(limit, reserves[index]), reserves[index] + bullets)
+
+
+## Pasa hasta [param wanted] balas de la reserva al cargador.
+func _load_rounds(wanted: int) -> void:
+	var taken := wanted
+	if reserve() != INFINITE:
+		taken = mini(wanted, reserve())
+		reserves[slot] -= taken
+
+	set_ammo(ammo() + taken)
 
 
 ## Si una recarga en curso se puede cortar disparando.
@@ -135,7 +201,7 @@ func can_fire(tick: int, def: Dictionary) -> bool:
 	if state == RELOADING and not interruptible(def):
 		return false
 
-	if ammo() <= 0:
+	if uses_ammo(def) and ammo() <= 0:
 		return false
 
 	return tick - _fired_tick() >= int(def["cooldown_ticks"])
@@ -143,7 +209,7 @@ func can_fire(tick: int, def: Dictionary) -> bool:
 
 ## Descuenta la bala y arranca el enfriamiento. Se llama **después** de que el
 ## disparo se dio por bueno, nunca antes.
-func note_fire(tick: int, _def: Dictionary) -> void:
+func note_fire(tick: int, def: Dictionary) -> void:
 	# Disparar corta la recarga en el acto. Lo que ya entró se queda —cada bala se
 	# acredita al entrar— así que cortar no pierde nada, y tener que esperar a que
 	# terminara de llenarse para poder tirar es justo lo que se quiere evitar.
@@ -151,7 +217,8 @@ func note_fire(tick: int, _def: Dictionary) -> void:
 	if state == RELOADING:
 		reload_ends = NEVER
 
-	set_ammo(ammo() - 1)
+	if uses_ammo(def):
+		set_ammo(ammo() - 1)
 	_set_fired_tick(tick)
 	state = FIRING
 	last_event_tick = maxi(last_event_tick, tick)
@@ -159,16 +226,17 @@ func note_fire(tick: int, _def: Dictionary) -> void:
 
 ## Pedido de recarga. Devuelve si arrancó algo.
 ##
-## Tres casos que no hacen nada, y son intencionales:
+## Cuatro casos que no hacen nada, y son intencionales:
 ##   - ya se está recargando (apretar R en loop no reinicia el temporizador);
 ##   - el cargador está lleno;
+##   - no queda reserva;
 ##   - el arma no tiene cargador (magazine_size 0).
 func request_reload(tick: int, def: Dictionary) -> bool:
 	if state == RELOADING:
 		return false
 
 	var size := int(def["magazine_size"])
-	if size <= 0 or ammo() >= size:
+	if size <= 0 or ammo() >= size or reserve() == 0:
 		return false
 
 	state = RELOADING
@@ -200,24 +268,25 @@ func advance(tick: int, def: Dictionary) -> void:
 		if per_shell:
 			# Bala por bala: entra una y, si falta, se agenda la siguiente. Es lo
 			# que permite cortar la recarga a la mitad y quedarse con lo cargado.
-			set_ammo(mini(size, ammo() + 1))
-			if ammo() >= size:
+			_load_rounds(mini(1, size - ammo()))
+			if ammo() >= size or reserve() == 0:
 				state = IDLE
 				reload_ends = NEVER
 			else:
 				reload_ends += step
 		else:
-			set_ammo(size)
+			_load_rounds(maxi(0, size - ammo()))
 			state = IDLE
 			reload_ends = NEVER
 
 
-## Deja todos los cargadores llenos y el arma lista. Es lo que pasa al
-## reaparecer: nadie vuelve a la partida con el cargador por la mitad y teniendo
-## que recargar antes de poder defenderse.
+## Deja lista el arma de quien reaparece, y llenos **solo** los cargadores de reserva
+## infinita. Nadie vuelve sin poder defenderse, pero morir no puede ser una forma de
+## conseguir munición: lo que había en las demás es lo que hay.
 func refill(magazine_sizes: PackedInt32Array) -> void:
 	for i in magazines.size():
-		magazines[i] = magazine_sizes[i] if i < magazine_sizes.size() else 0
+		if reserves[i] == INFINITE:
+			magazines[i] = magazine_sizes[i] if i < magazine_sizes.size() else 0
 
 	state = IDLE
 	reload_ends = NEVER

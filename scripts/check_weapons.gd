@@ -47,14 +47,17 @@ func _process(_delta: float) -> bool:
 
 # ---------------------------------------------------------------------------
 
-## El catálogo de fábrica tiene que traer las cinco armas en el orden de las
-## teclas, y todas tienen que tener todos los campos: un campo faltante se
+## El catálogo de fábrica tiene que traer las armas en orden —el índice viaja por la
+## red—, y todas tienen que tener todos los campos: un campo faltante se
 ## manifiesta como un error de índice recién al disparar.
 func _check_catalog() -> void:
 	print("Catálogo:")
 
 	var weapons := Catalog.new()
-	var expected := ["pistola", "smg", "escopeta", "rifle", "rocket"]
+	var expected := [
+		"pistola", "smg", "escopeta", "rifle", "rocket",
+		"hacha", "motosierra", "cuchilla", "katana",
+	]
 
 	_check(weapons.count() == expected.size(),
 		"el catálogo trae %d armas" % expected.size())
@@ -62,7 +65,9 @@ func _check_catalog() -> void:
 	for i in expected.size():
 		var def := weapons.get_def(i)
 		_check(def["id"] == expected[i],
-			"la tecla %d equipa %s" % [i + 1, expected[i]])
+			"el arma %d es %s" % [i, expected[i]])
+		_check(weapons.slot_of(i) == mini(i + 1, 6),
+			"%s está en la tecla %d" % [expected[i], mini(i + 1, 6)])
 
 		for field in Catalog.FIELDS:
 			if not def.has(field):
@@ -70,7 +75,7 @@ func _check_catalog() -> void:
 
 	# Las cadencias pedidas, en RPM. A 60 Hz, RPM = 3600 / cooldown_ticks.
 	var rpm := {"pistola": 300, "smg": 900, "escopeta": 70, "rifle": 500, "rocket": 40}
-	for i in expected.size():
+	for i in rpm.size():
 		var def := weapons.get_def(i)
 		var actual := 3600.0 / float(def["cooldown_ticks"])
 		var wanted: float = rpm[def["id"]]

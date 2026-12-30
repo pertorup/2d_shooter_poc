@@ -230,7 +230,7 @@ entonces el tirador ya cambió de dirección.
 
 ## Armas: cargador, recarga y retroceso
 
-Seis slots (teclas 1 a 6), cinco armas cargadas y el sexto libre. El arma en sí
+Seis teclas y nueve armas; las de mano comparten el 6 (campo `slot`). El arma en sí
 no es una escena: es una entrada de datos en el catálogo de `weapons.gd`, que el
 archivo de configuración puede pisar **sin recompilar**. Ver ahí por qué no es un
 `PackedScene` por arma.
@@ -846,6 +846,7 @@ El juego no busca nodos sueltos por la escena: le pregunta al nivel.
 |---|---|
 | `spawn_points()` | `Game.pick_spawn_point`, al entrar y al reaparecer |
 | `pickup_points()` | `Game._tick_pickups`, para sortear dónde sale un jetpack |
+| `chest_points()` | `LootWorld`, un cofre fijo por punto |
 | `ladders()` | `Player._collect_ladders` |
 
 Cada uno lee los hijos de un contenedor del nivel: `SpawnPoints`, `PickupPoints`
@@ -1184,8 +1185,38 @@ simulación es común a todas las máquinas, así que cada una saca la misma cue
 sin que haya que ir actualizándola por red, y el número que se ve es exactamente
 el que está usando el servidor para decidir.
 
-Al volver, los cargadores se llenan solos. Lo hace cada máquina al ver la
+Al volver se llena la pistola; el resto conserva las balas que tenía. Lo hace cada máquina al ver la
 transición de `dead`, sin un mensaje aparte.
+
+---
+
+## Botín: cofres, inventario y armas robadas
+
+Está en `scripts/botin/`. `LootWorld` (nodo `Loot` de `main.tscn`) maneja todo; el
+resto dibuja. Lo comprueba `check_loot.gd`.
+
+**Qué armas tiene cada uno es `Player.owned`**, un bit por índice del catálogo, en el
+estado sincronizado. `equip()` rechaza las que no están, así que un cliente tocado no
+se equipa nada. La munición vive en `WeaponState` (`magazines` y `reserves`) y la
+calcula cada máquina.
+
+**Las entregas viajan como suma y no como total.** El servidor va un viaje atrasado:
+su total no incluye lo que el dueño acaba de disparar, y pisarlo le devolvería balas.
+Una suma se puede aplicar en cualquier momento. `_sync_weapon` corrige cargador y
+reserva juntos, porque corregir uno solo inventa balas.
+
+**El avance de abrir no viaja.** `interact` es un input más, replicado a todos, y cada
+máquina cuenta los ticks. El círculo se llena sin esperar al servidor, que es el
+único que abre y sortea.
+
+**Robar tiene dos tiempos.** El que agarra recibe el arma en el momento; el dueño la
+pierde al revivir (`stolen_weapon`), y se le avisa mientras espera. Si nadie la
+agarró, `retire_drop` la saca del piso en ese mismo tick.
+
+**Un golpe es un proyectil que no vuela.** Pasa por `NetworkWeapon2D` como un disparo
+y así hereda predicción, validación y compensación de lag. En su primer tick el
+servidor resuelve un arco contra los hitboxes rebobinados, sin atravesar paredes.
+Queda un segundo más, invisible, porque netfox lo busca al reconciliar.
 
 ---
 

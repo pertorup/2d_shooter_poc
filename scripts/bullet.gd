@@ -26,6 +26,14 @@ var explosion_damage: int = 0
 ## Con cuántos perdigones salió este disparo. Solo decide qué muerte se ve.
 var pellets: int = 1
 
+## Un golpe de arma de mano: en vez de volar, pega una vez en un arco y se termina.
+##
+## [b]Viaja como un disparo a propósito.[/b] Así hereda la predicción, la validación del
+## servidor y la compensación de lag sin una segunda versión de las tres. Rango 0 es un
+## proyectil normal.
+var melee_range: float = 0.0
+var melee_arc: float = 0.0
+
 const Blast := preload("res://scripts/blast.gd")
 const Muerte := preload("res://scripts/gore/muerte.gd")
 
@@ -92,6 +100,8 @@ func _ready() -> void:
 	lifetime_ticks = Weapons.lifetime_ticks(speed, max_range, NetworkTime.ticktime)
 
 	NetworkTime.on_tick.connect(simulate_tick)
+	if melee_range > 0.0:
+		_visual.hide()
 
 	# El offset se aplica en coordenadas globales, así que hay que sacarle la
 	# rotación de la bala: el nodo Visual cuelga de una bala que está girada
@@ -186,6 +196,10 @@ func simulate_tick(delta: float, _tick: int) -> void:
 	if _exploded or is_queued_for_deletion():
 		return
 
+	if melee_range > 0.0:
+		_simulate_strike()
+		return
+
 	# La dirección es el eje X propio, así que alcanza con sincronizar la
 	# transform para que todos los peers la manden al mismo lado.
 	var from := global_position
@@ -215,6 +229,71 @@ func simulate_tick(delta: float, _tick: int) -> void:
 	elif _age_ticks >= lifetime_ticks:
 		_note_death("vejez")
 		queue_free()
+
+
+## Ticks que un golpe ya dado sigue existiendo, sin verse ni hacer nada. netfox busca el
+## proyectil del que predijo cuando contesta el servidor, y avisa si ya no está.
+const STRIKE_LINGER_TICKS: int = 60
+
+## A esta distancia el arco no importa: están encimados.
+const POINT_BLANK: float = 14.0
+
+
+func _simulate_strike() -> void:
+	_age_ticks += 1
+	if _age_ticks > 1:
+		if _age_ticks > STRIKE_LINGER_TICKS or multiplayer.is_server():
+			queue_free()
+		return
+
+	var aim := global_transform.x
+	if Presentation.enabled():
+		var wall := _cast_world(global_position, global_position + aim * melee_range)
+		if not wall.is_empty() and wall.get("normal", Vector2.ZERO) != Vector2.ZERO:
+			var at := global_position
+			global_position = wall["position"]
+			_play_impact(wall)
+			global_position = at
+
+	if multiplayer.is_server():
+		_strike(aim)
+
+
+## A quién alcanza el golpe, contra el mundo que veía el que pegó. Puede ser a varios.
+func _strike(aim: Vector2) -> void:
+	for node in get_tree().current_scene.get_node("Players").get_children():
+		var player := node as Player
+		if player == null or player == shooter or player.dead or player.is_queued_for_deletion():
+			continue
+
+		var rect := player.hitbox_at_tick(compensation_tick)
+		var touched := strike_point(global_position, aim, melee_range, melee_arc, rect)
+		if touched == Vector2.INF or not _cast_world(global_position, touched).is_empty():
+			continue
+
+		player.take_damage(damage, shooter, false, {
+			"kind": Muerte.CORTE,
+			"offset": touched - player.position_at_tick(compensation_tick),
+			"direction": aim,
+		})
+
+
+## El punto de [param rect] donde pega un golpe dado desde [param from], o INF si no llega.
+static func strike_point(from: Vector2, aim: Vector2, reach: float, arc: float, rect: Rect2) -> Vector2:
+	var nearest := from.clamp(rect.position, rect.end)
+	var distance := from.distance_to(nearest)
+	if distance > reach:
+		return Vector2.INF
+	if distance <= POINT_BLANK:
+		return nearest
+
+	# Contra lo más cercano y contra el centro: apuntándole al pecho a alguien parado al
+	# lado y más arriba, uno de los dos puede caer afuera del arco.
+	for point: Vector2 in [nearest, rect.get_center()]:
+		if absf(aim.angle_to(point - from)) <= arc * 0.5:
+			return nearest
+
+	return Vector2.INF
 
 
 ## Fracción del alcance a partir de la cual la bala empieza a apagarse.

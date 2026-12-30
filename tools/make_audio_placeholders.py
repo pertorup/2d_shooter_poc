@@ -306,3 +306,64 @@ for i, name in enumerate(MATERIALS):
     path, dur = write(STEP_DIR, name, STEPS[name](),
                       STEP_LEVELS[name], STEP_DRIVE[name])
     print("  %-14s %5.0f ms  %6d bytes" % (name, dur * 1000, os.path.getsize(path)))
+
+# ---------------------------------------------------------------------------
+# Armas de mano y botin
+#
+# Un golpe es aire que se corta: ruido que crece y se va, mas grave cuanto mas pesa
+# el arma. Lo que diferencia al filo fino es el anillo de metal.
+def motor(duration, hz):
+    """Motosierra: dientes de sierra con el paso del motor encima."""
+    out = []
+    n = int(SR * duration)
+    for i in range(n):
+        t = i / SR
+        f = hz * (1.0 + 0.10 * math.sin(TAU_ * 21.0 * t))
+        v = ((t * f) % 1.0) * 2.0 - 1.0
+        v += 0.6 * (((t * f * 2.51) % 1.0) * 2.0 - 1.0)
+        out.append(v * (0.75 + 0.25 * random.random()))
+    return out
+
+TAU_ = 2.0 * math.pi
+SHOT_DIR = os.path.join(os.path.dirname(RELOAD_DIR), "shot")
+LOOT_DIR = os.path.join(os.path.dirname(RELOAD_DIR), "loot")
+
+MELEE = {
+    "hacha_fire": lambda: mix(
+        gain(swell(noise(0.26, 9.0, lp=1500.0, hp=160.0, curve=0.8), 0.07), 1.0),
+        place(gain(thunk(110.0, 0.14, 24.0), 0.5), 0.07),
+    ),
+    "cuchilla_fire": lambda: mix(
+        gain(swell(noise(0.16, 16.0, lp=3200.0, hp=450.0, curve=0.8), 0.04), 1.0),
+        place(gain(metal([1900.0, 2840.0], 0.12, 34.0), 0.22), 0.03),
+    ),
+    "katana_fire": lambda: mix(
+        gain(swell(noise(0.22, 12.0, lp=6500.0, hp=1100.0, curve=0.8), 0.06), 1.0),
+        place(gain(metal([3100.0, 4650.0, 6200.0], 0.3, 14.0), 0.2), 0.02),
+    ),
+    "motosierra_fire": lambda: mix(
+        gain(motor(0.17, 98.0), 0.8),
+        gain(noise(0.17, 6.0, lp=5000.0, hp=700.0), 0.35),
+    ),
+}
+LOOT = {
+    # Traba, tapa que sube, y un acorde corto: hay premio.
+    "abrir": lambda: mix(
+        gain(noise(0.05, 45.0, hp=1500.0), 0.9),
+        place(gain(thunk(120.0, 0.22, 16.0), 1.0), 0.05),
+        place(gain(swell(noise(0.2, 11.0, lp=1800.0, hp=250.0), 0.08), 0.5), 0.06),
+        place(gain(metal([784.0, 1175.0, 1568.0], 0.6, 6.0), 0.4), 0.16),
+    ),
+    "agarrar": lambda: mix(
+        gain(noise(0.05, 50.0, lp=4000.0, hp=500.0), 0.8),
+        gain(metal([988.0, 1480.0], 0.3, 12.0), 0.5),
+        place(gain(metal([1318.0, 1976.0], 0.35, 10.0), 0.4), 0.07),
+    ),
+}
+
+for folder, bank, level in ((SHOT_DIR, MELEE, -13.0), (LOOT_DIR, LOOT, -13.0)):
+    print(folder)
+    for i, (name, recipe) in enumerate(sorted(bank.items())):
+        random.seed(9000 + i)
+        path, dur = write(folder, name, recipe(), level, 2.0)
+        print("  %-16s %5.0f ms  %6d bytes" % (name, dur * 1000, os.path.getsize(path)))

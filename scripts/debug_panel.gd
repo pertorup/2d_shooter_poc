@@ -224,7 +224,7 @@ func _build_gore(column: VBoxContainer) -> void:
 ## movimiento seguirían moviéndose entre botones en vez de mover al personaje.
 func _build_controls(column: VBoxContainer) -> void:
 	var title := Label.new()
-	title.text = "Tecla del jetpack (solo esta máquina)"
+	title.text = "Teclas (solo esta máquina)"
 	column.add_child(title)
 
 	if SHOW_SCHEMES:
@@ -278,6 +278,18 @@ func _build_controls(column: VBoxContainer) -> void:
 		button.pressed.connect(func() -> void: _on_scheme(index))
 		presets.add_child(button)
 		_scheme_buttons.append(button)
+
+	var pad := Label.new()
+	pad.add_theme_font_size_override("font_size", 11)
+	pad.modulate = Color(1, 1, 1, 0.7)
+	pad.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pad.custom_minimum_size.x = ROW_MIN_WIDTH
+	pad.text = (
+		"Joystick (Xbox): palancas mover y apuntar · RT disparar · LT jetpack · A saltar"
+		+ " · B agacharse · X recargar · Y abrir cofre · LB/RB cambiar de arma"
+		+ " · cruceta arriba pistola, abajo armas de mano"
+	)
+	column.add_child(pad)
 
 	_controls_note = Label.new()
 	_controls_note.add_theme_font_size_override("font_size", 11)

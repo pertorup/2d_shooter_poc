@@ -11,10 +11,8 @@ extends RichTextLabel
 ## de reojo mientras se vuela y se dispara — por eso el cargador tampoco se cuenta
 ## acá con caracteres, sino con celdas de color (ver [method _ammo_bar]).
 ##
-## [b]La reserva es infinita a propósito.[/b] En esta etapa hay cargador, hay que
-## recargar y quedarse en seco cuesta, pero no hay que administrar munición: eso
-## necesita pickups, y todavía no es lo que se está probando. El "∞" está para que
-## se lea como una decisión y no como un contador roto.
+## Al lado del cargador va la reserva. La de la pistola es infinita y se muestra como "∞",
+## para que se lea como una decisión y no como un contador roto.
 
 ## Debug del arma (F2): estado, cadencia y retroceso en números.
 ##
@@ -72,15 +70,25 @@ func _process(_delta: float) -> void:
 	var lines := PackedStringArray()
 
 	lines.append("[b]%s[/b]   %s" % [
-		String(info["name"]).to_upper(), _slot_strip(player.weapon_index)
+		String(info["name"]).to_upper(), _slot_strip(player)
 	])
-	lines.append("[font_size=40]%d[/font_size] / ∞" % int(info["ammo"]))
-	lines.append(_ammo_bar(int(info["ammo"]), int(info["magazine"]), info["reloading"]))
+	var reserve := int(info["reserve"])
+	if info["melee"]:
+		lines.append("[font_size=40]∞[/font_size]")
+		lines.append("[color=#8a8a95]CUERPO A CUERPO[/color]")
+	else:
+		lines.append("[font_size=40]%d[/font_size] / %s" % [
+			int(info["ammo"]), "∞" if reserve < 0 else str(reserve),
+		])
+		lines.append(_ammo_bar(int(info["ammo"]), int(info["magazine"]), info["reloading"]))
 
-	if info["reloading"]:
+	if info["melee"]:
+		pass
+	elif info["reloading"]:
 		lines.append("[color=#ffd166]RECARGANDO[/color]")
 	elif int(info["ammo"]) <= 0:
-		lines.append("[color=#ff7b6b]SIN BALAS — R para recargar[/color]")
+		# El aviso es el cargador encendido sobre el personaje: ver reload_prompt.gd.
+		lines.append("")
 	else:
 		lines.append(_reload_cost(info))
 
@@ -92,18 +100,17 @@ func _process(_delta: float) -> void:
 	text = "[right]%s[/right]" % "\n".join(lines)
 
 
-## Los seis slots, con el activo marcado. Los que el catálogo no llena se
-## muestran igual y en gris: el hueco es información —es el arma que todavía no
-## existe— y verlo evita la duda de si la tecla no anduvo.
-func _slot_strip(active: int) -> String:
+## Las seis teclas: marcada la activa, clara la que tiene un arma y casi apagada la que
+## todavía no. El hueco es información: es lo que falta conseguir.
+func _slot_strip(player: Player) -> String:
 	var parts := PackedStringArray()
-	for i in 6:
-		if i >= Weapons.count():
-			parts.append("[color=#4a4a52]%d[/color]" % (i + 1))
-		elif i == active:
-			parts.append("[color=#ffd166][b]%d[/b][/color]" % (i + 1))
+	for slot in range(1, 7):
+		if slot == Weapons.slot_of(player.weapon_index):
+			parts.append("[color=#ffd166][b]%d[/b][/color]" % slot)
+		elif Weapons.pick_for_slot(slot, player.owned, player.weapon_index) >= 0:
+			parts.append("[color=#d8d8e0]%d[/color]" % slot)
 		else:
-			parts.append("[color=#8a8a95]%d[/color]" % (i + 1))
+			parts.append("[color=#4a4a52]%d[/color]" % slot)
 
 	return " ".join(parts)
 
@@ -166,19 +173,19 @@ func _ammo_bar(ammo: int, magazine: int, reloading: bool) -> String:
 ## seco** enseña la misma cosa por contraste y sin decir una palabra.
 ##
 ## Se muestra solo cuando recargar tiene sentido: con el cargador lleno no aparece
-## —apretar R no haría nada— y en seco el lugar lo ocupa el aviso de sin balas, que
-## ahí es más urgente. Las armas que no distinguen muestran su único número, que
+## —apretar R no haría nada— y en seco avisa el cargador encendido sobre el
+## personaje, que ahí es más urgente. Las armas que no distinguen muestran su único número, que
 ## sigue siendo información: cuánto vas a estar sin poder disparar.
 func _reload_cost(info: Dictionary) -> String:
-	if int(info["ammo"]) >= int(info["magazine"]):
+	if int(info["ammo"]) >= int(info["magazine"]) or int(info["reserve"]) == 0:
 		return ""
 
 	var seconds := float(info["reload_stage_ticks"]) / 60.0
 	var suffix := " por bala" if info["reload_per_shell"] else ""
 	var color := "#7fe08a" if info["reload_tactical"] else "#8a8a95"
 
-	return "[color=%s][font_size=10]R · %.2f s%s[/font_size][/color]" % [
-		color, seconds, suffix,
+	return "[color=%s][font_size=10]%s · %.2f s%s[/font_size][/color]" % [
+		color, Controls.hint("reload")["name"], seconds, suffix,
 	]
 
 

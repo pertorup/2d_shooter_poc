@@ -120,7 +120,7 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--no-lag-comp"):
 		lag_compensation = false
 
-	state.configure(Weapons.count(), Weapons.magazine_sizes())
+	state.configure(Weapons.count(), Weapons.magazine_sizes(), Weapons.starting_reserves())
 
 
 ## Deja el tick del disparo escrito **antes** de que netfox llame a `_spawn()`.
@@ -163,7 +163,7 @@ func advance_state(tick: int) -> void:
 	# por jugador y por tick: con la partida llena son 600 asignaciones por
 	# segundo tiradas a la basura, en una máquina que ya va justa de CPU.
 	if state.magazines.size() != Weapons.count():
-		state.configure(Weapons.count(), Weapons.magazine_sizes())
+		state.configure(Weapons.count(), Weapons.magazine_sizes(), Weapons.starting_reserves())
 
 	var def := _player.weapon_def()
 	var was_reloading := state.state == WeaponState.RELOADING
@@ -241,7 +241,48 @@ func request_reload(tick: int, wanted: bool) -> void:
 		reload_started.emit(def, tick)
 
 
-## El personaje volvió a la vida: todos los cargadores llenos y sin retroceso
+## Deja solo lo del comienzo de la partida. Corre en todas las máquinas.
+func reset_inventory() -> void:
+	state.reset(Weapons.magazine_sizes(), Weapons.starting_reserves())
+
+
+## Entra un arma, o munición de una que ya estaba. Lo decide el servidor y lo aplican
+## todos: la recarga de un rival también depende de cuánta reserva le queda.
+##
+## [b]Viaja lo que se suma y no el total.[/b] El servidor va un viaje atrasado, así que
+## su total no incluye las balas que el dueño acaba de tirar; una suma se puede aplicar
+## en cualquier momento y las dos cuentas siguen coincidiendo.
+@rpc("authority", "call_local", "reliable")
+func grant(index: int, fresh: bool, silent: bool) -> void:
+	var def := Weapons.get_def(index)
+	var bullets := int(def["ammo_pickup"])
+	var limit := int(def["ammo_max"])
+	if fresh:
+		state.give_weapon(index, int(def["magazine_size"]), bullets)
+	else:
+		var before := state.reserves[index]
+		state.add_reserve(index, bullets, limit)
+		bullets = state.reserves[index] - before
+
+	if not silent and _player.is_local_player():
+		var loot: Node = get_tree().current_scene.get("loot")
+		if loot != null:
+			loot.tell(index, fresh, bullets)
+
+
+## Le pasa a [param peer], que recién entra, la munición de este personaje.
+func push_inventory(peer: int) -> void:
+	_adopt_inventory.rpc_id(peer, state.magazines, state.reserves)
+
+
+@rpc("authority", "reliable")
+func _adopt_inventory(magazines: PackedInt32Array, reserves: PackedInt32Array) -> void:
+	if magazines.size() == state.magazines.size():
+		state.magazines = magazines
+		state.reserves = reserves
+
+
+## El personaje volvió a la vida: la pistola llena, el resto como estaba, y sin retroceso
 ## acumulado. Corre en todas las máquinas, disparado por el estado sincronizado,
 ## así que el servidor y el cliente llegan a lo mismo sin mandarse nada.
 func on_respawn() -> void:
@@ -338,7 +379,7 @@ func reload_last_stage() -> bool:
 	if not def["reload_per_shell"]:
 		return true
 
-	return state.ammo() + 1 >= int(def["magazine_size"])
+	return state.ammo() + 1 >= int(def["magazine_size"]) or state.reserve() == 1
 
 
 ## Si esta recarga arrancó con el cargador vacío. Es lo que decide si la animación
@@ -365,6 +406,8 @@ func hud_state() -> Dictionary:
 	return {
 		"name": def["name"],
 		"ammo": state.ammo(),
+		"reserve": state.reserve(),
+		"melee": def["melee"],
 		"bloom": bloom_degrees(),
 		"bloom_max": float(def["bloom_max"]),
 		"cone": cone_degrees(),
@@ -482,6 +525,9 @@ func _make_projectile(def: Dictionary, tick: int, index: int, recoil: float, blo
 	bullet.pellets = int(def["pellets"])
 	bullet.explosion_radius = def["explosion_radius"]
 	bullet.explosion_damage = int(def["explosion_damage"])
+	if def["melee"]:
+		bullet.melee_range = def["melee_range"]
+		bullet.melee_arc = deg_to_rad(def["melee_arc_degrees"])
 
 	# La dirección sale del historial del tick en que se apretó, no del aim
 	# actual: el servidor resuelve este disparo varios ticks más tarde, y para
@@ -497,7 +543,11 @@ func _make_projectile(def: Dictionary, tick: int, index: int, recoil: float, blo
 	# El origen queda en la posición actual del arma, no en la histórica: se
 	# probó sacarlo de position_at_tick() y los rechazos subieron de 2 a 65 por
 	# corrida. distance_threshold ya está para tolerar esta diferencia.
-	bullet.global_position = _muzzle_origin(direction, float(def["muzzle_offset"]))
+	# Un golpe no sale de la punta del arma sino del cuerpo.
+	bullet.global_position = (
+		global_position if def["melee"]
+		else _muzzle_origin(direction, float(def["muzzle_offset"]))
+	)
 
 	# La bala nace en la posición simulada —es la que vale para resolver
 	# impactos— pero se **dibuja** con el mismo desfasaje que el tirador, así
@@ -731,7 +781,7 @@ func _push_sync(tick: int) -> void:
 	_sync_weapon.rpc_id(
 		owner_peer, state.slot, state.ammo(), state.state, state.last_event_tick,
 		_recoil.amount_at(tick, def), tick,
-		_bloom.amount_at(tick, def, NetworkTime.ticktime), _bloom.burst()
+		_bloom.amount_at(tick, def, NetworkTime.ticktime), _bloom.burst(), state.reserve()
 	)
 
 
@@ -750,7 +800,7 @@ func _push_sync(tick: int) -> void:
 @rpc("authority", "reliable")
 func _sync_weapon(
 	slot: int, ammo: int, weapon_state: int, last_event: int,
-	recoil: float, recoil_tick: int, bloom: float, burst: int
+	recoil: float, recoil_tick: int, bloom: float, burst: int, reserve: int
 ) -> void:
 	if slot != state.slot or last_event != state.last_event_tick:
 		return
@@ -773,10 +823,12 @@ func _sync_weapon(
 	# regalo cada vez.
 	_bloom.adopt(bloom, burst, recoil_tick)
 
-	if ammo == state.ammo() and weapon_state == state.state:
+	if ammo == state.ammo() and weapon_state == state.state and reserve == state.reserve():
 		return
 
+	# Cargador y reserva van siempre juntos: corregir uno solo inventaría balas.
 	state.set_ammo(ammo)
+	state.reserves[slot] = reserve
 	state.state = weapon_state
 	if weapon_state != WeaponState.RELOADING:
 		state.reload_ends = WeaponState.NEVER
