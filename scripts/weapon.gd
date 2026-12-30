@@ -204,6 +204,11 @@ func try_fire(held: bool) -> void:
 	var pressed := held and not _shoot_was_held
 	_shoot_was_held = held
 
+	# Curándose no hay arma. Un click hecho en el medio tampoco queda guardado.
+	if _player.is_healing():
+		_trigger_tick = WeaponState.NEVER
+		return
+
 	if def["automatic"]:
 		if held:
 			fire()
@@ -474,6 +479,9 @@ func _can_peer_use(peer_id: int) -> bool:
 ## Se compara contra dónde estaba el jugador **en el tick del disparo**, no dónde
 ## está ahora: el pedido tarda un viaje en llegar y para entonces ya se movió.
 func _is_reconcilable(_projectile: Node2D, request_data: Dictionary, _local_data: Dictionary) -> bool:
+	if _player.was_healing_at(get_fired_tick()):
+		return false
+
 	var claimed: Vector2 = (request_data["global_transform"] as Transform2D).origin
 	var was_at := _player.position_at_tick(get_fired_tick())
 	var barrel := float(_player.weapon_def()["muzzle_offset"])

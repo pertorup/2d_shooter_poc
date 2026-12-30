@@ -302,12 +302,16 @@ func select(new_slot: int, tick: int) -> void:
 	if new_slot == slot:
 		return
 
+	cancel_reload()
+	slot = new_slot
+	last_event_tick = maxi(last_event_tick, tick)
+
+
+## Corta la recarga en curso. Las balas que ya entraron, quedan.
+func cancel_reload() -> void:
 	if state == RELOADING:
 		state = IDLE
 		reload_ends = NEVER
-
-	slot = new_slot
-	last_event_tick = maxi(last_event_tick, tick)
 
 
 ## Fracción de la etapa de recarga que ya pasó, en [0, 1]. Para la barra del HUD.

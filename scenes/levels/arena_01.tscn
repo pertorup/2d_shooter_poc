@@ -518,3 +518,14 @@ position = Vector2(2270, 848)
 
 [node name="Platform15" type="Marker2D" parent="ChestPoints"]
 position = Vector2(2840, 688)
+
+[node name="MachinePoints" type="Node2D" parent="."]
+
+[node name="Platform1" type="Marker2D" parent="MachinePoints"]
+position = Vector2(250, 988)
+
+[node name="SueloCentro" type="Marker2D" parent="MachinePoints"]
+position = Vector2(1280, 1140)
+
+[node name="Platform14" type="Marker2D" parent="MachinePoints"]
+position = Vector2(3190, 863)

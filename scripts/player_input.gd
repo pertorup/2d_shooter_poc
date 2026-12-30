@@ -75,6 +75,12 @@ var reload: bool = false
 ## cuenta en ticks en todas las máquinas: ver loot_world.gd.
 var interact: bool = false
 
+## Qué curación se está aplicando, sostenida: una de [Curas], o 0. Es un pedido: si se
+## puede o no lo decide `Player._resolve_heal`.
+var heal: int = Curas.NONE
+
+const Curas := preload("res://scripts/botin/curas.gd")
+
 ## Un salto apretado entre dos ticks se guarda acá para no perderse.
 var _jump_buffer: bool = false
 
@@ -187,6 +193,10 @@ func _gather() -> void:
 	shoot = Input.is_action_pressed("shoot")
 	reload = Input.is_action_pressed("reload")
 	interact = Input.is_action_pressed("interact")
+	heal = Curas.NONE
+	for kind in Curas.KINDS:
+		if Input.is_action_pressed(Curas.ACTIONS[kind]):
+			heal = kind
 
 
 ## Pone el componente de apuntado al día con lo elegido en el panel.
@@ -458,7 +468,8 @@ func _gather_simulated() -> void:
 	_drop_empty_weapon()
 
 	var target := _current_target()
-	if _go_loot(target):
+	heal = _wanted_heal(target)
+	if heal == Curas.NONE and _go_loot(target):
 		return
 	if target == null:
 		_wander()
@@ -490,7 +501,27 @@ func _gather_simulated() -> void:
 		and distance < reach
 		and _tracking_ticks > REACTION_TICKS
 		and _in_burst()
+		and heal == Curas.NONE
 	)
+
+
+## Debajo de qué fracción de la vida un bot se cura con cada cosa.
+const HEAL_BELOW: Dictionary = {Curas.MEDKIT: 0.4, Curas.SYRINGE: 0.65}
+
+
+## Con qué se cura ahora. Lo que empieza lo termina, y solo empieza sin nadie cerca.
+func _wanted_heal(target: Node2D) -> int:
+	if _player.heal_kind != Curas.NONE:
+		# Al terminar suelta la tecla un tick: sin eso no puede empezar otra.
+		return _player.heal_kind if _player.is_healing() else Curas.NONE
+	if target != null and target.global_position.distance_to(_player.global_position) < LOOT_DANGER:
+		return Curas.NONE
+
+	for kind: int in HEAL_BELOW:
+		if _player.heal_count(kind) > 0 and _player.health < Tuning.max_health * HEAL_BELOW[kind]:
+			return kind
+
+	return Curas.NONE
 
 
 ## Desde cuánto va a buscar un cofre, y con qué rival cerca ni lo piensa.
@@ -498,7 +529,7 @@ const LOOT_REACH: float = 420.0
 const LOOT_DANGER: float = 300.0
 
 
-## Va al cofre que tiene a mano y lo abre. Devuelve si está en eso.
+## Va al cofre o a la máquina que tiene a mano y mantiene la tecla. Devuelve si está en eso.
 func _go_loot(target: Node2D) -> bool:
 	interact = false
 	var loot: Node = get_tree().current_scene.get("loot")
@@ -507,11 +538,11 @@ func _go_loot(target: Node2D) -> bool:
 	if target != null and target.global_position.distance_to(_player.global_position) < LOOT_DANGER:
 		return false
 
-	var chest: Node2D = loot.chest_nearby(_player.position, LOOT_REACH)
-	if chest == null:
+	var goal: Node2D = loot.goal_nearby(_player, LOOT_REACH)
+	if goal == null:
 		return false
 
-	var away: float = chest.global_position.x - _player.position.x
+	var away: float = goal.global_position.x - _player.position.x
 	shoot = false
 	crouch = false
 	jump = false

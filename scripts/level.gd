@@ -32,6 +32,7 @@ extends Node2D
 ##     SpawnPoints     Marker2D, uno por punto de aparición, en orden
 ##     PickupPoints    Marker2D, uno por punto donde puede salir un objeto
 ##     ChestPoints     Marker2D, uno por cofre, apoyado sobre el piso
+##     MachinePoints   Marker2D, uno por máquina de inyecciones, también en el piso
 ##
 ## Faltar un contenedor no es un error: un mapa sin escaleras simplemente no
 ## tiene `Ladders`. Faltar los puntos de aparición sí, y lo avisa en el editor.
@@ -56,6 +57,7 @@ extends Node2D
 const SPAWNS_NODE: StringName = &"SpawnPoints"
 const PICKUPS_NODE: StringName = &"PickupPoints"
 const CHESTS_NODE: StringName = &"ChestPoints"
+const MACHINES_NODE: StringName = &"MachinePoints"
 const LADDERS_NODE: StringName = &"Ladders"
 const LIGHTS_NODE: StringName = &"Lights"
 
@@ -113,6 +115,11 @@ func pickup_points() -> Array[Vector2]:
 ## buscar uno tiene que ser una decisión y no un hallazgo. El punto es la base.
 func chest_points() -> Array[Vector2]:
 	return _points(CHESTS_NODE)
+
+
+## Dónde hay una máquina de inyecciones. Fijas, por lo mismo que los cofres.
+func machine_points() -> Array[Vector2]:
+	return _points(MACHINES_NODE)
 
 
 ## Las escaleras del mapa. Cualquier nodo bajo `Ladders` que sepa decir su zona

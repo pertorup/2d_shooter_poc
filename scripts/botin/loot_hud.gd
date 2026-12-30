@@ -1,19 +1,25 @@
 extends Control
-## El círculo de abrir un cofre, qué tecla apretar, y qué te tocó.
+## El círculo de abrir un cofre, usar una máquina o curarse, qué tecla apretar, y qué te
+## tocó.
 ##
 ## Vive en la interfaz pero se ubica sobre el cofre: en el mundo lo oscurecería la
 ## penumbra del mapa, que es justo donde hay cofres.
 
+const Maquina := preload("res://scripts/botin/maquina.gd")
+const Curas := preload("res://scripts/botin/curas.gd")
 const FONT := preload("res://resources/fuentes/refineria.ttf")
 const BOLD := preload("res://resources/fuentes/refineria_gruesa.ttf")
 
 const RING_RADIUS: float = 24.0
 const RING_WIDTH: float = 7.0
-const LIFT: float = 84.0
+
+## A qué altura del personaje va el círculo de curarse: libra la barra de vida.
+const HEAL_LIFT: float = 84.0
 
 const TRACK := Color(0.05, 0.06, 0.08, 0.78)
 const FILL := Color("#ffd166")
 const DONE := Color("#7fe08a")
+const DIM := Color("#c9ccd4")
 const OUTLINE := Color(0, 0, 0, 0.85)
 
 const NOTICE_SECONDS: float = 2.6
@@ -41,6 +47,7 @@ func _process(delta: float) -> void:
 	for notice in _notices:
 		notice["age"] += delta
 	_notices = _notices.filter(func(n: Dictionary) -> bool: return n["age"] < NOTICE_SECONDS)
+	_explain_heal()
 	queue_redraw()
 
 
@@ -54,41 +61,75 @@ func _draw() -> void:
 		if player == null or player.dead or player.is_queued_for_deletion():
 			continue
 
-		if player.opening != null:
-			# El de un rival se ve solo si se lo ve a él.
-			if player.is_local_player() or player.is_seen():
-				var needed: int = _loot.ticks_to_open()
-				_draw_ring(player.opening.global_position, float(player.opening_ticks) / needed)
+		# El de un rival se ve solo si se lo ve a él.
+		var visible_here := player.is_local_player() or player.is_seen()
+		if player.is_healing():
+			if visible_here:
+				_draw_ring(
+					_to_screen(player.drawn_position(), HEAL_LIFT), player.heal_progress(),
+					Curas.COLORS[player.heal_kind]
+				)
+		elif player.opening != null:
+			if visible_here:
+				var needed: int = _loot.ticks_to_use(player.opening)
+				_draw_ring(
+					_to_screen(player.opening.global_position, player.opening.LIFT),
+					float(player.opening_ticks) / needed, FILL
+				)
 		elif player.is_local_player() and scene.match_flow.is_live():
-			var chest: Node2D = _loot.chest_at(player.position)
-			if chest != null:
-				_draw_hint(chest.global_position)
+			_draw_offer(player)
 
 	_draw_notices()
 
 
-func _to_screen(at: Vector2) -> Vector2:
-	return get_viewport().get_canvas_transform() * (at - Vector2(0, LIFT))
+## Por qué no pasa nada al apretar la tecla de curarse. Callado parece roto.
+func _explain_heal() -> void:
+	var player := get_tree().current_scene.get_node_or_null(
+		"Players/%d" % multiplayer.get_unique_id()
+	) as Player if multiplayer.has_multiplayer_peer() else null
+	if player == null or player.dead or player.is_healing():
+		return
+
+	for kind in Curas.KINDS:
+		if not Input.is_action_just_pressed(Curas.ACTIONS[kind]):
+			continue
+		if player.heal_count(kind) <= 0:
+			_loot.notice.emit("NO TENÉS %s" % Curas.NAMES[kind], DIM)
+		elif player.health >= roundi(Tuning.max_health):
+			_loot.notice.emit("VIDA COMPLETA", DIM)
 
 
-func _draw_ring(at: Vector2, progress: float) -> void:
-	var center := _to_screen(at)
+## Qué se puede hacer con lo que hay al lado.
+func _draw_offer(player: Player) -> void:
+	var goal: Node2D = _loot.goal_at(player)
+	if goal != null:
+		var what := "UNA INYECCIÓN" if goal is Maquina else "ABRIR"
+		_draw_hint(goal, "MANTENÉ %s PARA %s" % [Controls.hint("interact")["name"], what], FILL)
+		return
+
+	var machine: Node2D = _loot.machine_at(player.position)
+	if machine != null and not player.can_carry(Curas.SYRINGE):
+		_draw_hint(machine, "YA LLEVÁS %d INYECCIONES" % Curas.MAX_SYRINGES, DIM)
+
+
+func _to_screen(at: Vector2, lift: float) -> Vector2:
+	return get_viewport().get_canvas_transform() * (at - Vector2(0, lift))
+
+
+func _draw_ring(center: Vector2, progress: float, color: Color) -> void:
 	var part := clampf(progress, 0.0, 1.0)
 	draw_circle(center, RING_RADIUS + RING_WIDTH, TRACK)
 	draw_arc(center, RING_RADIUS, 0.0, TAU, 48, Color(1, 1, 1, 0.14), RING_WIDTH, true)
 	if part > 0.0:
 		draw_arc(
 			center, RING_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * part, 48,
-			FILL.lerp(DONE, smoothstep(0.85, 1.0, part)), RING_WIDTH, true
+			color.lerp(DONE, smoothstep(0.85, 1.0, part)), RING_WIDTH, true
 		)
 	_text(BOLD, center + Vector2(0, 5), "%d" % floori(part * 100.0), 10, Color.WHITE)
 
 
-func _draw_hint(at: Vector2) -> void:
-	_text(
-		FONT, _to_screen(at) + Vector2(0, 14),
-		"MANTENÉ %s PARA ABRIR" % Controls.hint("interact")["name"], 20, FILL
-	)
+func _draw_hint(goal: Node2D, text: String, color: Color) -> void:
+	_text(FONT, _to_screen(goal.global_position, goal.LIFT) + Vector2(0, 14), text, 20, color)
 
 
 func _draw_notices() -> void:

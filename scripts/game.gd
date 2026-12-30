@@ -955,13 +955,7 @@ func _tick_pickups(delta: float) -> void:
 	if _pickups.get_child_count() >= int(Tuning.jetpack_max_items):
 		return
 
-	# No dos en el mismo lugar: quedarían encimados y se levantarían los dos de
-	# una pasada.
-	var taken: Array[Vector2] = []
-	for pickup in _pickups.get_children():
-		taken.append(pickup.position)
-
-	var free_points := level.pickup_points().filter(func(p): return not taken.has(p))
+	var free_points := free_pickup_points()
 	if free_points.is_empty():
 		return
 
@@ -970,6 +964,20 @@ func _tick_pickups(delta: float) -> void:
 		"serial": _pickup_serial,
 		"position": free_points[randi() % free_points.size()],
 	})
+
+
+## Los puntos sin nada encima. No dos cosas en el mismo lugar: quedarían encimadas y se
+## levantarían las dos de una pasada.
+##
+## Por distancia y no por igualdad: lo que flota no está exactamente en su punto.
+func free_pickup_points() -> Array[Vector2]:
+	var taken: Array[Vector2] = loot.kit_positions()
+	for pickup in _pickups.get_children():
+		taken.append(pickup.position)
+
+	return level.pickup_points().filter(func(point: Vector2) -> bool:
+		return taken.all(func(used: Vector2) -> bool: return used.distance_to(point) > 40.0)
+	)
 
 
 ## Quién tocó qué. Lo resuelve solo el servidor, como el daño: es el único que

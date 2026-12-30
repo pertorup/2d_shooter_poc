@@ -181,6 +181,10 @@ Funciona y está verificado punta a punta:
   o munición si ya estaba. Al morir se conservan armas y balas, sin recargar; la
   que estaba en la mano queda en el piso hasta que el dueño vuelve, y quien la
   agarre se la roba. Tiempos y apagado en F1. Ver "Botín" en ARQUITECTURA.md
+- Dos curaciones que se guardan y se aplican manteniendo la tecla, indefenso y a paso
+  lento: inyección (Q, 40 de vida, hasta 2) y botiquín (F, vida entera, 1). Las
+  inyecciones las dan tres máquinas (`MachinePoints` en el nivel) que se recargan después
+  de cada una; el botiquín aparece al azar. Los bots también las usan
 - Mapa 2560×1200 con nueve plataformas
 - Personaje armado como rig por partes (`scenes/player_rig.tscn`), preparado
   para sprites y skins. Todavía son rectángulos: no hay arte ni animaciones.

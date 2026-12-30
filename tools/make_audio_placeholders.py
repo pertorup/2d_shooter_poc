@@ -367,3 +367,31 @@ for folder, bank, level in ((SHOT_DIR, MELEE, -13.0), (LOOT_DIR, LOOT, -13.0)):
         random.seed(9000 + i)
         path, dur = write(folder, name, recipe(), level, 2.0)
         print("  %-16s %5.0f ms  %6d bytes" % (name, dur * 1000, os.path.getsize(path)))
+
+# Curaciones. Aparte del resto del botin para no correrles la semilla a los de arriba.
+CURAS = {
+    # Pinchazo y aire a presion.
+    "inyeccion": lambda: mix(
+        gain(noise(0.04, 60.0, lp=6000.0, hp=1200.0), 0.8),
+        place(gain(swell(noise(0.28, 9.0, lp=5200.0, hp=900.0), 0.06), 0.8), 0.03),
+        place(gain(metal([660.0, 990.0], 0.35, 9.0), 0.4), 0.14),
+    ),
+    # Cierre de la valija y un acorde que sube.
+    "botiquin": lambda: mix(
+        gain(noise(0.05, 45.0, lp=3500.0, hp=400.0), 0.9),
+        gain(thunk(150.0, 0.16, 22.0), 0.7),
+        place(gain(metal([523.0, 784.0], 0.4, 8.0), 0.45), 0.08),
+        place(gain(metal([784.0, 1046.0], 0.5, 7.0), 0.45), 0.2),
+    ),
+    # El boton, el motor y la ampolla que cae en la bandeja.
+    "maquina": lambda: mix(
+        gain(noise(0.03, 70.0, hp=1500.0), 0.7),
+        place(gain(motor(0.18, 62.0), 0.25), 0.04),
+        place(gain(thunk(170.0, 0.14, 26.0), 1.0), 0.24),
+        place(gain(metal([1568.0, 2350.0], 0.3, 13.0), 0.35), 0.25),
+    ),
+}
+for i, (name, recipe) in enumerate(sorted(CURAS.items())):
+    random.seed(9500 + i)
+    path, dur = write(LOOT_DIR, name, recipe(), -13.0, 2.0)
+    print("  %-16s %5.0f ms  %6d bytes" % (name, dur * 1000, os.path.getsize(path)))

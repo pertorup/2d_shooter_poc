@@ -44,6 +44,8 @@ const WEAPON_GRIP: Vector2 = Vector2(24, 12)
 const WEAPON_REACH: Dictionary = {
 	"pistola": 16.0, "smg": 22.0, "escopeta": 26.0, "rifle": 28.0, "rocket": 34.0,
 	"hacha": 32.0, "motosierra": 36.0, "cuchilla": 20.0, "katana": 42.0,
+	# No son armas: es lo que se ve en la mano al curarse. Ver botin/curas.gd.
+	"jeringa": 21.0, "botiquin": 21.0,
 }
 
 ## Cuánto se apagan los miembros del lado de atrás, para despegarlos del cuerpo.

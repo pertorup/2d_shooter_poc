@@ -67,6 +67,9 @@ func _process(delta: float) -> void:
 
 ## Qué dibujo toca ahora, si toca alguno.
 func _choose(player: Player) -> void:
+	if player.is_healing():
+		return
+
 	var info := player.weapon.hud_state()
 	if info["melee"] or info["reloading"] or int(info["ammo"]) > 0:
 		return
@@ -85,7 +88,7 @@ func _choose(player: Player) -> void:
 func _place(player: Player) -> void:
 	var view := get_viewport().get_canvas_transform()
 	var loot: Node = get_tree().current_scene.get("loot")
-	var busy: bool = loot != null and loot.chest_at(player.position) != null
+	var busy: bool = loot != null and loot.goal_at(player) != null
 	scale = Vector2.ONE * view.get_scale().x * SIZE
 	position = (view * (player.global_position - Vector2(0, LIFT_OVER_CHEST if busy else LIFT))).round()
 

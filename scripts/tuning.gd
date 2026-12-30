@@ -46,8 +46,16 @@ const PARAMS: Array[Dictionary] = [
 	{"name": "respawn_seconds", "label": "Espera respawn", "min": 0.0, "max": 15.0, "step": 0.5},
 	{"name": "chest_open_seconds", "label": "Cofre: abrir (s)", "min": 0.5, "max": 10.0, "step": 0.5},
 	{"name": "chest_respawn_seconds", "label": "Cofre: renovar (s)", "min": 3.0, "max": 180.0, "step": 1.0},
+	{"name": "syringe_heal", "label": "Inyección: vida", "min": 5.0, "max": 200.0, "step": 5.0},
+	{"name": "syringe_seconds", "label": "Inyección: tarda (s)", "min": 0.2, "max": 6.0, "step": 0.1},
+	{"name": "medkit_seconds", "label": "Botiquín: tarda (s)", "min": 0.2, "max": 10.0, "step": 0.1},
+	{"name": "medkit_spawn_min", "label": "Botiquín: espera min", "min": 2.0, "max": 120.0, "step": 1.0},
+	{"name": "medkit_spawn_max", "label": "Botiquín: espera max", "min": 2.0, "max": 180.0, "step": 1.0},
+	{"name": "medkit_max_items", "label": "Botiquín: max en mapa", "min": 0.0, "max": 8.0, "step": 1.0},
+	{"name": "machine_hold_seconds", "label": "Máquina: apretar (s)", "min": 0.2, "max": 10.0, "step": 0.1},
+	{"name": "machine_recharge_seconds", "label": "Máquina: recarga (s)", "min": 1.0, "max": 120.0, "step": 1.0},
 	{"name": "drop_on_death", "label": "Soltar arma al morir", "min": 0.0, "max": 1.0, "step": 1.0},
-	{"name": "bots_loot", "label": "Bots juntan armas", "min": 0.0, "max": 1.0, "step": 1.0},
+	{"name": "bots_loot", "label": "Bots juntan botín", "min": 0.0, "max": 1.0, "step": 1.0},
 	{"name": "match_size", "label": "Jugadores/partida", "min": 2.0, "max": 16.0, "step": 1.0},
 	{"name": "fill_with_bots", "label": "Rellenar con bots", "min": 0.0, "max": 1.0, "step": 1.0},
 ]
@@ -153,10 +161,28 @@ var respawn_seconds: float = 3.0
 var chest_open_seconds: float = 3.0
 var chest_respawn_seconds: float = 30.0
 
+## Cuánta vida da una inyección, y cuánto se tarda en aplicar cada cura. El botiquín
+## llena la vida entera. Mientras dura no se dispara, no se recarga y se camina lento.
+var syringe_heal: float = 40.0
+var syringe_seconds: float = 1.2
+var medkit_seconds: float = 3.5
+
+## Cada cuánto aparece un botiquín en el mapa, sorteado entre los dos, y cuántos puede
+## haber sin juntar.
+var medkit_spawn_min: float = 15.0
+var medkit_spawn_max: float = 40.0
+var medkit_max_items: float = 2.0
+
+## Cuánto hay que mantener la tecla en la máquina de inyecciones, y cuánto tarda en
+## poder dar otra.
+var machine_hold_seconds: float = 1.5
+var machine_recharge_seconds: float = 15.0
+
 ## Si el arma que se tenía en la mano queda en el piso al morir, para que otro la robe.
 var drop_on_death: float = 1.0
 
-## Si los bots abren cofres y levantan armas. Apagado, juegan siempre con la pistola.
+## Si los bots abren cofres, levantan armas y buscan curaciones. Apagado, juegan siempre
+## con la pistola.
 var bots_loot: float = 1.0
 
 ## Cupo total de la partida. Los lugares que no ocupan personas los llenan bots,

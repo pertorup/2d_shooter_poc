@@ -847,6 +847,7 @@ El juego no busca nodos sueltos por la escena: le pregunta al nivel.
 | `spawn_points()` | `Game.pick_spawn_point`, al entrar y al reaparecer |
 | `pickup_points()` | `Game._tick_pickups`, para sortear dónde sale un jetpack |
 | `chest_points()` | `LootWorld`, un cofre fijo por punto |
+| `machine_points()` | `LootWorld`, una máquina de inyecciones fija por punto |
 | `ladders()` | `Player._collect_ladders` |
 
 Cada uno lee los hijos de un contenedor del nivel: `SpawnPoints`, `PickupPoints`
@@ -1217,6 +1218,24 @@ agarró, `retire_drop` la saca del piso en ese mismo tick.
 y así hereda predicción, validación y compensación de lag. En su primer tick el
 servidor resuelve un arco contra los hitboxes rebobinados, sin atravesar paredes.
 Queda un segundo más, invisible, porque netfox lo busca al reconciliar.
+
+### Curaciones
+
+Inyección (`Q`, L3) y botiquín (`F`, R3), en `scripts/botin/curas.gd`. Tiempos y vida en
+F1. Lo comprueba `check_curas.gd`.
+
+**Curarse es estado de rollback (`heal_kind`, `heal_ticks`), y abrir un cofre no.** La
+diferencia es que curándose se camina lento y no se salta: si cliente y servidor no
+coincidieran en el tick en que empezó, calcularían trayectorias distintas. La vida y las
+cantidades no son de rollback, así que solo se miran al empezar; cobrar la cura es del
+servidor y va afuera (`_settle_heal`).
+
+**La cuenta se queda en el total hasta soltar la tecla.** Así dejarla apretada no gasta la
+siguiente. Un bot también tiene que soltarla un tick.
+
+**La barra de la máquina no viaja**: el servidor avisa una vez entre qué ticks se recarga
+y cada pantalla la dibuja. Los botiquines salen en `pickup_points()`, los mismos lugares
+que el jetpack, y `Game.free_pickup_points()` evita que caigan encimados.
 
 ---
 

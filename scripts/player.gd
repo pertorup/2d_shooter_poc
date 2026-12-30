@@ -15,6 +15,7 @@ const Muerte := preload("res://scripts/gore/muerte.gd")
 ## Estado que manda el servidor y el cliente predice localmente.
 const STATE_PROPERTIES: Array[String] = [
 	":position", ":velocity", ":on_ladder", ":has_jetpack", ":jetpack_fuel",
+	":heal_kind", ":heal_ticks",
 ]
 
 ## Estado que manda el servidor sin predicción. La vida y las bajas no pueden ir
@@ -22,13 +23,13 @@ const STATE_PROPERTIES: Array[String] = [
 ## restauraría el valor grabado, borrando el impacto.
 const SYNCED_PROPERTIES: Array[String] = [
 	":health", ":kills", ":weapon_index", ":dead", ":respawn_tick",
-	":owned",
+	":owned", ":syringes", ":medkits",
 ]
 
 ## Input que manda el cliente dueño del personaje.
 const INPUT_PROPERTIES: Array[String] = [
 	"Input:movement", "Input:jump", "Input:crouch", "Input:aim", "Input:shoot", "Input:reload", "Input:up", "Input:jetpack",
-	"Input:interact",
+	"Input:interact", "Input:heal",
 ]
 
 ## Se interpola entre ticks para que el movimiento no se vea a 60 pasos por
@@ -139,7 +140,27 @@ var owned: int = Weapons.starting_mask()
 ## volver.
 var stolen_weapon: int = -1
 
-## El cofre que está abriendo y hace cuántos ticks. Lo escribe loot_world.gd en todas las
+## Cuántas curaciones lleva. Las decide el servidor.
+var syringes: int = 0
+var medkits: int = 0
+
+const Curas := preload("res://scripts/botin/curas.gd")
+
+## Qué se está aplicando y hace cuántos ticks. Al llegar al total se queda ahí hasta que
+## se suelta la tecla: así, dejarla apretada no gasta la siguiente.
+##
+## Va por rollback porque curándose se camina más lento: si las dos puntas no coincidieran
+## en el tick en que empezó, calcularían trayectorias distintas.
+var heal_kind: int = Curas.NONE
+var heal_ticks: int = 0
+
+## Si esta aplicación ya se cobró. Solo la lleva el servidor.
+var _heal_paid: bool = false
+
+## Qué curación tiene dibujada en la mano.
+var _drawn_heal: int = Curas.NONE
+
+## El cofre o la máquina que está usando y hace cuántos ticks. Lo escribe loot_world.gd en todas las
 ## máquinas, a partir del input.
 var opening: Node2D = null
 var opening_ticks: int = 0
@@ -639,6 +660,7 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 		# que valga la pena pelear.
 		has_jetpack = false
 		jetpack_fuel = 0.0
+		_stop_healing()
 		force_update_transform()
 		# El dibujo tiene que cortar acá, no barrer. El TickInterpolator interpola
 		# la posición entre el tick anterior y este, y sin avisarle, un salto de
@@ -666,8 +688,12 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 	# borde durante la espera y reaparecería en cualquier lado.
 	if dead:
 		velocity = Vector2.ZERO
+		_stop_healing()
 		_note_resimulation(tick)
 		return
+
+	# Primero: decide a qué velocidad se mueve y si puede saltar.
+	_resolve_heal()
 
 	# Antes que nada: decide si este tick se trepa o se camina, y las dos cosas
 	# son excluyentes.
@@ -699,6 +725,89 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 		_diag_depth_max = maxi(_diag_depth_max, NetworkTime.tick - tick)
 
 	_note_resimulation(tick)
+
+
+## Avanza la curación, la empieza o la corta. Soltar la tecla empieza de cero.
+##
+## La vida y las cantidades no son estado de rollback, así que solo se miran al empezar:
+## una vez en marcha, rehacer un tick viejo da lo mismo aunque ya se haya gastado.
+func _resolve_heal() -> void:
+	if heal_kind != Curas.NONE and input.heal == heal_kind:
+		heal_ticks = mini(heal_ticks + 1, Curas.ticks(heal_kind))
+		return
+
+	_stop_healing()
+	if heal_count(input.heal) > 0 and health < roundi(Tuning.max_health):
+		heal_kind = input.heal
+		heal_ticks = 1
+
+
+func _stop_healing() -> void:
+	heal_kind = Curas.NONE
+	heal_ticks = 0
+
+
+func is_healing() -> bool:
+	return heal_kind != Curas.NONE and heal_ticks < Curas.ticks(heal_kind)
+
+
+func heal_progress() -> float:
+	return float(heal_ticks) / Curas.ticks(heal_kind) if heal_kind != Curas.NONE else 0.0
+
+
+## Cuántos ticks de más se le perdonan a un disparo hecho justo al empezar a curarse.
+const HEAL_SHOT_GRACE: int = 3
+
+
+## Si en [param tick] ya se estaba curando. Lo usa el servidor para rechazar un disparo
+## que un cliente bien portado no habría hecho; un tiro anterior que llega tarde, vale.
+func was_healing_at(tick: int) -> bool:
+	return is_healing() and tick > NetworkTime.tick - heal_ticks + HEAL_SHOT_GRACE
+
+
+func heal_count(kind: int) -> int:
+	match kind:
+		Curas.SYRINGE: return syringes
+		Curas.MEDKIT: return medkits
+
+	return 0
+
+
+func can_carry(kind: int) -> bool:
+	return heal_count(kind) < Curas.limit(kind)
+
+
+## Le da una curación. Solo el servidor.
+func receive_heal(kind: int) -> void:
+	if multiplayer.is_server() and can_carry(kind):
+		_add_heal(kind, 1)
+
+
+func _add_heal(kind: int, amount: int) -> void:
+	if kind == Curas.MEDKIT:
+		medkits += amount
+	else:
+		syringes += amount
+
+
+## Cobra la curación que se terminó de aplicar. Solo el servidor, y afuera del rollback:
+## la vida no se puede re-simular.
+func _settle_heal() -> void:
+	if heal_kind == Curas.NONE or is_healing():
+		_heal_paid = false
+		return
+	if _heal_paid:
+		return
+
+	_heal_paid = true
+	if heal_count(heal_kind) <= 0:
+		return
+
+	_add_heal(heal_kind, -1)
+	health = Curas.healed(heal_kind, health)
+	var loot: Node = _game().get("loot")
+	if loot != null:
+		loot.announce_heal(self, heal_kind)
 
 
 ## Si este tick ya se había simulado antes, netfox lo está rehaciendo porque
@@ -740,6 +849,9 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 		# una recarga ya empezada es exactamente lo que no se quiere.
 		return
 
+	if multiplayer.is_server():
+		_settle_heal()
+
 	# El aim está replicado, así que todos los peers giran el arma igual y el
 	# servidor puede comparar de dónde dice cada cliente que salió la bala.
 	weapon.rotation = input.aim.angle()
@@ -754,7 +866,15 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 	# personaje también se deriva del apuntado limpio — si no, disparar recto
 	# arriba lo daría vuelta, porque ahí unos pocos grados deciden el lado.
 	if _draws:
-		_rig.set_aim(input.aim, weapon.visual_recoil(input.aim))
+		var healing := heal_kind if is_healing() else Curas.NONE
+		if healing != _drawn_heal:
+			_drawn_heal = healing
+			_refresh_hand()
+		if healing != Curas.NONE:
+			# Con las manos ocupadas no apunta: se mira lo que se está poniendo.
+			_rig.set_aim(Vector2(-1.0 if input.aim.x < 0.0 else 1.0, HEAL_AIM_DROP))
+		else:
+			_rig.set_aim(input.aim, weapon.visual_recoil(input.aim))
 		_rig.set_crouched(_crouched)
 		# El ciclo de trepado sale de la altura, no de un reloj: así se detiene
 		# solo cuando el jugador suelta la tecla y se queda quieto en la escalera.
@@ -788,11 +908,17 @@ func _on_network_tick(_delta: float, tick: int) -> void:
 	# y los mismos ticks. El servidor sigue siendo el que decide si un disparo
 	# existe: ver la cabecera de weapon.gd.
 	weapon.advance_state(tick)
-	weapon.request_reload(tick, input.reload)
+	if is_healing():
+		weapon.state.cancel_reload()
+	else:
+		weapon.request_reload(tick, input.reload)
 
 	if input.is_multiplayer_authority():
 		weapon.try_fire(input.shoot)
 
+
+## Cuánto baja los brazos al curarse.
+const HEAL_AIM_DROP: float = 0.7
 
 const MUZZLE_FLASH := preload("res://scripts/muzzle_flash.gd")
 const CASING := preload("res://scripts/shell_casing.gd")
@@ -1196,9 +1322,14 @@ func request_weapon(index: int) -> void:
 	equip(index)
 
 
-func _refresh_weapon() -> void:
+## Lo que se le ve en la mano: el arma, o la cura mientras se la aplica.
+func _refresh_hand() -> void:
 	if _rig != null:
-		_rig.set_weapon(weapon_def())
+		_rig.set_weapon(Curas.PROPS.get(_drawn_heal, weapon_def()))
+
+
+func _refresh_weapon() -> void:
+	_refresh_hand()
 
 	# Cambiar de arma cancela la recarga en curso y borra el retroceso acumulado,
 	# que era del arma anterior. El cargador de cada una se conserva: ver
@@ -1357,6 +1488,8 @@ func reset_for_match(at: Vector2) -> void:
 	weapon_index = 0
 	owned = Weapons.starting_mask()
 	stolen_weapon = -1
+	syringes = 0
+	medkits = 0
 	_pickup_pending = false
 	_respawn_to = at
 	weapon.reset_inventory()
@@ -1657,6 +1790,9 @@ func _resolve_ladder() -> void:
 
 	var rect := _ladders[index]
 	var half := _half_extents.y
+	if is_healing():
+		return
+
 	var up: bool = input.up and Climbing.can_climb_up(rect, position, half)
 	var down: bool = input.crouch and Climbing.can_climb_down(rect, position, half)
 	if up or down:
@@ -1694,7 +1830,7 @@ func _apply_climb() -> void:
 	if input.crouch:
 		direction += 1.0
 
-	velocity.y = direction * Tuning.climb_speed
+	velocity.y = direction * Tuning.climb_speed * (Tuning.crouch_speed_scale if is_healing() else 1.0)
 
 
 ## Recorta el recorrido a los extremos de la escalera, después de mover.
@@ -1725,7 +1861,7 @@ func _resolve_crouch() -> void:
 
 	# El salto gana: con las dos teclas apretadas el personaje salta parado, que es
 	# lo que uno espera al apretar W.
-	if input.jump:
+	if input.jump and not is_healing():
 		wanted = false
 
 	# Bajo un techo bajo no se puede volver a parar. Sin este chequeo el cuerpo
@@ -1782,7 +1918,8 @@ func _apply_gravity(delta: float) -> void:
 	# sería una por jugador y por tick de más, en el proceso que ya va más justo.
 	_grounded_draw = _is_grounded()
 
-	if _grounded_draw and input.jump:
+	var healing := is_healing()
+	if _grounded_draw and input.jump and not healing:
 		# Tuning lo guarda positivo para que el slider sea intuitivo.
 		_thrusting = false
 		velocity.y = -Tuning.jump_velocity
@@ -1794,7 +1931,7 @@ func _apply_gravity(delta: float) -> void:
 	#
 	# Solo en el aire, que es lo que separa las tres cosas que hace W: en una
 	# escalera trepa, en el piso salta, en el aire vuela.
-	if Jetpack.can_thrust(has_jetpack, jetpack_fuel, input.jetpack):
+	if not healing and Jetpack.can_thrust(has_jetpack, jetpack_fuel, input.jetpack):
 		_thrusting = true
 		jetpack_fuel = Jetpack.burn(jetpack_fuel, delta)
 		velocity.y = Jetpack.climb_velocity(
@@ -1820,7 +1957,9 @@ func _apply_movement(delta: float) -> void:
 
 	# Agachado se camina más lento: es lo que le da un costo a la postura y hace
 	# que sea una decisión y no algo que uno deja apretado todo el tiempo.
-	var top_speed := Tuning.speed * (Tuning.crouch_speed_scale if _crouched else 1.0)
+	# Curándose, igual de lento: ver `_resolve_heal`.
+	var slow := _crouched or is_healing()
+	var top_speed := Tuning.speed * (Tuning.crouch_speed_scale if slow else 1.0)
 	velocity.x = move_toward(velocity.x, direction * top_speed, Tuning.acceleration * delta)
 
 

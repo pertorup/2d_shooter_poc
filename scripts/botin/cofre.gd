@@ -11,6 +11,9 @@ const SIZE := Vector2(52, 36)
 ## Hasta dónde llega la mano, para cada lado, medido contra el centro del personaje.
 const REACH := Vector2(46, 60)
 
+## A qué altura van el círculo y el cartel.
+const LIFT: float = 84.0
+
 const LOCKED := Color("#ffb347")
 
 ## Cuánto tarda en salir y desvanecerse el arma que tenía adentro.

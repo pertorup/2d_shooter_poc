@@ -1,5 +1,6 @@
 extends Node2D
-## Los cofres del mapa y las armas que quedan en el piso al morir.
+## Los cofres, las máquinas de inyecciones, los botiquines y las armas que quedan en el
+## piso al morir.
 ##
 ## [b]Qué sale de un cofre y quién se lleva un arma lo decide solo el servidor.[/b] Lo que
 ## cada máquina calcula por su cuenta es el avance de la apertura: sale del mismo input
@@ -11,6 +12,9 @@ extends Node2D
 
 const Cofre := preload("res://scripts/botin/cofre.gd")
 const ArmaCaida := preload("res://scripts/botin/arma_caida.gd")
+const Maquina := preload("res://scripts/botin/maquina.gd")
+const Botiquin := preload("res://scripts/botin/botiquin.gd")
+const Curas := preload("res://scripts/botin/curas.gd")
 const AUDIO := preload("res://scripts/weapon_audio.gd")
 
 ## Cuánto tarda en poder agarrarse un arma recién caída, en ticks. Sin esto, el que mata
@@ -29,6 +33,13 @@ const MORE := Color("#7fe08a")
 const BAD := Color("#ff7b6b")
 
 var _chests: Array[Cofre] = []
+var _machines: Array[Maquina] = []
+
+## Botiquines en el mapa, por número. El reloj del próximo lo lleva solo el servidor.
+var _kits: Dictionary = {}
+var _kit_serial: int = 0
+var _next_kit: int = NOT_YET
+const NOT_YET: int = -1
 
 ## Arma caída de cada muerto, por id de su dueño. Uno muere con una sola en la mano.
 var _drops: Dictionary = {}
@@ -45,11 +56,22 @@ func _ready() -> void:
 		_chests.append(chest)
 		add_child(chest)
 
+	for at: Vector2 in level.machine_points():
+		var machine := Maquina.new()
+		machine.name = "Maquina%d" % _machines.size()
+		machine.position = at
+		_machines.append(machine)
+		add_child(machine)
+
 	NetworkTime.on_tick.connect(_on_tick)
 
 
 func chests() -> Array[Cofre]:
 	return _chests
+
+
+func machines() -> Array[Maquina]:
+	return _machines
 
 
 ## El cofre cerrado al que llega alguien parado en [param at], o null.
@@ -61,21 +83,51 @@ func chest_at(at: Vector2) -> Cofre:
 	return null
 
 
-## El cofre cerrado más cercano a la misma altura. Lo usan los bots para ir a buscarlo.
-func chest_nearby(at: Vector2, reach: float) -> Cofre:
-	var best: Cofre = null
+## La máquina a la que llega alguien parado en [param at], cargada o no, o null.
+func machine_at(at: Vector2) -> Maquina:
+	for machine in _machines:
+		if machine.reach_rect().has_point(at):
+			return machine
+
+	return null
+
+
+## Lo que [param player] puede usar desde donde está: un cofre, o una máquina que tenga
+## algo para darle.
+func goal_at(player: Player) -> Node2D:
+	var chest := chest_at(player.position)
+	if chest != null:
+		return chest
+
+	var machine := machine_at(player.position)
+	return machine if machine != null and _serves(machine, player) else null
+
+
+func _serves(machine: Maquina, player: Player) -> bool:
+	return machine.charged(NetworkTime.tick) and player.can_carry(Curas.SYRINGE)
+
+
+## Lo más cercano que le sirve, a la misma altura. Lo usan los bots para ir a buscarlo.
+func goal_nearby(player: Player, reach: float) -> Node2D:
+	var at := player.position
+	var best: Node2D = null
 	var closest := reach
-	for chest in _chests:
-		var away := chest.global_position - at
-		if chest.closed and absf(away.x) < closest and away.y > -10.0 and away.y < 50.0:
+	var useful: Array[Node2D] = []
+	useful.assign(_chests.filter(func(c: Cofre) -> bool: return c.closed))
+	useful.append_array(_machines.filter(func(m: Maquina) -> bool: return _serves(m, player)))
+	for goal in useful:
+		var away := goal.global_position - at
+		if absf(away.x) < closest and away.y > -10.0 and away.y < 50.0:
 			closest = absf(away.x)
-			best = chest
+			best = goal
 
 	return best
 
 
-static func ticks_to_open() -> int:
-	return maxi(1, NetworkTime.seconds_to_ticks(Tuning.chest_open_seconds))
+static func ticks_to_use(goal: Node2D) -> int:
+	return maxi(1, NetworkTime.seconds_to_ticks(
+		Tuning.machine_hold_seconds if goal is Maquina else Tuning.chest_open_seconds
+	))
 
 
 func _on_tick(_delta: float, tick: int) -> void:
@@ -88,33 +140,41 @@ func _on_tick(_delta: float, tick: int) -> void:
 		if player != null and not player.is_queued_for_deletion():
 			_channel(player, live, tick)
 
-	if live and multiplayer.is_server() and not _drops.is_empty():
-		_collect_drops(tick)
+	if live and multiplayer.is_server():
+		if not _drops.is_empty():
+			_collect_drops(tick)
+		_tick_kits(tick)
 
 
 ## Un tick de mantener la tecla. Soltarla, disparar, alejarse o morir empieza de cero.
 func _channel(player: Player, live: bool, tick: int) -> void:
-	var chest: Cofre = null
-	if live and player.input.interact and not player.input.shoot and not player.dead:
-		chest = chest_at(player.position)
+	var goal: Node2D = null
+	if live and player.input.interact and not player.input.shoot and not player.dead and not player.is_healing():
+		goal = goal_at(player)
 
-	if chest == null:
+	if goal == null:
 		player.opening = null
 		player.opening_ticks = 0
 		return
 
-	if player.opening != chest:
-		player.opening = chest
+	if player.opening != goal:
+		player.opening = goal
 		player.opening_ticks = 0
 
-	var needed := ticks_to_open()
+	var needed := ticks_to_use(goal)
 	player.opening_ticks = mini(needed, player.opening_ticks + 1)
 	if player.opening_ticks < needed or not multiplayer.is_server():
 		return
 
+	if goal is Maquina:
+		var refilled := tick + maxi(1, NetworkTime.seconds_to_ticks(Tuning.machine_recharge_seconds))
+		player.receive_heal(Curas.SYRINGE)
+		_dispense.rpc(_machines.find(goal), tick, refilled, player.name.to_int())
+		return
+
 	var weapon := Weapons.roll_chest(player.owned, randf())
 	var renews := tick + maxi(1, NetworkTime.seconds_to_ticks(Tuning.chest_respawn_seconds))
-	_open_chest.rpc(_chests.find(chest), weapon, renews)
+	_open_chest.rpc(_chests.find(goal), weapon, renews)
 	if weapon >= 0:
 		player.receive_weapon(weapon)
 
@@ -128,6 +188,115 @@ func _open_chest(index: int, weapon: int, renews: int) -> void:
 	# Al que entra tarde le llegan juntos los que ya estaban abiertos: sin sonido.
 	if weapon >= 0:
 		AUDIO.play(self, _chests[index].global_position, AUDIO.LOOT, &"abrir")
+
+
+## La máquina dio una inyección a [param taker] y se vacía. Sin nadie (0) es la puesta al
+## día de quien entra tarde: sin sonido.
+@rpc("authority", "call_local", "reliable")
+func _dispense(index: int, from: int, until: int, taker: int) -> void:
+	if index < 0 or index >= _machines.size():
+		return
+
+	_machines[index].empty(from, until)
+	if taker != 0:
+		AUDIO.play(self, _machines[index].global_position, AUDIO.LOOT, &"maquina")
+		_tell_heal(taker, "+1 INYECCIÓN", Curas.COLORS[Curas.SYRINGE])
+
+
+# ---------------------------------------------------------------------------
+# Botiquines
+# ---------------------------------------------------------------------------
+
+## Reloj de aparición y quién los agarra. Solo el servidor.
+func _tick_kits(tick: int) -> void:
+	_collect_kits(tick)
+	if _next_kit != NOT_YET and tick < _next_kit:
+		return
+
+	var due := _next_kit != NOT_YET
+	var low := minf(Tuning.medkit_spawn_min, Tuning.medkit_spawn_max)
+	var high := maxf(Tuning.medkit_spawn_min, Tuning.medkit_spawn_max)
+	_next_kit = tick + maxi(1, NetworkTime.seconds_to_ticks(randf_range(low, high)))
+	if due and _kits.size() < int(Tuning.medkit_max_items):
+		spawn_kit()
+
+
+## Pone un botiquín en un punto libre al azar.
+func spawn_kit() -> void:
+	var points: Array[Vector2] = get_parent().free_pickup_points()
+	if points.is_empty():
+		return
+
+	_kit_serial += 1
+	_add_kit.rpc(_kit_serial, points.pick_random())
+
+
+func kits() -> Array:
+	return _kits.values()
+
+
+func kit_positions() -> Array[Vector2]:
+	var found: Array[Vector2] = []
+	for kit: Botiquin in _kits.values():
+		found.append(kit.position)
+
+	return found
+
+
+func _collect_kits(tick: int) -> void:
+	for id: int in _kits.keys():
+		var kit: Botiquin = _kits[id]
+		for node in _players():
+			var player := node as Player
+			if player == null or player.dead or player.is_queued_for_deletion():
+				continue
+			if player.name.to_int() < 0 and Tuning.bots_loot < 0.5:
+				continue
+			# El que ya lleva uno lo deja para otro.
+			if not player.can_carry(Curas.MEDKIT) or not kit.pickup_rect().intersects(player.hitbox_at_tick(tick)):
+				continue
+
+			player.receive_heal(Curas.MEDKIT)
+			_take_kit.rpc(id, player.name.to_int())
+			break
+
+
+@rpc("authority", "call_local", "reliable")
+func _add_kit(id: int, at: Vector2) -> void:
+	_forget_kit(id)
+	var kit := Botiquin.new()
+	kit.position = at
+	_kits[id] = kit
+	add_child(kit)
+
+
+@rpc("authority", "call_local", "reliable")
+func _take_kit(id: int, taker: int) -> void:
+	if _kits.has(id):
+		AUDIO.play(self, _kits[id].global_position, AUDIO.LOOT, &"agarrar")
+	_forget_kit(id)
+	_tell_heal(taker, "+1 BOTIQUÍN", Curas.COLORS[Curas.MEDKIT])
+
+
+func _forget_kit(id: int) -> void:
+	if _kits.has(id):
+		(_kits[id] as Node).queue_free()
+		_kits.erase(id)
+
+
+func _tell_heal(who: int, text: String, color: Color) -> void:
+	if who == multiplayer.get_unique_id():
+		notice.emit(text, color)
+
+
+## Alguien terminó de curarse. Solo el servidor.
+func announce_heal(player: Player, kind: int) -> void:
+	_healed.rpc(player.global_position, kind)
+
+
+@rpc("authority", "call_local", "unreliable")
+func _healed(at: Vector2, kind: int) -> void:
+	AUDIO.play(self, at, AUDIO.LOOT, &"botiquin" if kind == Curas.MEDKIT else &"inyeccion")
 
 
 # ---------------------------------------------------------------------------
@@ -242,8 +411,13 @@ static func _weapon_name(weapon: int) -> String:
 func clear_all() -> void:
 	for victim: int in _drops.keys():
 		_forget_drop(victim)
+	for id: int in _kits.keys():
+		_forget_kit(id)
+	_next_kit = NOT_YET
 	for chest in _chests:
 		chest.close()
+	for machine in _machines:
+		machine.refill()
 
 
 ## Pone al día a quien entra con la partida empezada: los avisos ya pasaron.
@@ -251,6 +425,11 @@ func push_to_peer(peer: int) -> void:
 	for i in _chests.size():
 		if not _chests[i].closed:
 			_open_chest.rpc_id(peer, i, -1, _chests[i].renews)
+	for i in _machines.size():
+		if not _machines[i].charged(NetworkTime.tick):
+			_dispense.rpc_id(peer, i, _machines[i].emptied, _machines[i].ready_at, 0)
+	for id: int in _kits:
+		_add_kit.rpc_id(peer, id, _kits[id].position)
 	for victim: int in _drops:
 		var drop: ArmaCaida = _drops[victim]
 		_spawn_drop.rpc_id(peer, victim, drop.weapon, drop.position, drop.born)

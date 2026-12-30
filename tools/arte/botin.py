@@ -154,3 +154,63 @@ pieza(18, 28, [
     ([[(9, 2), (13, 9), (5, 9)]], '#ff6a3a', 1.6, 1, 0),
     ([caja(5, 12, 13, 13.6)], BRONCE, 2, .4, 0),
 ], ARMAS, 'aviso_cohete', False)
+
+# Curaciones: lo que se lleva en la mano, el botiquin del piso y la maquina que da
+# inyecciones. La barra de carga de la maquina la dibuja el juego en el hueco de arriba.
+SUERO, VIDRIO, BLANCO, CRUZ = '#3fe06a', '#c9dde4', '#eef0ec', '#d8322c'
+
+
+def jeringa(x, y, e):
+    """Acostada, con la aguja a la derecha. (x, y) es la punta del embolo."""
+    def c(x0, y0, x1, y1):
+        return caja(x + x0 * e, y + y0 * e, x + x1 * e, y + y1 * e)
+    return [
+        ([c(0, 1, 1.6, 8), c(1, 3.8, 6, 5.2)], '#9aa5ae', 1, .4 * e, 0),
+        ([c(5.4, .6, 7, 8.4)], '#dfe6ea', 1.4, .4 * e, 0),
+        ([c(6.6, 1.8, 20, 7.2)], VIDRIO, 1, .8 * e, 0),
+        ([c(9.4, 2.7, 19.2, 6.3)], SUERO, 1.6, .8 * e, 0),
+        ([c(20, 3.2, 22, 5.8)], '#9aa5ae', 1.2, .4 * e, 0),
+        ([c(22, 4.1, 28, 4.9)], FILO, 1, .2 * e, 0),
+    ]
+
+
+pieza(48, 28, jeringa(17, 7.6, 1), ARMAS, 'w_jeringa')
+
+pieza(48, 28, [
+    ([caja(28, 3.6, 38, 8), ], '#5b636b', .8, .6, .05),
+    ([caja(29.6, 5.2, 36.4, 8)], '#1a1c22', .4, .3, 0),
+    ([caja(21, 6.8, 45, 23)], BLANCO, 1.4, 1.4, .04),
+    ([caja(21, 11, 45, 11.6)], '#a9afb0', 1.2, .3, 0),
+    ([caja(31, 9.4, 35, 21), caja(27.2, 13.2, 38.8, 17.2)], CRUZ, 1.8, .6, 0),
+], ARMAS, 'w_botiquin')
+
+pieza(18, 15, [
+    ([caja(5.4, .4, 12.6, 4)], '#5b636b', .8, .5, .05),
+    ([caja(6.8, 1.7, 11.2, 4)], '#1a1c22', .4, .3, 0),
+    ([caja(.5, 3, 17.5, 14.6)], BLANCO, 1.4, 1.1, .04),
+    ([caja(7.6, 4.6, 10.4, 13), caja(4.8, 7.4, 13.2, 10.2)], CRUZ, 1.8, .4, 0),
+], COFRES, 'botiquin', False)
+
+
+def maquina(llena):
+    capas = [
+        ([caja(2, 36, 6, 38), caja(18, 36, 22, 38)], '#23282d', .6, .4, 0),
+        ([caja(.6, .6, 23.4, 36.6)], '#d5dcda', 1.4, 1.4, .06),
+        ([caja(.6, 32, 23.4, 36.6)], '#7f8b90', 1.6, .8, .08),
+        ([caja(2, 2, 22, 8)], '#2c3338', 2, .5, 0),
+        ([caja(2, 9.4, 15.6, 27.6)], '#59656c', 2, .6, 0),
+        ([caja(3, 10.4, 14.6, 26.6)], '#12302b' if llena else '#0d1416', .8, .4, 0),
+        ([caja(18, 10, 20, 16), caja(16, 12, 22, 14)], '#27b354', 2, .3, 0),
+        ([caja(16.6, 18, 21.4, 23)], '#39434a', 2, .4, 0),
+        ([caja(17.6, 19, 20.4, 20.4)], SUERO if llena else '#7a2a26', 2.4, .3, 0),
+        ([caja(4, 28.6, 20, 31.4)], '#14181b', .4, .4, 0),
+    ]
+    for y in (11.4, 16.6, 21.8):
+        if llena:
+            capas += jeringa(3.8, y, .36)
+        capas.append(([caja(3, y + 3.6, 14.6, y + 4.4)], '#7b878d', 1.2, .3, 0))
+    return capas
+
+
+pieza(24, 38, maquina(True), COFRES, 'maquina')
+pieza(24, 38, maquina(False), COFRES, 'maquina_vacia')

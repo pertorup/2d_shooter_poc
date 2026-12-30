@@ -25,7 +25,9 @@ const ACTIONS: Array[Dictionary] = [
 	{"name": "aim_cw", "label": "Mira horario"},
 	{"name": "shoot", "label": "Disparar"},
 	{"name": "reload", "label": "Recargar"},
-	{"name": "interact", "label": "Abrir cofre", "tunable": true},
+	{"name": "interact", "label": "Cofre / máquina", "tunable": true},
+	{"name": "syringe", "label": "Inyección", "tunable": true},
+	{"name": "medkit", "label": "Botiquín", "tunable": true},
 	# La única que el panel deja reasignar hoy. Ver `tunable`.
 	{"name": "jetpack", "label": "Jetpack", "tunable": true},
 ]
@@ -89,6 +91,8 @@ const SCHEMES: Array[Dictionary] = [
 			"shoot": [],
 			"reload": [KEY_R],
 			"interact": [KEY_E],
+			"syringe": [KEY_Q],
+			"medkit": [KEY_F],
 			"jetpack": [KEY_SPACE],
 		},
 		"mouse_bindings": {
@@ -108,6 +112,8 @@ const SCHEMES: Array[Dictionary] = [
 			"shoot": [KEY_SPACE],
 			"reload": [KEY_R],
 			"interact": [KEY_E],
+			"syringe": [KEY_Z],
+			"medkit": [KEY_X],
 			"jetpack": [KEY_SHIFT],
 		},
 	},
@@ -124,6 +130,8 @@ const SCHEMES: Array[Dictionary] = [
 			"shoot": [KEY_SPACE],
 			"reload": [KEY_R],
 			"interact": [KEY_F],
+			"syringe": [KEY_Z],
+			"medkit": [KEY_X],
 			"jetpack": [KEY_SHIFT],
 		},
 	},
@@ -140,6 +148,8 @@ const SCHEMES: Array[Dictionary] = [
 			"shoot": [KEY_SPACE],
 			"reload": [KEY_R],
 			"interact": [KEY_E],
+			"syringe": [KEY_Z],
+			"medkit": [KEY_X],
 			"jetpack": [KEY_SHIFT],
 		},
 	},
@@ -156,6 +166,8 @@ const SCHEMES: Array[Dictionary] = [
 			"shoot": [KEY_SPACE],
 			"reload": [KEY_R],
 			"interact": [KEY_E],
+			"syringe": [KEY_Z],
+			"medkit": [KEY_X],
 			"jetpack": [KEY_SHIFT],
 		},
 	},
@@ -177,6 +189,8 @@ const SCHEMES: Array[Dictionary] = [
 			"shoot": [],
 			"reload": [KEY_R],
 			"interact": [KEY_E],
+			"syringe": [KEY_Q],
+			"medkit": [KEY_F],
 			"jetpack": [KEY_SPACE],
 		},
 		"mouse_bindings": {
@@ -323,6 +337,9 @@ const PAD_BUTTONS: Dictionary = {
 	"crouch": JOY_BUTTON_B,
 	"reload": JOY_BUTTON_X,
 	"interact": JOY_BUTTON_Y,
+	# Apretando las palancas: son los únicos libres, y se puede caminar sin soltarlos.
+	"syringe": JOY_BUTTON_LEFT_STICK,
+	"medkit": JOY_BUTTON_RIGHT_STICK,
 }
 const PAD_TRIGGERS: Dictionary = {
 	"shoot": JOY_AXIS_TRIGGER_RIGHT,

@@ -15,6 +15,7 @@
 [ext_resource type="Script" path="res://scripts/botin/loot_world.gd" id="13_loot"]
 [ext_resource type="Script" path="res://scripts/botin/loot_hud.gd" id="14_loothud"]
 [ext_resource type="Script" path="res://scripts/reload_prompt.gd" id="15_reload"]
+[ext_resource type="Script" path="res://scripts/botin/curas_hud.gd" id="16_curas"]
 [ext_resource type="PackedScene" path="res://scenes/levels/arena_01.tscn" id="10_level"]
 
 [node name="Main" type="Node2D" unique_id=160572405]
@@ -201,6 +202,21 @@ grow_horizontal = 0
 grow_vertical = 0
 mouse_filter = 2
 script = ExtResource("8_gauge")
+
+[node name="CurasHud" type="Control" parent="UI"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -260.0
+offset_top = -262.0
+offset_right = -30.0
+offset_bottom = -222.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+script = ExtResource("16_curas")
 
 [node name="MatchBanner" type="Label" parent="UI"]
 anchors_preset = 7

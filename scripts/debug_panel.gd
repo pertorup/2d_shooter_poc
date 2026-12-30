@@ -286,7 +286,7 @@ func _build_controls(column: VBoxContainer) -> void:
 	pad.custom_minimum_size.x = ROW_MIN_WIDTH
 	pad.text = (
 		"Joystick (Xbox): palancas mover y apuntar · RT disparar · LT jetpack · A saltar"
-		+ " · B agacharse · X recargar · Y abrir cofre · LB/RB cambiar de arma"
+		+ " · B agacharse · X recargar · Y cofre o máquina · L3 inyección · R3 botiquín · LB/RB cambiar de arma"
 		+ " · cruceta arriba pistola, abajo armas de mano"
 	)
 	column.add_child(pad)
