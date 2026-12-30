@@ -16,6 +16,10 @@
 [ext_resource type="Script" path="res://scripts/botin/loot_hud.gd" id="14_loothud"]
 [ext_resource type="Script" path="res://scripts/reload_prompt.gd" id="15_reload"]
 [ext_resource type="Script" path="res://scripts/botin/curas_hud.gd" id="16_curas"]
+[ext_resource type="Script" path="res://scripts/menu/tabla.gd" id="17_tabla"]
+[ext_resource type="Script" path="res://scripts/menu/menu.gd" id="18_menu"]
+[ext_resource type="Script" path="res://scripts/sala.gd" id="19_sala"]
+[ext_resource type="Script" path="res://scripts/escenarios.gd" id="21_esc"]
 [ext_resource type="PackedScene" path="res://scenes/levels/arena_01.tscn" id="10_level"]
 
 [node name="Main" type="Node2D" unique_id=160572405]
@@ -43,25 +47,6 @@ spawn_path = NodePath("../Pickups")
 [node name="Projectiles" type="Node2D" parent="." unique_id=656402041]
 
 [node name="UI" type="CanvasLayer" parent="." unique_id=1009864238]
-
-[node name="Menu" type="VBoxContainer" parent="UI" unique_id=628298748]
-offset_left = 24.0
-offset_top = 60.0
-offset_right = 284.0
-offset_bottom = 180.0
-
-[node name="HostButton" type="Button" parent="UI/Menu" unique_id=144474691]
-layout_mode = 2
-text = "Hostear partida"
-
-[node name="Address" type="LineEdit" parent="UI/Menu" unique_id=305734964]
-layout_mode = 2
-text = "127.0.0.1"
-placeholder_text = "IP del servidor (ej. 100.64.1.5 o 1.2.3.4:9000)"
-
-[node name="JoinButton" type="Button" parent="UI/Menu" unique_id=940223755]
-layout_mode = 2
-text = "Unirse"
 
 [node name="Status" type="Label" parent="UI" unique_id=170424816]
 anchors_preset = 2
@@ -121,14 +106,6 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("2_cross")
-
-[node name="DebugPanel" type="PanelContainer" parent="UI" unique_id=170424819]
-visible = false
-offset_left = 20.0
-offset_top = 70.0
-offset_right = 380.0
-offset_bottom = 690.0
-script = ExtResource("3_debug")
 
 [node name="Headshot" type="Label" parent="UI" unique_id=170424820]
 mouse_filter = 2
@@ -238,6 +215,39 @@ theme_override_fonts/font = ExtResource("20_f")
 theme_override_font_sizes/font_size = 20
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="Tabla" type="Control" parent="UI"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("17_tabla")
+
+[node name="Menu" type="Control" parent="UI"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("18_menu")
+
+[node name="DebugPanel" type="PanelContainer" parent="UI" unique_id=170424819]
+visible = false
+offset_left = 20.0
+offset_top = 70.0
+offset_right = 380.0
+offset_bottom = 690.0
+script = ExtResource("3_debug")
+
+[node name="Escenarios" type="Node" parent="."]
+script = ExtResource("21_esc")
+
+[node name="Sala" type="Node" parent="."]
+script = ExtResource("19_sala")
 
 [node name="MatchFlow" type="Node" parent="."]
 script = ExtResource("9_match")

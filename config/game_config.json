@@ -42,9 +42,14 @@
       "lobby_wait_seconds, se cuenta countdown_seconds y arranca la partida",
       "rellenando con bots hasta match_size (que esta en la seccion 'game').",
       "",
+      "Los bots son relleno mientras no haya gente. Con fill_with_bots en 0 (seccion",
+      "'game') la sala no tiene plazo: arranca al llenarse, o cuando todos los que",
+      "estan marcan listo, si son al menos dos.",
+      "",
       "La partida termina con lo que llegue primero: kill_limit bajas de",
       "cualquiera, o time_limit_seconds de reloj. Despues hay",
-      "results_seconds de marcador final y todos vuelven al menu.",
+      "results_seconds de marcador final y todos vuelven a la sala. Si todos",
+      "marcan listo, en la sala o en el marcador final, no se espera el plazo.",
       "",
       "TODO ESTO LO FIJA EL SERVIDOR. A diferencia de la seccion 'player', estos",
       "valores no viajan como parametros ajustables: viajan ya resueltos adentro",
@@ -53,17 +58,20 @@
       "",
       "join_in_progress deja entrar con la partida empezada, ocupando el lugar",
       "de un bot: sin eso, un amigo que llega tarde espera hasta diez minutos.",
-      "join_cutoff_seconds es el corte del final, para que nadie entre a una",
-      "partida que esta por terminar."
+      "join_cutoff_seconds cierra la entrada en los ultimos segundos; en 0, nunca.",
+      "",
+      "afk_seconds: el que no toca nada durante ese tiempo pierde el lugar. En 0",
+      "no se echa a nadie, y alguien dormido deja al servidor jugando solo."
     ],
     "min_humans": 1,
-    "lobby_wait_seconds": 20,
+    "lobby_wait_seconds": 45,
     "countdown_seconds": 5,
     "results_seconds": 12,
     "kill_limit": 30,
     "time_limit_seconds": 600,
     "join_in_progress": true,
-    "join_cutoff_seconds": 45
+    "join_cutoff_seconds": 0,
+    "afk_seconds": 180
   },
 
   "server": {
@@ -83,6 +91,15 @@
       "compartido y los clientes ya no pueden ni sincronizar. Por eso aca corre",
       "una sola. Agregar puertos a esta lista requiere una maquina mas grande."
     ],
+    "_nota_address": "A donde conecta JUGAR. El puerto es el primero de match_ports.",
+    "address": "163.176.123.113",
+    "_nota_levels": [
+      "ROTACION. Los escenarios en orden, por nombre de archivo en scenes/levels sin",
+      "el .tscn. Al terminar cada partida se pasa al que sigue y despues del ultimo se",
+      "vuelve al primero. Solo cuenta la lista del servidor, pero el archivo del",
+      "escenario tiene que estar en el build: sumar uno nuevo obliga a un deploy."
+    ],
+    "levels": ["arena_01"],
     "match_ports": [9000]
   },
 

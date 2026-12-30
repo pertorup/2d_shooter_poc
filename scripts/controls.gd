@@ -60,6 +60,9 @@ const DEVICE_MOUSE: int = 1
 ## teclado mientras las teclas ya están puestas para jugar con el mouse.
 static var aim_device: int = DEVICE_MOUSE
 
+## Con el menú de pausa abierto, las teclas son del menú y no del personaje.
+static var paused: bool = false
+
 ## Combinaciones armadas, como punto de partida para no tener que asignar siete
 ## teclas de cero.
 ##
@@ -459,6 +462,7 @@ static func pad_hint(button: int, sony: bool) -> Dictionary:
 
 	var text := "B%d" % button
 	match button:
+		JOY_BUTTON_BACK: text = "SELECT"
 		JOY_BUTTON_LEFT_SHOULDER: text = "L1" if sony else "LB"
 		JOY_BUTTON_RIGHT_SHOULDER: text = "R1" if sony else "RB"
 		JOY_BUTTON_LEFT_STICK: text = "L3" if sony else "LS"

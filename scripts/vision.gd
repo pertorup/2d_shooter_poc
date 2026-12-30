@@ -111,7 +111,7 @@ const LIGHT_CUTOFF: float = 0.02
 ## fantasma exactamente en la transición y no en cada cuadro que sigue oculto.
 var _was_seen: Dictionary = {}
 
-## Las luces del nivel, leídas una vez. Son estáticas: si algún día parpadean o se
+## Las luces del nivel, leídas una vez por escenario. Son estáticas: si algún día parpadean o se
 ## rompen a tiros, esto pasa a releerse.
 var _lights: Array[PointLight2D] = []
 
@@ -253,6 +253,12 @@ func _apply(player: Player, amount: float) -> void:
 		_leave_ghost(player)
 
 	player.set_seen(amount)
+
+
+## Cambió el escenario: las luces recordadas ya no existen.
+func forget_level() -> void:
+	_lights.clear()
+	_was_seen.clear()
 
 
 ## Las luces del nivel, cacheadas. Ver [method Level.lights].

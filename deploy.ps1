@@ -88,6 +88,8 @@ if ($LASTEXITCODE -ne 0) { Morir "fallo el scp de la configuracion" }
 
 # Una instancia por partida, cada una en su puerto. La lista sale del mismo JSON
 # que usa el juego, asi no puede quedar desincronizada.
+$direccion = (Get-Content $config -Raw | ConvertFrom-Json).server.address
+if ($direccion -ne $Ip) { Morir "server.address es '$direccion' y se esta desplegando en '$Ip': el menu del cliente conectaria a otro lado" }
 $puertos = (Get-Content $config -Raw | ConvertFrom-Json).server.match_ports
 if (-not $puertos) { Morir "no encontre server.match_ports en la configuracion" }
 $unidades = ($puertos | ForEach-Object { "platformer@$_" }) -join " "
@@ -156,17 +158,17 @@ if (-not $SoloServidor) {
     # que recibe el zip lo tiene a mano para editarlo.
     Copy-Item $config (Join-Path $proj "builds\windows-cliente\game_config.json") -Force
 
-    # Se reescribe en cada deploy para que la IP nunca quede vieja.
+    # La IP a la que conecta el menu sale del JSON (server.address).
     $bat = Join-Path $proj "builds\windows-cliente\JUGAR.bat"
     @"
 @echo off
-rem Conecta al servidor dedicado. Version $version
+rem Abre el juego. JUGAR, en el menu, conecta al servidor dedicado. Version $version
 rem
 rem Los valores del juego estan en game_config.json, aca al lado.
 rem Ojo: en una partida mandan los del servidor, asi que editar el tuyo solo
 rem cambia algo si vos hosteas. Para ajustar en vivo, F1 adentro del juego.
 
-start "" "%~dp0PlatformerTest.exe" -- --client $Ip
+start "" "%~dp0PlatformerTest.exe"
 "@ | Set-Content -Path $bat -Encoding ASCII
 
     $zip = Join-Path $proj "builds\PlatformerTest-cliente-v$version.zip"

@@ -5,7 +5,7 @@ rem   PROBAR.bat        pregunta que abrir
 rem   PROBAR.bat 1      vos solo contra bots
 rem   PROBAR.bat 2      dos ventanas: una hostea y la otra se conecta
 rem
-rem La partida arranca sola a los 25 segundos. F1 abre los ajustes y el modo gore.
+rem Enter marca listo; si no, la partida arranca sola a los 50 segundos. F1 abre los ajustes y el modo gore.
 setlocal
 set "GODOT=D:\Godot\Godot_v4.7.1-stable_win64.exe"
 set "JUEGO=%~dp0."

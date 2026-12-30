@@ -14,6 +14,10 @@ const Config := preload("res://scripts/game_config.gd")
 const Level := preload("res://scripts/level.gd")
 const LootWorld := preload("res://scripts/botin/loot_world.gd")
 const GoreWorld := preload("res://scripts/gore/gore_world.gd")
+const Ajustes := preload("res://scripts/menu/ajustes.gd")
+const Menu := preload("res://scripts/menu/menu.gd")
+const Escenarios := preload("res://scripts/escenarios.gd")
+const Sala := preload("res://scripts/sala.gd")
 const DEFAULT_PORT: int = 9000
 ## Conexiones reales. Los bots no ocupan lugar acá: los corre el servidor.
 const MAX_CLIENTS: int = 16
@@ -90,8 +94,7 @@ var _tried_ports: Array[int] = []
 ## Los cofres y las armas del piso.
 @onready var loot: LootWorld = $Loot
 @onready var _spawner: MultiplayerSpawner = $MultiplayerSpawner
-@onready var _menu: Control = $UI/Menu
-@onready var _address: LineEdit = $UI/Menu/Address
+@onready var _menu: Menu = $UI/Menu
 @onready var _status: Label = $UI/Status
 @onready var _scoreboard: RichTextLabel = $UI/Scoreboard
 @onready var _crosshair: Control = $UI/Crosshair
@@ -102,15 +105,16 @@ var _tried_ports: Array[int] = []
 ## Quién decide si hay partida, cuándo empieza y cuándo termina. Ver [MatchFlow].
 @onready var match_flow: MatchFlow = $MatchFlow
 
+## Quiénes están, cómo se llaman y si están listos. Ver [Sala].
+@onready var sala: Sala = $Sala
+
 ## El escenario que se está jugando. Ver [Level].
 ##
-## Es un hijo instanciado de `main.tscn` y no algo que se cargue en tiempo de
-## ejecución: el mapa viaja adentro del build, igual que antes. Cambiar de mapa
-## en caliente pediría que las dos puntas se pusieran de acuerdo sobre cuál están
-## jugando, y eso es una negociación de red que hoy no existe — el control de
-## versión ya obliga a que cliente y servidor sean el mismo binario, así que
-## mientras el mapa sea parte del binario no pueden diferir.
+## El de `main.tscn` es solo con el que se abre el juego: después lo cambia el servidor
+## entre partidas. Ver scripts/escenarios.gd.
 @onready var level: Level = $Level
+
+@onready var escenarios: Escenarios = $Escenarios
 
 var _spawn_index: int = 0
 
@@ -153,8 +157,9 @@ func _ready() -> void:
 
 	_spawner.spawn_function = _spawn_player
 	$PickupSpawner.spawn_function = _spawn_pickup
-	$UI/Menu/HostButton.pressed.connect(func(): host())
-	$UI/Menu/JoinButton.pressed.connect(func(): join(_address.text))
+	_menu.host_asked.connect(func() -> void: host())
+	_menu.join_asked.connect(func(address: String) -> void: join(address))
+	_menu.leave_asked.connect(func() -> void: leave_session())
 
 	# El cambio de fase lo emiten las dos puntas —el servidor al decidirlo, el
 	# cliente al recibir el aviso— así que esto corre en todas las máquinas. Es
@@ -197,30 +202,13 @@ func _enter_tree() -> void:
 	Controls.apply(Controls.DEFAULT_SCHEME)
 	Controls.load_tunable()
 	Controls.apply_cmdline()
-	_apply_window_mode()
+	Ajustes.load_saved()
+	Ajustes.apply_volume()
+	Ajustes.apply_window()
 
 
 func _input(event: InputEvent) -> void:
 	Controls.note_device(event)
-
-	# El menú se recorre con la cruceta, pero solo si algo tiene el foco para empezar.
-	if Controls.pad_in_use and _menu.visible and get_viewport().gui_get_focus_owner() == null:
-		$UI/Menu/HostButton.grab_focus()
-
-
-## El juego arranca en pantalla completa (lo fija project.godot) porque apuntando
-## con el mouse el cursor confinado a una ventana chica limita el alcance de la
-## mira: el borde de la ventana es el borde del apuntado.
-##
-## "--windowed" lo vuelve a ventana. Hace falta para poder correr dos instancias en
-## la misma máquina, que es como se prueba el netcode: dos pantallas completas
-## superpuestas no se pueden mirar juntas.
-func _apply_window_mode() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-
-	if OS.get_cmdline_user_args().has("--windowed"):
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 
 
 func _process(delta: float) -> void:
@@ -275,7 +263,7 @@ func host(dedicated: bool = false) -> bool:
 
 	_dedicated = dedicated
 	multiplayer.multiplayer_peer = peer
-	_menu.hide()
+	_menu.close()
 	_report("Escuchando en el puerto %d%s" % [
 		_port, " (dedicado, sin jugador propio)" if dedicated else "",
 	])
@@ -312,7 +300,7 @@ func join(address: String, fresh: bool = true) -> bool:
 		return false
 
 	multiplayer.multiplayer_peer = peer
-	_menu.hide()
+	_menu.show_connecting(address)
 	_report("Conectando a %s:%d..." % [address, port])
 	return true
 
@@ -323,6 +311,7 @@ const NOTICE_SECONDS: float = 5.0
 func _report(message: String, seconds: float = NOTICE_SECONDS) -> void:
 	_notice = message
 	_notice_seconds_left = seconds
+	_menu.notice(message)
 	if DisplayServer.get_name() == "headless" or _dedicated:
 		print("[net] ", message)
 
@@ -346,12 +335,15 @@ func _spawn_player(data: Dictionary) -> Node:
 var _color_of: Dictionary = {}
 
 
-## El primer color que no esté usando nadie.
-func _free_color() -> int:
+## [param wanted] si está libre; si no, el primero que no esté usando nadie.
+func _free_color(wanted: int = -1) -> int:
 	var used: Dictionary = {}
 	for node in _players.get_children():
 		if not node.is_queued_for_deletion():
 			used[_color_of.get(node.name, -1)] = true
+
+	if wanted >= 0 and wanted < Player.COLORS.size() and not used.has(wanted):
+		return wanted
 
 	for slot in Player.COLORS.size():
 		if not used.has(slot):
@@ -360,16 +352,24 @@ func _free_color() -> int:
 	return _players.get_child_count()
 
 
+var _last_phase: int = MatchFlow.Phase.IDLE
+
+
 ## Arrancó una partida: cada máquina tira lo suyo.
 ##
 ## En el servidor esto corre **después** de `begin_match()`, que es quien resetea
 ## el estado autoritativo; acá solo va lo que no viaja por red y por lo tanto
 ## cada peer tiene que limpiar por su cuenta.
 func _on_phase_changed(to: int) -> void:
+	# Volver a la sala también es empezar de cero: el servidor mudó y revivió a todos.
+	var from := _last_phase
+	_last_phase = to
 	if to == MatchFlow.Phase.IDLE:
 		_gore.clear_all()
 		loot.clear_all()
-	if to != MatchFlow.Phase.LIVE:
+	if to != MatchFlow.Phase.LIVE and not (
+		to == MatchFlow.Phase.LOBBY and from == MatchFlow.Phase.RESULTS
+	):
 		return
 
 	_gore.clear_all()
@@ -388,6 +388,8 @@ func _on_player_leaving(node: Node) -> void:
 
 func _on_server_start() -> void:
 	Tuning.apply_cmdline()
+	# Antes de que exista nadie que tenga que estar parado en algún lado.
+	escenarios.start()
 
 	# El host también juega, salvo que sea un servidor dedicado.
 	#
@@ -398,6 +400,8 @@ func _on_server_start() -> void:
 	# segundo personaje con el mismo nombre, Godot lo renombra, y todo el código
 	# que busca jugadores por nombre deja de encontrar al bueno.
 	if not _dedicated and not _players.has_node(NodePath(str(multiplayer.get_unique_id()))):
+		sala.introduce_myself(Ajustes.player_name, Ajustes.color)
+		sala.add(multiplayer.get_unique_id())
 		_request_spawn(multiplayer.get_unique_id())
 
 	# [b]Acá ya no se levantan bots.[/b] Antes el servidor arrancaba la partida
@@ -425,7 +429,8 @@ func _on_peer_leave(id: int) -> void:
 	var player := _players.get_node_or_null(NodePath(str(id)))
 	if player != null:
 		player.queue_free()
-	_report("Salió el peer %d" % id)
+	_report("Salió %s (peer %d)" % [sala.name_of(id), id])
+	sala.remove(id)
 	# Se liberó un lugar: si el relleno está activo, entra un bot a ocuparlo.
 	# Con la misma separación que al entrar, y por el mismo motivo.
 	_sync_bots_soon()
@@ -434,6 +439,7 @@ func _on_peer_leave(id: int) -> void:
 ## Apenas conectamos declaramos quiénes somos; el servidor decide si entramos.
 func _on_connected_to_server() -> void:
 	_join_deadline = JOIN_TIMEOUT
+	sala.introduce_myself(Ajustes.player_name, Ajustes.color)
 	_submit_version.rpc_id(1, GameVersion.full())
 
 
@@ -442,6 +448,7 @@ func _on_connected_to_server() -> void:
 func _tick_join_timeout(delta: float) -> void:
 	if _players.has_node(NodePath(str(multiplayer.get_unique_id()))):
 		_join_deadline = 0.0
+		_menu.close()
 		# Ya tenemos personaje, pero si el reloj no arranca la partida no corre.
 		# Pasa cuando el servidor no sostiene el tickrate: se atrasa del reloj
 		# compartido y el cliente nunca logra alinearse. Sin este aviso se ve
@@ -454,12 +461,10 @@ func _tick_join_timeout(delta: float) -> void:
 	if _join_deadline > 0.0:
 		return
 
-	_report(
+	leave_session.call_deferred(
 		"Conectó pero el servidor nunca lo hizo entrar a la partida. " +
-		"Casi siempre es un cliente desactualizado: pedí el build nuevo.",
-		25.0
+		"Casi siempre es un cliente desactualizado: pedí el build nuevo."
 	)
-	_leave_session.call_deferred()
 
 
 ## El reloj de simulación tiene que avanzar. Si no lo hace, el servidor no está
@@ -495,7 +500,7 @@ func _submit_version(client_version: String) -> void:
 			id, client_version, GameVersion.full(),
 		])
 		_version_rejected.rpc_id(id, GameVersion.full())
-		_disconnect_soon(id)
+		drop_peer(id)
 		return
 
 	# Los bots no ocupan cupo: se van solos para hacerle lugar a una persona. Lo
@@ -511,13 +516,16 @@ func _submit_version(client_version: String) -> void:
 		# Se le pasan las partidas hermanas para que siga buscando solo, en vez de
 		# quedarse afuera sin saber que hay lugar al lado.
 		_match_full.rpc_id(id, int(Tuning.match_size), _sibling_ports())
-		_disconnect_soon(id)
+		drop_peer(id)
 		return
 
 	# Diferido a propósito: estamos adentro del procesamiento de un paquete, que
 	# puede caer en medio del tick loop de netfox. Crear el personaje ahí le deja
 	# el historial de estados desalineado contra el del cliente, y el arma empieza
 	# a reconciliar mal.
+	# El escenario va primero: todo lo que sigue está ubicado en él.
+	escenarios.push_to_peer(id)
+	sala.add(id)
 	_request_spawn.call_deferred(id)
 	# El ajuste de bots va separado en el tiempo, no en el mismo frame.
 	#
@@ -535,7 +543,7 @@ func _submit_version(client_version: String) -> void:
 	match_flow.push_to_peer(id)
 	# Después de la fase, que al llegar deja todo como al empezar.
 	loot.push_to_peer(id)
-	_report("Entró el peer %d" % id)
+	_report("Entró %s (peer %d)" % [sala.name_of(id), id])
 
 
 ## Las otras partidas que corren en esta misma máquina, cada una en su puerto.
@@ -563,7 +571,7 @@ func _hop_to_sibling(size: int, alternates: Array) -> void:
 	# desaparecer entera —personajes, reloj y todo— o la siguiente hereda sus
 	# nodos y su tick. Ver [method _teardown_session].
 	_teardown_session()
-	multiplayer.multiplayer_peer = null
+	_go_offline()
 
 	for entry in alternates:
 		var port := int(entry)
@@ -574,25 +582,37 @@ func _hop_to_sibling(size: int, alternates: Array) -> void:
 		join("%s:%d" % [_last_host, port], false)
 		return
 
+	_menu.show_main()
 	_report("Todas las partidas están completas (%d jugadores cada una)." % size, 20.0)
-	_menu.show()
 
 
 @rpc("authority", "reliable")
 func _version_rejected(server_version: String) -> void:
-	_report("Tu cliente es la versión %s y el servidor corre la %s. Necesitás el cliente actualizado." % [
-		GameVersion.full(), server_version,
-	], 20.0)
 	# Diferido: estamos adentro del procesamiento del paquete y soltar el peer
 	# acá mismo deja a la capa de red manipulando algo que ya no existe.
-	_leave_session.call_deferred()
+	leave_session.call_deferred(
+		"Tu cliente es la versión %s y el servidor corre la %s. Necesitás el cliente actualizado." % [
+			GameVersion.full(), server_version,
+		]
+	)
 
 
-func _leave_session() -> void:
+## Vuelve al menú, hosteando o conectado. [param why] es lo que se le explica al jugador.
+func leave_session(why: String = "") -> void:
 	_join_deadline = 0.0
+	_stall_deadline = 0.0
+	var peer := multiplayer.multiplayer_peer
 	_teardown_session()
-	multiplayer.multiplayer_peer = null
-	_menu.show()
+	_go_offline()
+	# Soltarlo no avisa: sin cerrarlo, del otro lado seguimos ocupando un lugar hasta que
+	# venza el plazo de ENet.
+	if peer != null:
+		peer.close()
+
+	_menu.show_main()
+	_notice_seconds_left = 0.0
+	if not why.is_empty():
+		_report(why, 25.0)
 
 
 ## Deja este proceso como si nunca hubiera estado en una partida.
@@ -624,16 +644,25 @@ func _teardown_session() -> void:
 
 	loot.clear_all()
 
+	# Lo que es de haber hosteado: quedaba para el que abría una segunda partida.
+	_bot_ids.clear()
+	_bot_budget = -1
+	_pending_version.clear()
+	_color_of.clear()
+	sala.clear()
+	match_flow.forget()
+
 	NetworkTime.stop()
 
 
 ## Le damos un instante a ENet para que el RPC de rechazo salga por el cable;
 ## cortando en el mismo frame el paquete puede quedar sin enviar y el cliente
 ## se queda sin saber por qué lo echaron.
-func _disconnect_soon(id: int) -> void:
+func drop_peer(id: int) -> void:
 	await get_tree().create_timer(0.5).timeout
 	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
-	if peer != null and multiplayer.is_server():
+	# Al que se le explicó por qué, se va solo antes de que haga falta cortarle.
+	if peer != null and multiplayer.is_server() and multiplayer.get_peers().has(id):
 		peer.disconnect_peer(id)
 
 
@@ -651,14 +680,16 @@ func _tick_version_timeouts(delta: float) -> void:
 
 
 func _on_connection_failed() -> void:
-	multiplayer.multiplayer_peer = null
-	_menu.show()
+	_go_offline()
+	_menu.show_main()
 	_report("No se pudo conectar: el servidor no responde")
 
 
 func _on_client_stop() -> void:
 	_teardown_session()
-	_menu.show()
+	# Diferido: esto lo dispara el propio peer.
+	_go_offline.call_deferred()
+	_menu.show_main()
 
 	# Si seguíamos esperando entrar, no es una caída cualquiera: nunca llegamos a
 	# tener personaje. El caso típico es un cliente desactualizado, al que Godot
@@ -679,13 +710,25 @@ func _on_client_stop() -> void:
 
 func _request_spawn(peer_id: int) -> void:
 	_spawner.spawn({
-		"peer_id": peer_id, "position": pick_spawn_point(), "color": _free_color(),
+		"peer_id": peer_id, "position": pick_spawn_point(),
+		"color": _free_color(sala.wanted_color(peer_id)),
 	})
 
 
 func _is_networked() -> bool:
 	var peer := multiplayer.multiplayer_peer
 	return peer != null and not (peer is OfflineMultiplayerPeer)
+
+
+## Deja la red como al abrir el juego. Con el peer en null, cada `get_unique_id()` del HUD
+## es un error por cuadro.
+func _go_offline() -> void:
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+
+
+## Si este proceso es el servidor de una partida, juegue o no.
+func is_hosting() -> bool:
+	return _is_networked() and multiplayer.is_server()
 
 
 ## Mide cada dos segundos cuántos ticks logró simular el servidor contra cuánto
@@ -874,12 +917,7 @@ func begin_match() -> void:
 	# partidas seguidas repartirían la gente en un orden distinto y la segunda
 	# podría amontonar a todos en la misma punta del mapa.
 	_spawn_index = 0
-
-	for node in _players.get_children():
-		var player := node as Player
-		if player == null or player.is_queued_for_deletion():
-			continue
-		player.reset_for_match(pick_spawn_point())
+	_reset_players()
 
 	# La medición del ritmo arranca de cero con la partida: la ventana que venía
 	# midiendo incluye la sala de espera, donde el servidor hacía otro trabajo.
@@ -890,30 +928,45 @@ func begin_match() -> void:
 	_schedule_pickup()
 
 
+func _reset_players() -> void:
+	for node in _players.get_children():
+		var player := node as Player
+		if player == null or player.is_queued_for_deletion():
+			continue
+		player.reset_for_match(pick_spawn_point())
+
+
 ## Rellena la partida hasta el cupo. Lo llama MatchFlow al entrar en juego; el
 ## resto del tiempo el relleno lo dispara una alta o una baja de jugador.
 func fill_with_bots() -> void:
 	sync_bots()
 
 
-## Echa a todos al menú al terminar la partida.
-##
-## El servidor no espera a que se vayan solos: un cliente minimizado o colgado en
-## la pantalla de resultados dejaría un lugar ocupado en la partida siguiente. Se
-## avisa primero y se corta después, con el mismo respiro que el rechazo por
-## versión, para que el aviso llegue a salir por el cable.
-func send_everyone_home() -> void:
-	if not multiplayer.is_server():
-		return
-
-	_match_over.rpc()
-	for id in multiplayer.get_peers():
-		_disconnect_soon(id)
+## Devuelve a las personas a la sala: vivas, con el marcador en cero y sin bots alrededor.
+## Es también cuando se cambia de escenario.
+func reset_people() -> void:
+	clear_match_world()
+	escenarios.advance()
+	_reset_players()
 
 
-@rpc("authority", "reliable")
-func _match_over() -> void:
-	_report("La partida terminó. Volvés al menú.", 12.0)
+## Se cambió el escenario. Corre en todas las máquinas, con el nuevo ya en su lugar: acá se
+## tira todo lo que estaba apoyado en el anterior o lo recordaba.
+func on_level_changed(to: Level) -> void:
+	level = to
+	_spawn_index = 0
+	_gore.clear_all()
+	loot.build(to)
+	$Vision.forget_level()
+	for node in $Projectiles.get_children():
+		# Las balas son de netfox y las saca el servidor, con aviso.
+		if not node is Bullet:
+			node.queue_free()
+
+	for node in _players.get_children():
+		var player := node as Player
+		if player != null and not player.is_queued_for_deletion():
+			player.on_level_changed()
 
 
 # ---------------------------------------------------------------------------
@@ -1178,10 +1231,11 @@ func _update_crosshair() -> void:
 		Input.mouse_mode = wanted
 
 
-## Marcador de bajas. Cada jugador se identifica por su color, que es el mismo
-## que el de su personaje, así no hacen falta nombres todavía.
+## Marcador de bajas, para mirar de reojo. Cada jugador se identifica por su color; los
+## nombres están en la tabla. Ver scripts/menu/tabla.gd.
 func _update_scoreboard() -> void:
-	if _players.get_child_count() == 0:
+	# En la sala y en el marcador final la tabla ya está a la vista.
+	if _menu.visible or not match_flow.is_live() or _players.get_child_count() == 0:
 		_scoreboard.text = ""
 		return
 
@@ -1268,11 +1322,10 @@ func _handle_cmdline() -> void:
 		var address := args[idx + 1] if idx + 1 < args.size() else "127.0.0.1"
 		join.call_deferred(address)
 	elif args.has("--sim"):
-		_menu.hide()
-	else:
-		return
+		_menu.close()
 
-	NetworkTime.after_tick.connect(_log_positions_on_tick)
+	if ["--dedicated", "--server", "--client", "--sim"].any(func(flag: String) -> bool: return args.has(flag)):
+		NetworkTime.after_tick.connect(_log_positions_on_tick)
 
 	# "--shot archivo.png" saca una foto del viewport y cierra. Es para poder
 	# revisar lo visual sin depender de que alguien mire la pantalla, y captura

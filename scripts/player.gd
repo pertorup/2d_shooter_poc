@@ -512,7 +512,7 @@ func is_local_player() -> bool:
 ## Cambio de arma con las teclas 1..9, entre las que se tienen. Se le pide al servidor,
 ## que decide.
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not is_local_player():
+	if not is_local_player() or Controls.paused:
 		return
 
 	var key := event as InputEventKey
@@ -536,7 +536,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 ## cruceta para arriba va a la pistola y para abajo a las de mano.
 func _unhandled_input(event: InputEvent) -> void:
 	var button := event as InputEventJoypadButton
-	if button == null or not button.pressed or not is_local_player():
+	if button == null or not button.pressed or not is_local_player() or Controls.paused:
 		return
 
 	var held := _weapon_on_the_way()
@@ -1752,7 +1752,7 @@ func _touching_wall() -> bool:
 	)
 
 
-## Lee las escaleras del escenario una sola vez.
+## Lee las escaleras del escenario, una sola vez por escenario.
 ##
 ## Se guarda el rectángulo y no el nodo: lo único que hace falta de una escalera
 ## durante la simulación es su zona, y una lista de Rect2 se consulta sin tocar
@@ -1766,8 +1766,19 @@ func _collect_ladders() -> void:
 	if level == null:
 		return
 
+	_ladders.clear()
 	for ladder in level.ladders():
 		_ladders.append(ladder.grab_rect())
+
+
+## Lo que este personaje recuerda del escenario. El que entra tarde puede haber recibido a
+## los demás antes de saber en cuál se juega, así que no alcanza con leerlo al aparecer.
+func on_level_changed() -> void:
+	_collect_ladders()
+	opening = null
+	opening_ticks = 0
+	if is_local_player():
+		_apply_camera_limits(_camera)
 
 
 ## Decide si este tick se está agarrado a una escalera.

@@ -30,7 +30,7 @@ enum Phase {
 	LOBBY,      ## Hay gente esperando. Se juega en calentamiento, sin daño.
 	COUNTDOWN,  ## Cuenta regresiva a la vista. Ya no arranca nadie más.
 	LIVE,       ## Partida de verdad. Marcador desde cero.
-	RESULTS,    ## Marcador final a la vista, y después todos al menú.
+	RESULTS,    ## Marcador final a la vista, y después todos a la sala.
 }
 
 const Config := preload("res://scripts/game_config.gd")
@@ -47,7 +47,7 @@ const Config := preload("res://scripts/game_config.gd")
 ## anuncio de fase. Un cliente con otro archivo no puede adelantar su cuenta
 ## regresiva.
 var min_humans: int = 1
-var lobby_wait_seconds: float = 20.0
+var lobby_wait_seconds: float = 45.0
 var countdown_seconds: float = 5.0
 var results_seconds: float = 12.0
 var kill_limit: int = 30
@@ -59,10 +59,10 @@ var time_limit_seconds: float = 600.0
 ## Con un solo puerto y una sola partida por proceso no hay a dónde mandarlo, así
 ## que entra ocupando el lugar de un bot y con el marcador en cero, que es lo que
 ## hace Call of Duty. El corte del final existe para que nadie caiga adentro de
-## una partida que está por terminar: entrar para ver el marcador final de otros
-## es peor que esperar.
+## una partida que está por terminar. Está en 0 desde que al terminar se vuelve a la
+## sala: el que llega sobre la hora ya queda adentro para la siguiente.
 var join_in_progress: bool = true
-var join_cutoff_seconds: float = 45.0
+var join_cutoff_seconds: float = 0.0
 
 ## Fase actual y el tick en el que se termina. -1 quiere decir "sin plazo": es lo
 ## que corresponde a IDLE (espera indefinida) y a LIVE cuando no hay límite de
@@ -168,7 +168,13 @@ func accepts_joins() -> bool:
 			var left := seconds_left()
 			return left < 0.0 or left > join_cutoff_seconds
 		_:
-			return false
+			# Mirando el marcador final: en segundos hay sala de nuevo.
+			return true
+
+
+## Si tiene sentido decir "listo": en la sala, y en el marcador final para la revancha.
+func takes_ready() -> bool:
+	return phase == Phase.LOBBY or phase == Phase.RESULTS
 
 
 # ---------------------------------------------------------------------------
@@ -197,7 +203,14 @@ func _on_tick(_delta: float, tick: int) -> void:
 			# Se llenó de personas: no tiene sentido seguir esperando a nadie.
 			if humans >= int(Tuning.match_size):
 				_to_countdown("sala llena")
-			elif tick >= phase_end_tick:
+			elif waits_to_fill() != (phase_end_tick < 0):
+				# Prendieron o apagaron los bots desde F1 con la sala abierta.
+				_to_lobby()
+			elif humans < _least_humans():
+				pass
+			elif _game.sala.everyone_ready():
+				_to_countdown("todos listos")
+			elif phase_end_tick >= 0 and tick >= phase_end_tick:
 				_to_countdown("venció la espera")
 
 		Phase.COUNTDOWN:
@@ -212,8 +225,8 @@ func _on_tick(_delta: float, tick: int) -> void:
 				_to_results("se acabó el tiempo")
 
 		Phase.RESULTS:
-			if tick >= phase_end_tick:
-				_close_match()
+			if tick >= phase_end_tick or _game.sala.everyone_ready():
+				_back_to_lobby()
 
 
 ## Bajas del que va primero. Cuenta a los bots: un bot que llega al límite
@@ -233,11 +246,34 @@ func _to_idle(why: String) -> void:
 	# Se limpia el mapa entero: sin esto quedarían bots jugando solos, que es
 	# exactamente el problema que este archivo vino a resolver.
 	_game.clear_match_world()
+	# Si se fueron con la partida empezada, esa partida ya fue: los próximos van al que sigue.
+	if phase == Phase.LIVE or phase == Phase.RESULTS:
+		_game.escenarios.advance()
+	_game.sala.clear_ready()
 	_set_phase(Phase.IDLE, -1)
 	_game.report_match("Sin jugadores: partida cerrada (%s)" % why)
 
 
+## Si la sala espera a llenarse, sin plazo.
+##
+## [b]Los bots son un relleno mientras no haya gente, no parte del plan.[/b] Con ellos, la
+## sala espera un rato y completa lo que falta. Sin ellos no hay con qué completar: se
+## espera a las personas. Alcanza con `fill_with_bots` en 0 para pasar de uno a otro.
+func waits_to_fill() -> bool:
+	return Tuning.fill_with_bots < 0.5
+
+
+## Con cuántas personas puede arrancar una sala que no se llenó.
+func _least_humans() -> int:
+	return maxi(min_humans, 2 if waits_to_fill() else 1)
+
+
 func _to_lobby() -> void:
+	if waits_to_fill():
+		_set_phase(Phase.LOBBY, -1)
+		_game.report_match("Sala de espera: hasta que se llene")
+		return
+
 	_set_phase(Phase.LOBBY, _ticks_from_now(lobby_wait_seconds))
 	_game.report_match("Sala de espera: %d s por si llega alguien más" % roundi(lobby_wait_seconds))
 
@@ -267,27 +303,33 @@ func _to_live() -> void:
 		NetworkTime.tick + _time_limit_ticks if _time_limit_ticks > 0 else -1
 	)
 	_game.fill_with_bots()
+	_game.escenarios.warm_next()
 	_game.report_match("Partida #%d en juego: %d bajas o %d min" % [
 		serial, kill_limit, roundi(time_limit_seconds / 60.0),
 	])
 
 
 func _to_results(why: String) -> void:
+	_game.sala.clear_ready()
 	_set_phase(Phase.RESULTS, _ticks_from_now(results_seconds))
 	_game.report_match("Fin de la partida #%d: %s" % [serial, why])
 
 
-## Termina el ciclo: los clientes vuelven al menú y el servidor queda en reposo.
+## Termina el ciclo: todos vuelven a la sala, sin desconectarse.
 ##
-## [b]El servidor los suelta y no espera a que se vayan solos.[/b] Un cliente
-## puede quedarse colgado en la pantalla de resultados —cerrado, minimizado, sin
-## foco— y si el servidor esperara su despedida, la próxima partida arrancaría con
-## un lugar ocupado por alguien que no está. Cortar del lado del servidor es la
-## única forma de que la sala quede realmente vacía.
-func _close_match() -> void:
-	_game.report_match("Partida cerrada: todos al menú")
-	_game.send_everyone_home()
-	_to_idle("terminó la partida")
+## Los "listo" dados mirando el marcador se conservan: son la revancha, y si están todos la
+## sala pasa de largo. Quien quedó colgado no ocupa el lugar para siempre porque la sala lo
+## saca por inactividad. Ver [Sala].
+func _back_to_lobby() -> void:
+	_game.reset_people()
+	_to_lobby()
+
+
+## Olvida la partida en esta máquina, al dejar la sesión.
+func forget() -> void:
+	phase = Phase.IDLE
+	phase_end_tick = -1
+	phase_changed.emit(phase)
 
 
 ## Arranca la partida ya, sin sala de espera ni cuenta regresiva.
@@ -350,20 +392,20 @@ func describe() -> String:
 		Phase.IDLE:
 			return "Esperando jugadores"
 		Phase.LOBBY:
-			return "Buscando partida · %s" % _clock()
+			return "Esperando jugadores" if phase_end_tick < 0 else "Esperando jugadores · %s" % clock()
 		Phase.COUNTDOWN:
 			return "Empieza en %d" % ceili(seconds_left())
 		Phase.LIVE:
 			if phase_end_tick < 0:
 				return "%d bajas para ganar" % kill_limit
-			return "%s · %d bajas" % [_clock(), kill_limit]
+			return "%s · %d bajas" % [clock(), kill_limit]
 		Phase.RESULTS:
 			return "Fin de la partida · %d" % ceili(seconds_left())
 		_:
 			return ""
 
 
-func _clock() -> String:
+func clock() -> String:
 	var left := seconds_left()
 	if left < 0.0:
 		return "--:--"

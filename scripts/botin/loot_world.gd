@@ -48,7 +48,19 @@ var _drops: Dictionary = {}
 func _ready() -> void:
 	# Al nivel se lo busca por nodo: los hijos se preparan antes que el padre, y
 	# `Game.level` todavía no existe.
-	var level := get_parent().get_node("Level")
+	build(get_parent().get_node("Level"))
+	NetworkTime.on_tick.connect(_on_tick)
+
+
+## Arma los cofres y las máquinas de [param level], y tira los del anterior.
+func build(level: Node) -> void:
+	clear_all()
+	for old: Node in _chests + _machines:
+		remove_child(old)
+		old.queue_free()
+	_chests.clear()
+	_machines.clear()
+
 	for at: Vector2 in level.chest_points():
 		var chest := Cofre.new()
 		chest.name = "Cofre%d" % _chests.size()
@@ -62,8 +74,6 @@ func _ready() -> void:
 		machine.position = at
 		_machines.append(machine)
 		add_child(machine)
-
-	NetworkTime.on_tick.connect(_on_tick)
 
 
 func chests() -> Array[Cofre]:

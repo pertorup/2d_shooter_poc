@@ -24,6 +24,7 @@ fill_to = Vector2(1, 0.5)
 [node name="Arena01" type="Node2D" unique_id=131542622]
 script = ExtResource("1_level")
 size = Vector2(3400, 1200)
+title = "Refinería"
 
 [node name="Background" type="ColorRect" parent="." unique_id=607476884]
 offset_right = 3400.0

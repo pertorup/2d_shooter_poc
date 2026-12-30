@@ -828,10 +828,10 @@ y que sea cierto.
 ## Escenarios
 
 Un escenario es un archivo propio bajo `scenes/levels/`, con `scripts/level.gd`
-puesto en la raíz. `main.tscn` lo instancia como el hijo `Level` y no contiene
-nada de geometría: le quedan la UI, los spawners, `Projectiles` y `MatchFlow`.
-Para hacer un mapa nuevo se duplica el archivo del nivel y se cambia el que está
-instanciado.
+puesto en la raíz. `main.tscn` trae uno como hijo `Level` y no contiene nada de
+geometría: le quedan la UI, los spawners, `Projectiles` y `MatchFlow`. Durante el juego
+lo cambia `scripts/escenarios.gd`. Para hacer uno nuevo se duplica `plantilla.tscn` y se
+suma a `server.levels`.
 
 Antes todo esto vivía junto en `main.tscn` —geometría, luces, UI y lógica de
 sesión en un solo archivo de 559 líneas— y los puntos de aparición eran dos
@@ -1053,17 +1053,24 @@ al lado del nodo que en una consola media hora después. Godot no recalcula esas
 advertencias cuando se arrastra un hijo, así que el nivel se las pide él mismo
 comparando una huella de los puntos, solo en el editor.
 
-### Por qué el mapa no se elige en tiempo de ejecución
+### La rotación
 
-El nivel es un hijo instanciado y viaja adentro del binario. Un selector de mapas
-pediría que las dos puntas se pusieran de acuerdo sobre cuál están jugando, y esa
-negociación no existe: haría falta que el mapa viajara en el saludo, al lado de
-la versión (ver *Chequeo de versión*). Mientras el mapa sea parte del binario no
-pueden diferir, porque el control de versión ya obliga a que cliente y servidor
-sean el mismo build.
+El servidor pasa al siguiente de `server.levels` al terminar cada partida, también si se
+fueron todos con la partida empezada. El control de versión ya garantiza que las dos
+puntas tienen los mismos archivos, así que por red viaja solo el nombre.
 
-Nada de esto toca la simulación: la geometría estática se resuelve por raycast
-igual que antes y ningún cuerpo del escenario cambió de posición.
+- **Se cambia al volver a la sala, no al arrancar.** El calentamiento sirve para conocer
+  el mapa, y el corte cae cuando no hay nada en juego. Va después de limpiar el mundo y
+  antes de mudar a la gente, que tiene que aparecer en los puntos del nuevo.
+- **Durante la partida se va cargando el que viene**, de fondo (`_warm`).
+- **Al que entra se le dice el escenario antes que nada.** Igual puede haber recibido a
+  los demás personajes primero, porque el spawner no espera al saludo: por eso
+  `Game.on_level_changed` hace que cada uno vuelva a leer sus escaleras.
+- **Todo lo que recuerde algo del nivel tiene que enterarse ahí.** Hoy son los cofres y
+  las máquinas, las luces de `Vision`, las escaleras y los límites de la cámara. Lo que
+  se agregue y lo olvide va a fallar recién en la segunda partida.
+
+Lo comprueba `check_escenarios.gd`.
 
 ---
 
@@ -1284,10 +1291,10 @@ se junta gente en una sala, si no llega nadie más se rellena con bots, se juega
 `scripts/match_flow.gd`.
 
 ```
-IDLE ──entra alguien──▶ LOBBY ──vence la espera──▶ COUNTDOWN ──▶ LIVE
- ▲                        │      o se llena de gente                │
- │                        │                                         │
- └──────────────── se fue el último ◀──── RESULTS ◀── bajas o tiempo
+IDLE ──entra alguien──▶ LOBBY ──todos listos, llena──▶ COUNTDOWN ──▶ LIVE
+ ▲                        ▲      o vence la espera                    │
+ │                        │                                           │
+ └── se fue el último     └──── revancha ──── RESULTS ◀── bajas o tiempo
 ```
 
 | Fase | Qué pasa | Plazo |
@@ -1296,7 +1303,7 @@ IDLE ──entra alguien──▶ LOBBY ──vence la espera──▶ COUNTDOWN
 | `LOBBY` | Se juega en calentamiento: se dispara, no se hiere. Todavía sin bots. | `lobby_wait_seconds` |
 | `COUNTDOWN` | Cuenta regresiva a la vista. | `countdown_seconds` |
 | `LIVE` | Partida de verdad, marcador desde cero. | `time_limit_seconds` |
-| `RESULTS` | Marcador final a la vista, y después todos al menú. | `results_seconds` |
+| `RESULTS` | Marcador final a la vista, y después todos a la sala. | `results_seconds` |
 
 Los números están en la sección `match` de `config/game_config.json` y se cambian
 sin recompilar, por la misma razón que el balance de las armas: el ritmo de una
@@ -1392,8 +1399,29 @@ levantado quedaba dibujado en el piso para siempre— y para el reloj.
 Con un solo puerto y una sola partida por proceso, no dejar entrar a mitad de
 partida significa que un amigo que llega treinta segundos tarde espera diez
 minutos. Entra ocupando el lugar de un bot y con el marcador en cero, que es lo
-que hace Call of Duty. `join_cutoff_seconds` corta la entrada cerca del final:
-entrar para ver el marcador final de otros es peor que esperar.
+que hace Call of Duty. `join_cutoff_seconds` puede cerrar la entrada cerca del final;
+está en 0 desde que al terminar se vuelve a la sala, porque el que llega sobre la hora
+ya queda adentro para la siguiente.
+
+### Al terminar se vuelve a la sala, no al menú
+
+Antes el servidor cortaba a todos, y eso garantizaba que nadie colgado ocupara un lugar.
+Ahora la gente sigue conectada y se la resetea en su lugar, igual que al arrancar. Volver
+de `RESULTS` a `LOBBY` hace la misma limpieza local que entrar en `LIVE`, porque el
+servidor también mudó y revivió a todos.
+
+De los colgados se ocupa `sala.gd`: pasado `afk_seconds` sin una tecla, afuera. **La mira
+no cuenta como actividad**, porque apunta al puntero desde el personaje y gira sola cuando
+reaparece en otro lado.
+
+### Los RPC de la sala van en su propio nodo
+
+Godot compara los métodos de red nodo por nodo, y si no coinciden bloquea los de ese nodo.
+El aviso de "tu cliente está viejo" vive en `Main`: cada RPC que se agrega o se saca de ahí
+hace que los clientes de la versión anterior vean el mensaje genérico en vez de ese.
+
+El nombre y el color son un pedido. El servidor limpia el nombre, lo hace único y reparte
+el color si está libre.
 
 ### Se corta el daño, no el gatillo
 

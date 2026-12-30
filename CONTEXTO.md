@@ -104,6 +104,8 @@ estar firmado. Hay que ir a "Más información" → "Ejecutar de todas formas".
 | `--no-smoothing` | apaga el disimulo de correcciones, para comparar a ojo |
 | `--no-lag-comp` | apaga la compensación de lag |
 | `--sim` | conecta por el NetworkSimulator de netfox (solo en editor) |
+| `--escenario X` | en el servidor: juega siempre en ese, sin rotar |
+| `--nombre X` | juega con ese nombre sin guardarlo |
 | `--jetpack` | todos arrancan con jetpack, y se les repone al reaparecer |
 | `--arsenal` | en el servidor: todos arrancan con todas las armas |
 | `--weapon N` | arranca con el arma N (desde 0); en un cliente, el servidor necesita `--arsenal` |
@@ -199,29 +201,51 @@ instancia quemaba CPU simulando a nadie las 24 horas.
 Desde v0.9.0 hay un ciclo de verdad, en `scripts/match_flow.gd`:
 
 ```
-IDLE ──entra alguien──▶ LOBBY ──vence la espera──▶ COUNTDOWN ──▶ LIVE
- ▲                        │      o se llena de gente                │
- │                        │                                         │
- └──────────────── se fue el último ◀──── RESULTS ◀── bajas o tiempo
+IDLE ──entra alguien──▶ LOBBY ──todos listos, llena──▶ COUNTDOWN ──▶ LIVE
+ ▲                        ▲      o vence la espera                    │
+ │                        │                                           │
+ └── se fue el último     └──── revancha ──── RESULTS ◀── bajas o tiempo
 ```
 
 - **Sin nadie conectado no se simula nada**: cero bots, cero jetpacks, cero balas.
-- El primero que entra abre una **sala de espera de 20 s** por si llega alguien
-  más. En la sala se dispara pero no se hiere.
-- Vencida la espera (o llena de gente), **5 s de cuenta regresiva** y arranca la
+- El primero que entra abre una **sala de espera de 45 s** por si llega alguien
+  más. En la sala se dispara pero no se hiere. Con **Enter** (Select en el joystick)
+  cada uno marca listo, y con todos listos no se espera más.
+- Vencida la espera (o llena de gente, o todos listos), **5 s de cuenta regresiva** y arranca la
   partida **desde cero**: marcador en 0, todos vivos, mapa limpio, relleno con
   bots hasta el cupo.
 - Termina con **30 bajas o 10 minutos**, lo que llegue primero. Después,
-  **12 s de marcador final** y todos al menú.
-- El que llega a mitad de partida entra ocupando el lugar de un bot, salvo en los
-  últimos 45 s.
+  **12 s de marcador final** y todos de vuelta a la sala, sin desconectarse. Enter en
+  el marcador es la revancha: si la piden todos, se pasa de largo.
+- **Cada partida va al escenario siguiente** de `server.levels`. Se cambia al volver a la
+  sala.
+- El que llega a mitad de partida entra ocupando el lugar de un bot.
+- **Los bots son relleno mientras no haya gente.** Con `fill_with_bots` en 0 la sala no
+  tiene plazo: arranca al llenarse, o cuando todos marcan listo si son dos o más.
+- Al que no toca nada durante 3 minutos se lo saca, así nadie dormido deja al servidor
+  jugando solo.
 
-Los siete números están en la sección `match` de `config/game_config.json` y se
+Los números están en la sección `match` de `config/game_config.json` y se
 cambian **sin recompilar**. El porqué de cada decisión está en ARQUITECTURA.md.
 
 Para probar sin esperar los 25 s, las comprobaciones headless llaman a
 `match_flow.start_now()`. No hay bandera equivalente para producción a propósito:
 esperar es lo que hace que dos personas caigan en la misma partida.
+
+### Menú y sala
+
+Desde v0.12.0. **JUGAR** conecta a `server.address` de `game_config.json`, así que
+`JUGAR.bat` ya no pasa la IP; `--client` sigue andando y saltea el menú. Hostear y
+entrar por IP están en Avanzado. **Esc** (Start) abre la pausa, que no frena la partida,
+y **Tab** (Select) muestra la tabla.
+
+- `scripts/menu/menu.gd` — las páginas del menú. El título del juego es provisorio: `TITLE`.
+  "Refinería" es el escenario; el nombre de cada uno es `title` en su nivel.
+- `scripts/menu/tabla.gd` — sala, marcador y resultados.
+- `scripts/menu/ajustes.gd` — nombre, color, volumen y pantalla, en `user://ajustes.cfg`.
+- `scripts/sala.gd` — nombres, listo, ping e inactivos. Lo decide el servidor.
+
+Lo comprueba `check_sala.gd`. Para dos ventanas en la misma máquina, `--nombre X`.
 
 ### Palancas de red para medir sin recompilar
 
@@ -445,10 +469,19 @@ un cohete que hiere a tres se ve igual que uno que hiere a uno.
 
 ### Diseñar un escenario
 
-El mapa vive en `scenes/levels/arena_01.tscn`, aparte de `main.tscn`, que ahora
-solo tiene la UI y la lógica de sesión. Para hacer uno nuevo se duplica el
-archivo y se cambia el nodo `Level` que instancia `main.tscn`. El detalle del
-contrato está en [ARQUITECTURA.md](ARQUITECTURA.md), sección *Escenarios*.
+Cada escenario es un archivo en `scenes/levels/`, aparte de `main.tscn`, que solo tiene
+la UI y la lógica de sesión. **Para sumar uno:**
+
+1. Duplicar `plantilla.tscn` con otro nombre: letras, números y guiones bajos.
+2. En la raíz, poner `title` (lo que se lee en la sala) y `size`.
+3. Probarlo sin esperar la rotación: `-- --server --escenario nombre`.
+4. Agregar el nombre a `server.levels` en `game_config.json`. Ese es el orden en que se
+   juegan. Después, deploy: el archivo tiene que estar en el cliente de todos.
+
+El fondo pintado y los faroles de la refinería (`Arte`) son de ese mapa: tienen sus
+medidas escritas, así que otro escenario necesita los suyos.
+
+El detalle del contrato está en [ARQUITECTURA.md](ARQUITECTURA.md), sección *Escenarios*.
 
 Lo que hay adentro del nivel:
 
@@ -542,9 +575,9 @@ rollback—, así que se desciende por el borde o por escalera.
 Lo que viene se agrega a la pieza y aparece en todos los mapas de una vez: el
 arte por material.
 
-**El mapa es parte del binario.** No hay selector en tiempo de ejecución y no
-puede haberlo sin que el saludo negocie cuál se juega, así que cambiar el mapa
-obliga a subir la versión y reenviar el cliente, igual que cualquier otro cambio.
+**Los mapas son parte del binario**, así que tocar uno obliga a subir la versión y
+reenviar el cliente. Cambiar el orden o sacar uno de la rotación no: alcanza con el JSON
+del servidor.
 
 ### Arte de la refinería (rama `arte-refineria`)
 
@@ -567,7 +600,8 @@ La tipografía sale de `python tools/arte/fuente.py`; después hay que reimporta
 ### Ideas mencionadas y no hechas
 
 - Ayuda de puntería y vibración para el joystick
-- Nombres de jugador (hoy el marcador se identifica solo por color)
+- Nombres sobre los personajes: están en la tabla, no en el mundo. Hay que cuidar que no
+  delaten a alguien escondido
 - Indicador en el borde de pantalla apuntando al rival, que con la cámara
   siguiendo a cada uno se pierde de vista
 - Separar versión de protocolo de versión de build, para no tener que reenviar

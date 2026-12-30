@@ -53,6 +53,9 @@ extends Node2D
 ## nivel al aparecer.
 @export var size: Vector2 = Vector2(2560, 1200)
 
+## Cómo se llama el escenario para el que juega. Se ve en la sala.
+@export var title: String = ""
+
 ## Los contenedores que este script sabe leer.
 const SPAWNS_NODE: StringName = &"SpawnPoints"
 const PICKUPS_NODE: StringName = &"PickupPoints"

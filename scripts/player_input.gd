@@ -171,6 +171,11 @@ func _gather() -> void:
 		_gather_bot()
 		return
 
+	# En pausa la partida sigue: el personaje se queda quieto donde está.
+	if Controls.paused:
+		_release_all()
+		return
+
 	var stick := Controls.pad_move()
 	movement = clampf(Input.get_axis("move_left", "move_right") + stick.x, -1.0, 1.0)
 
@@ -197,6 +202,20 @@ func _gather() -> void:
 	for kind in Curas.KINDS:
 		if Input.is_action_pressed(Curas.ACTIONS[kind]):
 			heal = kind
+
+
+## Suelta todo menos la mira.
+func _release_all() -> void:
+	_jump_buffer = false
+	movement = 0.0
+	jump = false
+	up = false
+	crouch = false
+	jetpack = false
+	shoot = false
+	reload = false
+	interact = false
+	heal = Curas.NONE
 
 
 ## Pone el componente de apuntado al día con lo elegido en el panel.
