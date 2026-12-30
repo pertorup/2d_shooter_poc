@@ -1,46 +1,35 @@
 class_name GamepadAimSource
 extends AimSource
-## Apuntado con el stick derecho del gamepad.
+## Apuntado con la palanca derecha: el ángulo de la palanca es el ángulo de la mira.
 ##
-## Existe hoy para demostrar que el resto del sistema no depende del teclado:
-## cambiar [member AimComponent.source] por una instancia de esto es lo único que
-## hace falta para jugar con joystick.
+## Soltarla deja la mira donde estaba, porque si no cada vez que el pulgar se va a un
+## botón el personaje dejaría de apuntar. Pero pasado un rato sin tocarla, caminar lleva
+## la mira hacia adelante: correr mirando para atrás no es lo que nadie quiere.
 ##
-## Con el apuntado continuo el stick aporta algo que el teclado no puede: el eje
-## vertical no vale solo -1, 0 o 1, así que inclinarlo a medias barre la mira más
-## despacio. Eso sale gratis porque [AimComponent] multiplica el eje por la
-## velocidad.
-##
-## Queda anotado lo que este mapeo **no** hace: el stick da una posición
-## absoluta, y acá se usa como velocidad de barrido. Un jugador de gamepad
-## esperaría que el ángulo del stick fuera el ángulo de la mira, sin barrido. Es
-## una decisión de diseño, no una limitación técnica: cuando se pruebe con un
-## mando de verdad se resuelve agregando un modo absoluto al componente.
-##
-## Se leen los ejes crudos en vez de acciones del InputMap para poder distinguir
-## el dispositivo: en pantalla partida cada jugador tiene su propio [member
-## device], y las acciones no dicen de qué mando vinieron.
+## Se leen los ejes crudos y no acciones para tomarlos del mando que se está usando
+## ([member Controls.pad_device]) y con una zona muerta radial. Por eje, una palanca
+## apenas inclinada saltaría entre las cuatro direcciones.
 
-## Zona muerta radial, no por eje. Por eje, un stick apenas movido hacia arriba
-## dispararía el barrido vertical mientras el horizontal sigue en ruido, y el
-## personaje se daría vuelta solo.
 const DEADZONE: float = 0.4
 
-## Mando del que se lee. Cero es el primero conectado.
-var device: int = 0
+## Lecturas sin tocar la palanca hasta que caminar vuelve a mandar. Hay una por tick.
+const IDLE_READS: int = 40
+
+var _idle: int = IDLE_READS
 
 
-func _init(joy_device: int = 0) -> void:
-	device = joy_device
+func is_absolute() -> bool:
+	return true
 
 
-func read() -> Vector2:
-	var raw := Vector2(
-		Input.get_joy_axis(device, JOY_AXIS_RIGHT_X),
-		Input.get_joy_axis(device, JOY_AXIS_RIGHT_Y),
-	)
+func read_direction() -> Vector2:
+	var stick := Controls.pad_axes(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y)
+	if stick.length() >= DEADZONE:
+		_idle = 0
+		return stick
 
-	if raw.length() < DEADZONE:
+	_idle += 1
+	if _idle < IDLE_READS or Input.is_action_pressed("shoot"):
 		return Vector2.ZERO
 
-	return raw
+	return Vector2(signf(Controls.pad_move().x), 0.0)

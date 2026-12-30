@@ -185,7 +185,7 @@ func _reload_cost(info: Dictionary) -> String:
 	var color := "#7fe08a" if info["reload_tactical"] else "#8a8a95"
 
 	return "[color=%s][font_size=10]%s · %.2f s%s[/font_size][/color]" % [
-		color, Controls.binding_name("reload").to_upper(), seconds, suffix,
+		color, Controls.hint("reload")["name"], seconds, suffix,
 	]
 
 

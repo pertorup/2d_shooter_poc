@@ -173,6 +173,10 @@ Funciona y está verificado punta a punta:
 - Seis teclas de arma: pistola, SMG, escopeta, rifle, lanzacohetes, y en el 6 las
   de mano (hacha, motosierra, cuchilla y katana; apretar de nuevo pasa a la
   siguiente). Se arranca solo con la pistola, que es la única con reserva infinita
+- Se juega con teclado y mouse o con joystick, y se cambia de uno a otro tocándolo:
+  manda el último aparato usado (`Controls.pad_in_use`), que también decide qué
+  botón dibujan los avisos. El mapa de botones está en `Controls.PAD_BUTTONS` y en F1.
+  Lo comprueba `check_pad.gd`
 - Ocho cofres (`ChestPoints` en el nivel) que se abren manteniendo E y dan un arma,
   o munición si ya estaba. Al morir se conservan armas y balas, sin recargar; la
   que estaba en la mano queda en el piso hasta que el dueño vuelve, y quien la
@@ -558,9 +562,7 @@ La tipografía sale de `python tools/arte/fuente.py`; después hay que reimporta
 
 ### Ideas mencionadas y no hechas
 
-- Jugar con joystick: el aviso de recarga ya dibuja el botón de Xbox o PlayStation
-  (`Controls.hint`), pero ninguna acción tiene botones asignados ni hay apuntado
-  con palanca
+- Ayuda de puntería y vibración para el joystick
 - Nombres de jugador (hoy el marcador se identifica solo por color)
 - Indicador en el borde de pantalla apuntando al rival, que con la cámara
   siguiendo a cada uno se pierde de vista

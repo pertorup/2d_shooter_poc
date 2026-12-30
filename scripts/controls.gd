@@ -240,6 +240,9 @@ static func apply(index: int) -> void:
 		for button in mouse[action]:
 			InputMap.action_add_event(action, _button_event(button))
 
+	for action: String in bindings:
+		_add_pad(action)
+
 	current = index
 	# El dispositivo viene con el esquema: los dos no son intercambiables —apuntando
 	# con el mouse el disparo está en un botón y con el teclado en una tecla— así que
@@ -263,13 +266,17 @@ static func bind_mouse(action: String, button: int) -> String:
 	return _bind(action, _button_event(button))
 
 
-## Evento asignado a [param action], o null si quedó sin asignar.
+## Tecla o botón de mouse asignado a [param action], o null si quedó sin asignar. Los del
+## joystick no cuentan: son fijos y van aparte.
 static func event_of(action: String) -> InputEvent:
 	if not InputMap.has_action(action):
 		return null
 
-	var events := InputMap.action_get_events(action)
-	return events[0] if events.size() > 0 else null
+	for event in InputMap.action_get_events(action):
+		if event is InputEventKey or event is InputEventMouseButton:
+			return event
+
+	return null
 
 
 ## Tecla asignada a [param action], o 0 si no tiene una (puede tener un botón).
@@ -301,26 +308,98 @@ const SHAPE_CROSS: int = 2
 const SHAPE_CIRCLE: int = 3
 const SHAPE_SQUARE: int = 4
 const SHAPE_TRIANGLE: int = 5
+const SHAPE_DPAD_UP: int = 6
 
 const PAD_COLORS: Array[Color] = [
 	Color("#7ed957"), Color("#ff6b5e"), Color("#5aa9ff"), Color("#ffd34d"),
 ]
 
-## Los avisos tienen que nombrar lo que el jugador tiene en las manos: es el último
-## aparato que tocó.
+## Botones del joystick. Se suman a las teclas de cualquier esquema y no se reasignan.
+##
+## La palanca izquierda no está acá: ver [method pad_move]. La cruceta tampoco, porque
+## elige armas y eso no es input de la simulación: ver `Player._unhandled_input`.
+const PAD_BUTTONS: Dictionary = {
+	"jump": JOY_BUTTON_A,
+	"crouch": JOY_BUTTON_B,
+	"reload": JOY_BUTTON_X,
+	"interact": JOY_BUTTON_Y,
+}
+const PAD_TRIGGERS: Dictionary = {
+	"shoot": JOY_AXIS_TRIGGER_RIGHT,
+	"jetpack": JOY_AXIS_TRIGGER_LEFT,
+}
+
+## Hasta dónde la palanca izquierda no hace nada, y desde dónde ya es ir a fondo.
+const PAD_DEADZONE: float = 0.25
+const PAD_FULL: float = 0.85
+
+## Cuánto hay que inclinarla para arriba o abajo para trepar o agacharse.
+const PAD_VERTICAL: float = 0.6
+
+## Cuántos píxeles de un tirón tiene que moverse el mouse para dejar el joystick: menos es
+## alguien que rozó la mesa.
+const MOUSE_WAKE: float = 8.0
+
+## Con qué se está jugando: es el último aparato que se tocó. De esto salen los avisos y de
+## dónde se apunta, así que se puede cambiar de uno a otro en cualquier momento.
 static var pad_in_use: bool = false
+
+## Qué mando es, si hay varios enchufados.
+static var pad_device: int = 0
+
 static var _pad_is_sony: bool = false
+
+
+## Dos ejes crudos del mando en uso.
+static func pad_axes(x: JoyAxis, y: JoyAxis) -> Vector2:
+	return Vector2(Input.get_joy_axis(pad_device, x), Input.get_joy_axis(pad_device, y))
+
+
+## La palanca izquierda, ya interpretada: x en [-1, 1] para caminar, y en -1, 0 o 1 para
+## trepar o agacharse. Cero si no se está jugando con joystick.
+##
+## [b]Inclinada para arriba o para abajo no camina.[/b] Un pulgar nunca empuja derecho, y
+## el poco de costado que siempre se cuela soltaba la escalera: ver `_resolve_ladder`.
+static func pad_move() -> Vector2:
+	if not pad_in_use:
+		return Vector2.ZERO
+
+	var stick := pad_axes(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y)
+	if absf(stick.y) >= PAD_VERTICAL and absf(stick.y) > absf(stick.x) * 1.5:
+		return Vector2(0.0, signf(stick.y))
+
+	var push := clampf((absf(stick.x) - PAD_DEADZONE) / (PAD_FULL - PAD_DEADZONE), 0.0, 1.0)
+	return Vector2(push * signf(stick.x), 0.0)
+
+
+static func _add_pad(action: String) -> void:
+	if PAD_BUTTONS.has(action):
+		var button := InputEventJoypadButton.new()
+		button.device = -1
+		button.button_index = PAD_BUTTONS[action]
+		InputMap.action_add_event(action, button)
+	elif PAD_TRIGGERS.has(action):
+		var trigger := InputEventJoypadMotion.new()
+		trigger.device = -1
+		trigger.axis = PAD_TRIGGERS[action]
+		trigger.axis_value = 1.0
+		InputMap.action_add_event(action, trigger)
 
 
 static func note_device(event: InputEvent) -> void:
 	var stick := event as InputEventJoypadMotion
+	var motion := event as InputEventMouseMotion
 	if event is InputEventJoypadButton or (stick != null and absf(stick.axis_value) > 0.5):
-		if not pad_in_use:
+		if not pad_in_use or pad_device != event.device:
+			pad_device = event.device
 			var pad := Input.get_joy_name(event.device).to_lower()
 			_pad_is_sony = pad.contains("sony") or pad.contains("ps3") or pad.contains("ps4") \
 				or pad.contains("ps5") or pad.contains("playstation") or pad.contains("dual")
 		pad_in_use = true
-	elif event is InputEventKey or event is InputEventMouseButton:
+	elif (
+		event is InputEventKey or event is InputEventMouseButton
+		or (motion != null and motion.relative.length() > MOUSE_WAKE)
+	):
 		pad_in_use = false
 
 
@@ -334,19 +413,32 @@ static func hint(action: String) -> Dictionary:
 			if event is InputEventJoypadMotion:
 				var right: bool = event.axis == JOY_AXIS_TRIGGER_RIGHT
 				var trigger := ("R2" if right else "L2") if _pad_is_sony else ("RT" if right else "LT")
-				return {"text": trigger, "shape": SHAPE_KEY, "color": Color.WHITE}
+				return {"text": trigger, "name": trigger, "shape": SHAPE_KEY, "color": Color.WHITE}
 
-	return {"text": binding_name(action).to_upper(), "shape": SHAPE_KEY, "color": Color.WHITE}
+	var key := binding_name(action).to_upper()
+	return {"text": key, "name": key, "shape": SHAPE_KEY, "color": Color.WHITE}
+
+
+## Lo mismo para volver a la pistola, que no es una acción.
+static func pistol_hint() -> Dictionary:
+	if pad_in_use:
+		return pad_hint(JOY_BUTTON_DPAD_UP, _pad_is_sony)
+
+	return {"text": "1", "name": "1", "shape": SHAPE_KEY, "color": Color.WHITE}
 
 
 static func pad_hint(button: int, sony: bool) -> Dictionary:
 	if button >= JOY_BUTTON_A and button <= JOY_BUTTON_Y:
 		if not sony:
-			return {"text": "ABXY"[button], "shape": SHAPE_ROUND, "color": PAD_COLORS[button]}
+			return {"text": "ABXY"[button], "name": "ABXY"[button], "shape": SHAPE_ROUND, "color": PAD_COLORS[button]}
 
 		# En el mismo lugar del mando, en PlayStation: cruz, círculo, cuadrado, triángulo.
 		var colors: Array[Color] = [Color("#7fa8ff"), Color("#ff7b7b"), Color("#f29ad1"), Color("#5fd6b4")]
-		return {"text": "", "shape": SHAPE_CROSS + button, "color": colors[button]}
+		var names: Array[String] = ["CRUZ", "CÍRCULO", "CUADRADO", "TRIÁNGULO"]
+		return {"text": "", "name": names[button], "shape": SHAPE_CROSS + button, "color": colors[button]}
+
+	if button == JOY_BUTTON_DPAD_UP:
+		return {"text": "", "name": "CRUCETA ARRIBA", "shape": SHAPE_DPAD_UP, "color": Color.WHITE}
 
 	var text := "B%d" % button
 	match button:
@@ -354,11 +446,7 @@ static func pad_hint(button: int, sony: bool) -> Dictionary:
 		JOY_BUTTON_RIGHT_SHOULDER: text = "R1" if sony else "RB"
 		JOY_BUTTON_LEFT_STICK: text = "L3" if sony else "LS"
 		JOY_BUTTON_RIGHT_STICK: text = "R3" if sony else "RS"
-		JOY_BUTTON_DPAD_UP: text = "↑"
-		JOY_BUTTON_DPAD_DOWN: text = "↓"
-		JOY_BUTTON_DPAD_LEFT: text = "←"
-		JOY_BUTTON_DPAD_RIGHT: text = "→"
-	return {"text": text, "shape": SHAPE_KEY, "color": Color.WHITE}
+	return {"text": text, "name": text, "shape": SHAPE_KEY, "color": Color.WHITE}
 
 
 static func key_name(keycode: int) -> String:
@@ -500,6 +588,7 @@ static func _bind(action: String, event: InputEvent) -> String:
 	_ensure_action(action)
 	InputMap.action_erase_events(action)
 	InputMap.action_add_event(action, event)
+	_add_pad(action)
 
 	# Ya no es ninguno de los esquemas armados, aunque por casualidad coincida:
 	# afirmar lo contrario haría que el panel marcara como activo un esquema que

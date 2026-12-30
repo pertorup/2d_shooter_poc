@@ -87,7 +87,7 @@ func _draw_ring(at: Vector2, progress: float) -> void:
 func _draw_hint(at: Vector2) -> void:
 	_text(
 		FONT, _to_screen(at) + Vector2(0, 14),
-		"MANTENÉ %s PARA ABRIR" % Controls.binding_name("interact").to_upper(), 20, FILL
+		"MANTENÉ %s PARA ABRIR" % Controls.hint("interact")["name"], 20, FILL
 	)
 
 

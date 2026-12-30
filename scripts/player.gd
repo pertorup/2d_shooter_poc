@@ -511,6 +511,45 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
+## Con joystick: los botones de arriba (o la cruceta a los costados) pasan de arma, la
+## cruceta para arriba va a la pistola y para abajo a las de mano.
+func _unhandled_input(event: InputEvent) -> void:
+	var button := event as InputEventJoypadButton
+	if button == null or not button.pressed or not is_local_player():
+		return
+
+	var held := _weapon_on_the_way()
+	var index := -1
+	match button.button_index:
+		JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_DPAD_RIGHT: index = Weapons.cycle(owned, held, 1)
+		JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_DPAD_LEFT: index = Weapons.cycle(owned, held, -1)
+		JOY_BUTTON_DPAD_UP: index = Weapons.pick_for_slot(1, owned, held)
+		JOY_BUTTON_DPAD_DOWN: index = Weapons.pick_for_slot(6, owned, held)
+
+	if index < 0 or index == held:
+		return
+
+	_asked_weapon = index
+	_asked_tick = NetworkTime.tick
+	_ask_for_weapon(index)
+	get_viewport().set_input_as_handled()
+
+
+## La última pedida con el joystick, mientras la respuesta del servidor puede estar en
+## viaje. Pasando de a una, dos toques rápidos partirían los dos de la misma y el segundo
+## se perdería.
+const ASK_TICKS: int = 20
+var _asked_weapon: int = 0
+var _asked_tick: int = -ASK_TICKS
+
+
+func _weapon_on_the_way() -> int:
+	if NetworkTime.tick - _asked_tick < ASK_TICKS and owns(_asked_weapon):
+		return _asked_weapon
+
+	return weapon_index
+
+
 ## El host también juega, y un RPC a uno mismo no está permitido: en ese caso se
 ## equipa directo, que es exactamente lo que haría el servidor al recibirlo.
 func _ask_for_weapon(slot: int) -> void:

@@ -592,6 +592,16 @@ func pick_for_slot(slot: int, owned: int, current: int) -> int:
 	return -1
 
 
+## La siguiente de las que se tienen ([param step] 1) o la anterior (-1), dando la vuelta.
+func cycle(owned: int, current: int, step: int) -> int:
+	for i in range(1, catalog.size() + 1):
+		var index := posmod(current + step * i, catalog.size())
+		if owned & (1 << index) != 0:
+			return index
+
+	return current
+
+
 ## Sortea qué sale de un cofre para quien ya tiene [param owned], o -1 si nada.
 ##
 ## Un arma de mano repetida no serviría de nada —no lleva munición—, así que esas solo

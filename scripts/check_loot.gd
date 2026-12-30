@@ -226,12 +226,10 @@ func _check_rules() -> void:
 	_check(Controls.hint("reload")["text"] == "R", "el aviso de recarga muestra la tecla asignada")
 	var pad := InputEventJoypadButton.new()
 	pad.button_index = JOY_BUTTON_X
-	InputMap.action_add_event("reload", pad)
 	Controls.note_device(pad)
 	_check(Controls.hint("reload")["text"] == "X", "y el botón si se está usando un joystick")
 	Controls.note_device(InputEventKey.new())
 	_check(Controls.hint("reload")["text"] == "R", "y vuelve a la tecla al tocar el teclado")
-	InputMap.action_erase_event("reload", pad)
 
 	var bullet: GDScript = load("res://scripts/bullet.gd")
 	var body := Rect2(40, -24, 28, 48)

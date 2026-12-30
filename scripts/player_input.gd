@@ -165,14 +165,15 @@ func _gather() -> void:
 		_gather_bot()
 		return
 
-	movement = Input.get_axis("move_left", "move_right")
+	var stick := Controls.pad_move()
+	movement = clampf(Input.get_axis("move_left", "move_right") + stick.x, -1.0, 1.0)
 
 	jump = _jump_buffer
 	_jump_buffer = false
 
 	# La misma tecla que el salto, pero sin consumir: ver `up`.
-	up = Input.is_action_pressed("jump")
-	crouch = Input.is_action_pressed("crouch")
+	up = Input.is_action_pressed("jump") or stick.y < 0.0
+	crouch = Input.is_action_pressed("crouch") or stick.y > 0.0
 	jetpack = Input.is_action_pressed("jetpack")
 
 	_sync_aim_settings()
@@ -221,12 +222,13 @@ func _sync_aim_settings() -> void:
 	)
 
 
-## Formas de apuntar disponibles. Son tres y no dos: el mouse tiene dos, y la de
+## Formas de apuntar disponibles. El mouse tiene dos, y la de
 ## barrido se mantiene porque no está dicho cuál de las dos se siente mejor.
 enum AimKind {
 	KEYBOARD,
 	MOUSE_SWEEP,
 	MOUSE_FREE,
+	GAMEPAD,
 }
 
 ## Con cuál está armado el origen actual. Se guarda en vez de preguntarle al origen
@@ -235,6 +237,9 @@ var _source_kind: AimKind = AimKind.KEYBOARD
 
 
 func _wanted_kind() -> AimKind:
+	if Controls.pad_in_use:
+		return AimKind.GAMEPAD
+
 	if Controls.aim_device != Controls.DEVICE_MOUSE:
 		return AimKind.KEYBOARD
 
@@ -247,6 +252,7 @@ func _make_source(kind: AimKind) -> AimSource:
 		# desde él.
 		AimKind.MOUSE_FREE: return MousePointerAimSource.new(_player)
 		AimKind.MOUSE_SWEEP: return MouseAimSource.new()
+		AimKind.GAMEPAD: return GamepadAimSource.new()
 
 	return KeyboardAimSource.new()
 

@@ -35,6 +35,7 @@ var _age: float = 0.0
 var _glow: Brillo = null
 var _picture: Texture2D = null
 var _hint: Dictionary = {}
+var _spent: bool = false
 
 
 func _ready() -> void:
@@ -42,15 +43,10 @@ func _ready() -> void:
 	hide()
 	if not Presentation.enabled():
 		set_process(false)
-		set_process_input(false)
 		return
 
 	_glow = Brillo.new()
 	add_child(_glow)
-
-
-func _input(event: InputEvent) -> void:
-	Controls.note_device(event)
 
 
 func _process(delta: float) -> void:
@@ -75,9 +71,10 @@ func _choose(player: Player) -> void:
 	if info["melee"] or info["reloading"] or int(info["ammo"]) > 0:
 		return
 
-	if int(info["reserve"]) == 0:
+	_spent = int(info["reserve"]) == 0
+	if _spent:
 		_picture = Kit.piece("w_pistola")
-		_hint = {"text": "1", "shape": Controls.SHAPE_KEY, "color": CAP}
+		_hint = Controls.pistol_hint()
 		return
 
 	var style := String(player.weapon_def()["reload_style"])
@@ -110,7 +107,7 @@ func _draw() -> void:
 	var center := Vector2(left + art.x * 0.5, 0)
 
 	_glow.position = center
-	_glow.shine(SPENT if _hint["text"] == "1" else EMPTY, 34.0 + 10.0 * beat, 0.55 + 0.45 * beat)
+	_glow.shine(SPENT if _spent else EMPTY, 34.0 + 10.0 * beat, 0.55 + 0.45 * beat)
 
 	var grown := art * (1.0 + 0.14 * beat)
 	var lit := Color.WHITE.lerp(Color(1.7, 1.45, 1.15), beat)
@@ -140,6 +137,15 @@ func draw_cap(center: Vector2, hint: Dictionary, down: bool) -> void:
 		draw_rect(Rect2(face.position.x, face.position.y, cap.x, bottom - face.position.y), CAP_SIDE)
 		draw_rect(face, CAP)
 		_letter(face.get_center(), hint["text"], CAP_TEXT)
+		return
+
+	if hint["shape"] == Controls.SHAPE_DPAD_UP:
+		var arm := cap.x / 3.0
+		for grow: float in [1.0, 0.0]:
+			var tone := CAP_TEXT if grow > 0.0 else CAP_SIDE
+			draw_rect(Rect2(face.position + Vector2(arm, 0), Vector2(arm, cap.y)).grow(grow), tone)
+			draw_rect(Rect2(face.position + Vector2(0, arm), Vector2(cap.x, arm)).grow(grow), tone)
+		draw_rect(Rect2(face.position + Vector2(arm, 0), Vector2(arm, arm)), Color("#ffd166"))
 		return
 
 	var middle := center + sink

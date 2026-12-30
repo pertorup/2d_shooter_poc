@@ -186,6 +186,9 @@ func _ready() -> void:
 ## está en `Controls.DEFAULT_SCHEME`. "--scheme N" lo sigue pisando, que es lo
 ## que hace falta para probar los otros.
 func _enter_tree() -> void:
+	# Sin esto, con dos ventanas abiertas un mismo joystick maneja a los dos personajes.
+	Input.ignore_joypad_on_unfocused_application = true
+
 	# Antes que nada: las palancas de red globales se escriben sobre los autoloads
 	# de netfox, y tienen que estar puestas antes de que exista un solo personaje.
 	# Ver [Netcode].
@@ -195,6 +198,14 @@ func _enter_tree() -> void:
 	Controls.load_tunable()
 	Controls.apply_cmdline()
 	_apply_window_mode()
+
+
+func _input(event: InputEvent) -> void:
+	Controls.note_device(event)
+
+	# El menú se recorre con la cruceta, pero solo si algo tiene el foco para empezar.
+	if Controls.pad_in_use and _menu.visible and get_viewport().gui_get_focus_owner() == null:
+		$UI/Menu/HostButton.grab_focus()
 
 
 ## El juego arranca en pantalla completa (lo fija project.godot) porque apuntando
@@ -1133,7 +1144,7 @@ func pick_spawn_point() -> Vector2:
 ##                     **capturado**, porque un cursor libre deja de generar
 ##                     desplazamiento cuando llega al borde de la pantalla y la mira
 ##                     se trabaría sola mirando para el mismo lado.
-##   teclado           el cursor no hace nada: escondido y libre.
+##   teclado, joystick el cursor no hace nada: escondido y libre.
 func _update_crosshair() -> void:
 	# Con el panel de ajustes abierto hace falta el cursor real para arrastrar
 	# los sliders, así que ahí no se juega ni se dibuja la mira.
@@ -1146,7 +1157,7 @@ func _update_crosshair() -> void:
 	var wanted := Input.MOUSE_MODE_VISIBLE
 	if jugando:
 		wanted = Input.MOUSE_MODE_HIDDEN
-		if Controls.aim_device == Controls.DEVICE_MOUSE:
+		if Controls.aim_device == Controls.DEVICE_MOUSE and not Controls.pad_in_use:
 			wanted = (
 				Input.MOUSE_MODE_CONFINED_HIDDEN
 				if Tuning.aim_mouse_free > 0.5
