@@ -84,12 +84,11 @@ func _process(_delta: float) -> void:
 
 	if info["melee"]:
 		pass
-	elif reserve == 0 and int(info["ammo"]) <= 0:
-		lines.append("[color=#ff7b6b]SIN MUNICIÓN — 1 para la pistola[/color]")
 	elif info["reloading"]:
 		lines.append("[color=#ffd166]RECARGANDO[/color]")
 	elif int(info["ammo"]) <= 0:
-		lines.append("[color=#ff7b6b]SIN BALAS — R para recargar[/color]")
+		# El aviso es el cargador encendido sobre el personaje: ver reload_prompt.gd.
+		lines.append("")
 	else:
 		lines.append(_reload_cost(info))
 
@@ -174,8 +173,8 @@ func _ammo_bar(ammo: int, magazine: int, reloading: bool) -> String:
 ## seco** enseña la misma cosa por contraste y sin decir una palabra.
 ##
 ## Se muestra solo cuando recargar tiene sentido: con el cargador lleno no aparece
-## —apretar R no haría nada— y en seco el lugar lo ocupa el aviso de sin balas, que
-## ahí es más urgente. Las armas que no distinguen muestran su único número, que
+## —apretar R no haría nada— y en seco avisa el cargador encendido sobre el
+## personaje, que ahí es más urgente. Las armas que no distinguen muestran su único número, que
 ## sigue siendo información: cuánto vas a estar sin poder disparar.
 func _reload_cost(info: Dictionary) -> String:
 	if int(info["ammo"]) >= int(info["magazine"]) or int(info["reserve"]) == 0:
@@ -185,8 +184,8 @@ func _reload_cost(info: Dictionary) -> String:
 	var suffix := " por bala" if info["reload_per_shell"] else ""
 	var color := "#7fe08a" if info["reload_tactical"] else "#8a8a95"
 
-	return "[color=%s][font_size=10]R · %.2f s%s[/font_size][/color]" % [
-		color, seconds, suffix,
+	return "[color=%s][font_size=10]%s · %.2f s%s[/font_size][/color]" % [
+		color, Controls.binding_name("reload").to_upper(), seconds, suffix,
 	]
 
 

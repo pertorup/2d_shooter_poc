@@ -15,7 +15,7 @@ K = 8  # cuantas veces mas grande se dibuja
 rng = np.random.default_rng(7)
 
 
-def pieza(w, h, capas, carpeta, nombre):
+def pieza(w, h, capas, carpeta, nombre, relieve=True):
     """capas: (poligonos, color, alto, bisel, ruido), de atras para adelante, en px."""
     rgb = np.zeros((h * K, w * K, 3), np.float32)
     alfa = np.zeros((h * K, w * K), np.float32)
@@ -54,6 +54,8 @@ def pieza(w, h, capas, carpeta, nombre):
     n = n / np.linalg.norm(n, axis=2, keepdims=True) * .5 + .5
     os.makedirs(carpeta, exist_ok=True)
     for im, suf in ((np.dstack([c, a]), ''), (np.dstack([n, a]), '_n')):
+        if suf and not relieve:
+            continue
         Image.fromarray((np.clip(im, 0, 1) * 255 + .5).astype(np.uint8)).save(f'{carpeta}/{nombre}{suf}.png')
 
 
@@ -124,3 +126,31 @@ pieza(26, 24, [
     ([[(4, 12.6), (3.4, 5), (5, 3), (21, 3), (22.6, 5), (22, 12.6)]], '#2b2018', .6, .8, .2),
     ([caja(2, 11, 24, 14)], '#0e0b08', .2, .4, 0),
 ] + cofre(13), COFRES, 'cofre_abierto')
+
+# Avisos de recarga (scripts/reload_prompt.gd): van en la interfaz, sin relieve.
+BRONCE, PLOMO = '#ffc23d', '#ff9a5a'
+pieza(20, 28, [
+    ([[(4, 7), (16, 7), (17, 26), (5, 27)]], '#1a1c22', 0, .5, 0),
+    ([[(5, 8), (15, 8), (16, 25), (6, 26)]], '#6e7a88', 1, 1.2, .05),
+    ([[(7.4, 11), (12.8, 11), (13.6, 22.6), (8.2, 23.2)]], '#1a1c22', 1, .4, 0),
+    ([[(8, 12 + i * 3.7), (12.6, 11.8 + i * 3.7), (12.8, 13.8 + i * 3.7), (8.2, 14 + i * 3.7)] for i in range(3)],
+     BRONCE, 2, .5, 0),
+    ([[(3, 3), (13, 3), (17, 5), (13, 7.4), (3, 7.4)]], '#1a1c22', 1, .4, 0),
+    ([[(4, 4), (11, 4), (11, 6.6), (4, 6.6)]], BRONCE, 2, .6, 0),
+    ([[(11, 4), (13, 4), (15.6, 5.2), (13, 6.6), (11, 6.6)]], PLOMO, 2, .6, 0),
+], ARMAS, 'aviso_cargador', False)
+
+pieza(16, 28, [
+    ([caja(2, 2, 14, 26)], '#1a1c22', 0, .5, 0),
+    ([caja(3, 3, 13, 19)], '#e2442f', 1, 1.6, .04),
+    ([caja(3, 5, 13, 6)], '#ffb0a0', 1, .3, 0),
+    ([caja(3, 18.4, 13, 25)], BRONCE, 1.4, 1.4, 0),
+], ARMAS, 'aviso_cartucho', False)
+
+pieza(18, 28, [
+    ([[(9, .6), (14, 8), (14, 19), (17.4, 26.6), (.6, 26.6), (4, 19), (4, 8)]], '#1a1c22', 0, .5, 0),
+    ([[(5, 18), (13, 18), (16, 25.6), (2, 25.6)]], '#6e7a88', 1, .8, 0),
+    ([caja(5, 9, 13, 24)], '#7c9a5a', 1.4, 1.4, .05),
+    ([[(9, 2), (13, 9), (5, 9)]], '#ff6a3a', 1.6, 1, 0),
+    ([caja(5, 12, 13, 13.6)], BRONCE, 2, .4, 0),
+], ARMAS, 'aviso_cohete', False)

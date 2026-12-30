@@ -293,6 +293,74 @@ static func binding_name(action: String) -> String:
 	return "—"
 
 
+## Formas de botón para dibujar en un aviso. Las cuatro del medio son de PlayStation, que
+## no llevan letra.
+const SHAPE_KEY: int = 0
+const SHAPE_ROUND: int = 1
+const SHAPE_CROSS: int = 2
+const SHAPE_CIRCLE: int = 3
+const SHAPE_SQUARE: int = 4
+const SHAPE_TRIANGLE: int = 5
+
+const PAD_COLORS: Array[Color] = [
+	Color("#7ed957"), Color("#ff6b5e"), Color("#5aa9ff"), Color("#ffd34d"),
+]
+
+## Los avisos tienen que nombrar lo que el jugador tiene en las manos: es el último
+## aparato que tocó.
+static var pad_in_use: bool = false
+static var _pad_is_sony: bool = false
+
+
+static func note_device(event: InputEvent) -> void:
+	var stick := event as InputEventJoypadMotion
+	if event is InputEventJoypadButton or (stick != null and absf(stick.axis_value) > 0.5):
+		if not pad_in_use:
+			var pad := Input.get_joy_name(event.device).to_lower()
+			_pad_is_sony = pad.contains("sony") or pad.contains("ps3") or pad.contains("ps4") \
+				or pad.contains("ps5") or pad.contains("playstation") or pad.contains("dual")
+		pad_in_use = true
+	elif event is InputEventKey or event is InputEventMouseButton:
+		pad_in_use = false
+
+
+## Cómo dibujar lo que dispara [param action]: texto, forma y color. Con un joystick en la
+## mano devuelve su botón, si la acción tiene uno; si no, la tecla.
+static func hint(action: String) -> Dictionary:
+	if pad_in_use and InputMap.has_action(action):
+		for event in InputMap.action_get_events(action):
+			if event is InputEventJoypadButton:
+				return pad_hint(event.button_index, _pad_is_sony)
+			if event is InputEventJoypadMotion:
+				var right: bool = event.axis == JOY_AXIS_TRIGGER_RIGHT
+				var trigger := ("R2" if right else "L2") if _pad_is_sony else ("RT" if right else "LT")
+				return {"text": trigger, "shape": SHAPE_KEY, "color": Color.WHITE}
+
+	return {"text": binding_name(action).to_upper(), "shape": SHAPE_KEY, "color": Color.WHITE}
+
+
+static func pad_hint(button: int, sony: bool) -> Dictionary:
+	if button >= JOY_BUTTON_A and button <= JOY_BUTTON_Y:
+		if not sony:
+			return {"text": "ABXY"[button], "shape": SHAPE_ROUND, "color": PAD_COLORS[button]}
+
+		# En el mismo lugar del mando, en PlayStation: cruz, círculo, cuadrado, triángulo.
+		var colors: Array[Color] = [Color("#7fa8ff"), Color("#ff7b7b"), Color("#f29ad1"), Color("#5fd6b4")]
+		return {"text": "", "shape": SHAPE_CROSS + button, "color": colors[button]}
+
+	var text := "B%d" % button
+	match button:
+		JOY_BUTTON_LEFT_SHOULDER: text = "L1" if sony else "LB"
+		JOY_BUTTON_RIGHT_SHOULDER: text = "R1" if sony else "RB"
+		JOY_BUTTON_LEFT_STICK: text = "L3" if sony else "LS"
+		JOY_BUTTON_RIGHT_STICK: text = "R3" if sony else "RS"
+		JOY_BUTTON_DPAD_UP: text = "↑"
+		JOY_BUTTON_DPAD_DOWN: text = "↓"
+		JOY_BUTTON_DPAD_LEFT: text = "←"
+		JOY_BUTTON_DPAD_RIGHT: text = "→"
+	return {"text": text, "shape": SHAPE_KEY, "color": Color.WHITE}
+
+
 static func key_name(keycode: int) -> String:
 	match keycode:
 		0: return "—"

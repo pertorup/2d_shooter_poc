@@ -7,7 +7,6 @@ extends SceneTree
 
 const SMG: int = 1
 const RIFLE: int = 3
-const HACHA: int = 5
 const KATANA: int = 8
 
 var _failures: int = 0
@@ -141,15 +140,15 @@ func _process(_delta: float) -> bool:
 				_check(not _bots[1].owns(SMG), "al revivir, al dueño ya no le queda")
 				_check(_bots[1].weapon_index == 0 and _bots[1].owns(0), "y vuelve con la pistola")
 				_face_off()
-				_me.receive_weapon(HACHA)
-				_me.equip(HACHA)
+				_me.receive_weapon(KATANA)
+				_me.equip(KATANA)
 				_next()
 
 		9:
 			if _tick() - _started > 8:
 				_bots[2].health = 100
 				_me.input.aim = (_bots[2].global_position - _me.global_position).normalized()
-				_check(_me.weapon.fire() != null, "el hacha pega sin munición")
+				_check(_me.weapon.fire() != null, "la katana pega sin munición")
 				_next()
 
 		10:
@@ -212,6 +211,27 @@ func _check_rules() -> void:
 	for i in 400:
 		given[weapons.roll_chest(all, i / 400.0)] = true
 	_check(given.size() == 4 and not given.has(KATANA), "teniendo todo, solo munición")
+
+	# Hay que llegar hasta el otro: cada una tiene que rendir mucho más que la pistola.
+	var pistol: Dictionary = weapons.get_def(0)
+	for i in weapons.count():
+		var def: Dictionary = weapons.get_def(i)
+		if def["melee"]:
+			var per_hit: float = float(def["damage"]) / pistol["damage"]
+			var per_second: float = per_hit * pistol["cooldown_ticks"] / def["cooldown_ticks"]
+			_check(per_hit >= 1.5 and maxf(per_hit, per_second) >= 3.0,
+				"%s lastima mucho más que la pistola (x%.1f por golpe, x%.1f por segundo)" % [
+					def["name"], per_hit, per_second])
+
+	_check(Controls.hint("reload")["text"] == "R", "el aviso de recarga muestra la tecla asignada")
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_X
+	InputMap.action_add_event("reload", pad)
+	Controls.note_device(pad)
+	_check(Controls.hint("reload")["text"] == "X", "y el botón si se está usando un joystick")
+	Controls.note_device(InputEventKey.new())
+	_check(Controls.hint("reload")["text"] == "R", "y vuelve a la tecla al tocar el teclado")
+	InputMap.action_erase_event("reload", pad)
 
 	var bullet: GDScript = load("res://scripts/bullet.gd")
 	var body := Rect2(40, -24, 28, 48)

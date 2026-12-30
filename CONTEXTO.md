@@ -558,6 +558,9 @@ La tipografía sale de `python tools/arte/fuente.py`; después hay que reimporta
 
 ### Ideas mencionadas y no hechas
 
+- Jugar con joystick: el aviso de recarga ya dibuja el botón de Xbox o PlayStation
+  (`Controls.hint`), pero ninguna acción tiene botones asignados ni hay apuntado
+  con palanca
 - Nombres de jugador (hoy el marcador se identifica solo por color)
 - Indicador en el borde de pantalla apuntando al rival, que con la cámara
   siguiendo a cada uno se pierde de vista
