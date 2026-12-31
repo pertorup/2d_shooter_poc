@@ -1,0 +1,1081 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://jcvjfdge5gco" path="res://scripts/level.gd" id="1_level"]
+[ext_resource type="Script" uid="uid://timu2fwmll47" path="res://scripts/ladder.gd" id="2_lad"]
+[ext_resource type="Script" path="res://scripts/arte/refineria.gd" id="8_arte"]
+[ext_resource type="Script" path="res://scripts/capsula.gd" id="9_cap"]
+[ext_resource type="PackedScene" path="res://scenes/pieces/block.tscn" id="3_block"]
+[ext_resource type="Texture2D" uid="uid://bb3gb67m8lryj" path="res://resources/textures/concreto_liso.png" id="4_concreto"]
+[ext_resource type="Texture2D" uid="uid://d3lhj54qbywn" path="res://resources/textures/pared_ladrillo.png" id="5_ladrillo"]
+[ext_resource type="Texture2D" uid="uid://dvbujd8lwmrio" path="res://resources/textures/piso_chapa.png" id="6_chapa"]
+[ext_resource type="Texture2D" uid="uid://cq4rilgc0wdi4" path="res://resources/textures/madera_tablon.png" id="7_madera"]
+
+[sub_resource type="Gradient" id="Gradient_light"]
+offsets = PackedFloat32Array(0, 0.45, 1)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0.35, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_light"]
+gradient = SubResource("Gradient_light")
+width = 512
+height = 512
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[node name="RefineriaV2" type="Node2D"]
+script = ExtResource("1_level")
+size = Vector2(4000, 1200)
+title = "Refinería"
+
+[node name="Background" type="ColorRect" parent="."]
+offset_right = 4000.0
+offset_bottom = 1200.0
+mouse_filter = 2
+color = Color(0.105882354, 0.12156863, 0.16470589, 1)
+
+[node name="Penumbra" type="CanvasModulate" parent="."]
+color = Color(0.29803923, 0.32941177, 0.45490196, 1)
+
+[node name="Lights" type="Node2D" parent="."]
+
+[node name="L1" type="PointLight2D" parent="Lights"]
+position = Vector2(320, 950)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L2" type="PointLight2D" parent="Lights"]
+position = Vector2(472, 635)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L3" type="PointLight2D" parent="Lights"]
+position = Vector2(800, 772)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L4" type="PointLight2D" parent="Lights"]
+position = Vector2(1090, 762)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L5" type="PointLight2D" parent="Lights"]
+position = Vector2(1165, 932)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L6" type="PointLight2D" parent="Lights"]
+position = Vector2(1500, 602)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L7" type="PointLight2D" parent="Lights"]
+position = Vector2(1740, 442)
+color = Color(0.55, 0.85, 1, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L8" type="PointLight2D" parent="Lights"]
+position = Vector2(2000, 602)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L9" type="PointLight2D" parent="Lights"]
+position = Vector2(1300, 762)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L10" type="PointLight2D" parent="Lights"]
+position = Vector2(1950, 762)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L11" type="PointLight2D" parent="Lights"]
+position = Vector2(2335, 932)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L12" type="PointLight2D" parent="Lights"]
+position = Vector2(2380, 682)
+color = Color(0.55, 0.85, 1, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L13" type="PointLight2D" parent="Lights"]
+position = Vector2(2540, 842)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L14" type="PointLight2D" parent="Lights"]
+position = Vector2(2980, 722)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L15" type="PointLight2D" parent="Lights"]
+position = Vector2(3260, 842)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L16" type="PointLight2D" parent="Lights"]
+position = Vector2(3800, 762)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L17" type="PointLight2D" parent="Lights"]
+position = Vector2(3560, 602)
+color = Color(0.55, 0.85, 1, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L18" type="PointLight2D" parent="Lights"]
+position = Vector2(3340, 462)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L19" type="PointLight2D" parent="Lights"]
+position = Vector2(720, 112)
+color = Color(0.55, 0.85, 1, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L20" type="PointLight2D" parent="Lights"]
+position = Vector2(3160, 112)
+color = Color(0.55, 0.85, 1, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L21" type="PointLight2D" parent="Lights"]
+position = Vector2(330, 1118)
+color = Color(1, 0.63, 0.32, 1)
+energy = 0.55
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 1.1
+height = 70.0
+
+[node name="L22" type="PointLight2D" parent="Lights"]
+position = Vector2(1160, 1118)
+color = Color(1, 0.63, 0.32, 1)
+energy = 0.55
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 1.1
+height = 70.0
+
+[node name="L23" type="PointLight2D" parent="Lights"]
+position = Vector2(2500, 1118)
+color = Color(1, 0.63, 0.32, 1)
+energy = 0.55
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 1.1
+height = 70.0
+
+[node name="L24" type="PointLight2D" parent="Lights"]
+position = Vector2(3350, 1118)
+color = Color(1, 0.63, 0.32, 1)
+energy = 0.55
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 1.1
+height = 70.0
+
+[node name="L25" type="PointLight2D" parent="Lights"]
+position = Vector2(3930, 1118)
+color = Color(1, 0.63, 0.32, 1)
+energy = 0.55
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 1.1
+height = 70.0
+
+[node name="L26" type="PointLight2D" parent="Lights"]
+position = Vector2(790, 472)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L27" type="PointLight2D" parent="Lights"]
+position = Vector2(1365, 302)
+color = Color(0.55, 0.85, 1, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L28" type="PointLight2D" parent="Lights"]
+position = Vector2(2295, 302)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L29" type="PointLight2D" parent="Lights"]
+position = Vector2(2115, 152)
+color = Color(0.55, 0.85, 1, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L30" type="PointLight2D" parent="Lights"]
+position = Vector2(2590, 382)
+color = Color(1, 0.63, 0.32, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="L31" type="PointLight2D" parent="Lights"]
+position = Vector2(2990, 402)
+color = Color(0.55, 0.85, 1, 1)
+energy = 1.3
+shadow_enabled = true
+shadow_filter = 1
+shadow_filter_smooth = 3.0
+texture = SubResource("GradientTexture2D_light")
+texture_scale = 0.85
+height = 70.0
+
+[node name="Interiores" type="Node2D" parent="."]
+
+[node name="Fondo1" type="ColorRect" parent="Interiores"]
+offset_left = 584.0
+offset_top = 994.0
+offset_right = 876.0
+offset_bottom = 1140.0
+mouse_filter = 2
+color = Color(0.13, 0.15, 0.19, 1)
+
+[node name="Fondo2" type="ColorRect" parent="Interiores"]
+offset_left = 1274.0
+offset_top = 824.0
+offset_right = 2226.0
+offset_bottom = 1140.0
+mouse_filter = 2
+color = Color(0.13, 0.15, 0.19, 1)
+
+[node name="Fondo3" type="ColorRect" parent="Interiores"]
+offset_left = 2820.0
+offset_top = 1020.0
+offset_right = 2960.0
+offset_bottom = 1140.0
+mouse_filter = 2
+color = Color(0.13, 0.15, 0.19, 1)
+
+[node name="Fondo4" type="ColorRect" parent="Interiores"]
+offset_left = 3504.0
+offset_top = 824.0
+offset_right = 3836.0
+offset_bottom = 1140.0
+mouse_filter = 2
+color = Color(0.13, 0.15, 0.19, 1)
+
+[node name="Fondo5" type="ColorRect" parent="Interiores"]
+offset_left = 2004.0
+offset_top = 214.0
+offset_right = 2226.0
+offset_bottom = 340.0
+mouse_filter = 2
+color = Color(0.13, 0.15, 0.19, 1)
+
+[node name="Arte" type="Node2D" parent="."]
+script = ExtResource("8_arte")
+level_size = Vector2(4000, 1200)
+variant = "_v2"
+steam = Array[Vector3]([Vector3(508, 836, 1), Vector3(912, 700, 1), Vector3(1222, 640, -1), Vector3(2168, 640, 1), Vector3(2568, 660, 1), Vector3(3442, 700, -1), Vector3(3898, 640, 1)])
+
+[node name="Geometry" type="Node2D" parent="."]
+
+[node name="Ground" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2000, 1170)
+size = Vector2(4000, 60)
+surface = "concreto"
+texture = ExtResource("4_concreto")
+
+[node name="WallLeft" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(8, 600)
+size = Vector2(16, 1200)
+surface = "concreto"
+texture = ExtResource("5_ladrillo")
+
+[node name="WallRight" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3992, 600)
+size = Vector2(16, 1200)
+surface = "concreto"
+texture = ExtResource("5_ladrillo")
+
+[node name="Ceiling" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2000, 12)
+size = Vector2(3968, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+casts_shadow = false
+
+[node name="T1" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(320, 1002)
+size = Vector2(280, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="T2" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(740, 822)
+size = Vector2(240, 24)
+surface = "madera"
+texture = ExtResource("7_madera")
+blocks_sight = false
+
+[node name="T3" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(120, 856)
+size = Vector2(240, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="T4" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(472, 685)
+size = Vector2(260, 24)
+surface = "madera"
+texture = ExtResource("7_madera")
+blocks_sight = false
+
+[node name="ValvulasTecho" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(730, 982)
+size = Vector2(340, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="ValvulasIzq" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(572, 1019)
+size = Vector2(24, 50)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="ValvulasDer" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(888, 1019)
+size = Vector2(24, 50)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="Puente" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1090, 812)
+size = Vector2(220, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="BalconIzq" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1165, 982)
+size = Vector2(170, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="BalconDer" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2335, 982)
+size = Vector2(170, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="EntrepisoA" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1475, 982)
+size = Vector2(450, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="EntrepisoB" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2045, 982)
+size = Vector2(410, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="TechoA" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1325, 809)
+size = Vector2(150, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="TechoB" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1875, 812)
+size = Vector2(750, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="BajoIzq" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1262, 1019)
+size = Vector2(24, 50)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="BajoDer" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2238, 1019)
+size = Vector2(24, 50)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="BajoMedio" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1512, 1019)
+size = Vector2(24, 50)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="AltoIzq" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1262, 849)
+size = Vector2(24, 50)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="AltoDer" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2238, 849)
+size = Vector2(24, 50)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="AltoMedio" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1912, 849)
+size = Vector2(24, 50)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="Cajon" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1632, 1108)
+size = Vector2(64, 64)
+surface = "madera"
+texture = ExtResource("7_madera")
+
+[node name="B1" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1500, 652)
+size = Vector2(240, 24)
+surface = "madera"
+texture = ExtResource("7_madera")
+blocks_sight = false
+
+[node name="B2" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1980, 652)
+size = Vector2(240, 24)
+surface = "madera"
+texture = ExtResource("7_madera")
+blocks_sight = false
+
+[node name="B3" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1740, 492)
+size = Vector2(240, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="Pasarela" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2380, 732)
+size = Vector2(120, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="P1" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2540, 892)
+size = Vector2(160, 24)
+surface = "madera"
+texture = ExtResource("7_madera")
+blocks_sight = false
+
+[node name="P2" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3210, 892)
+size = Vector2(180, 24)
+surface = "madera"
+texture = ExtResource("7_madera")
+blocks_sight = false
+
+[node name="ContenedorA" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2690, 1080)
+size = Vector2(260, 120)
+surface = "metal"
+texture = ExtResource("6_chapa")
+paint = "azul"
+
+[node name="ContenedorB" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3100, 1080)
+size = Vector2(280, 120)
+surface = "metal"
+texture = ExtResource("6_chapa")
+paint = "ocre"
+
+[node name="ContenedorC" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2880, 810)
+size = Vector2(360, 100)
+surface = "metal"
+texture = ExtResource("6_chapa")
+paint = "verde"
+
+[node name="TorrePiso" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3590, 982)
+size = Vector2(220, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="TorrePisoB" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3830, 982)
+size = Vector2(60, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="TorreTecho" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3670, 812)
+size = Vector2(380, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="TorreBajoIzq" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3492, 1019)
+size = Vector2(24, 50)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="TorreBajoDer" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3848, 1019)
+size = Vector2(24, 50)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="TorreAltoIzq" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3492, 849)
+size = Vector2(24, 50)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="TorreAltoDer" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3848, 849)
+size = Vector2(24, 50)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="E1" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3600, 652)
+size = Vector2(240, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="E2" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3340, 512)
+size = Vector2(200, 24)
+surface = "madera"
+texture = ExtResource("7_madera")
+blocks_sight = false
+
+[node name="ColganteA" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(790, 522)
+size = Vector2(200, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="ColganteB" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1030, 437)
+size = Vector2(160, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="GruaIzq" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1365, 352)
+size = Vector2(390, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="GruaDer" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2115, 352)
+size = Vector2(430, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="CabinaTecho" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2115, 202)
+size = Vector2(270, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="CabinaIzq" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(1992, 229)
+size = Vector2(24, 30)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="CabinaDer" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2238, 229)
+size = Vector2(24, 30)
+surface = "metal"
+texture = ExtResource("6_chapa")
+
+[node name="Carga" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2610, 460)
+size = Vector2(260, 80)
+surface = "metal"
+texture = ExtResource("6_chapa")
+paint = "azul"
+
+[node name="ColganteC" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(2990, 452)
+size = Vector2(220, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="AltaIzq" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(720, 162)
+size = Vector2(240, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="AltaDer" instance=ExtResource("3_block") parent="Geometry"]
+texture_repeat = 2
+position = Vector2(3160, 162)
+size = Vector2(240, 24)
+surface = "metal"
+texture = ExtResource("6_chapa")
+blocks_sight = false
+
+[node name="Decor" type="Node2D" parent="."]
+
+[node name="Ladders" type="Node2D" parent="."]
+
+[node name="Ladder1" type="Node2D" parent="Ladders"]
+position = Vector2(960, 800)
+script = ExtResource("2_lad")
+height = 340.0
+
+[node name="Ladder2" type="Node2D" parent="Ladders"]
+position = Vector2(3462, 799)
+script = ExtResource("2_lad")
+height = 340.0
+
+[node name="Capsules" type="Node2D" parent="."]
+
+[node name="Izquierda" type="Node2D" parent="Capsules"]
+z_index = 1
+position = Vector2(76, 1140)
+script = ExtResource("9_cap")
+
+[node name="Derecha" type="Node2D" parent="Capsules"]
+z_index = 1
+position = Vector2(3640, 800)
+script = ExtResource("9_cap")
+
+[node name="SpawnPoints" type="Node2D" parent="."]
+
+[node name="Spawn1" type="Marker2D" parent="SpawnPoints"]
+position = Vector2(200, 1100)
+
+[node name="Spawn2" type="Marker2D" parent="SpawnPoints"]
+position = Vector2(3930, 1100)
+
+[node name="Spawn3" type="Marker2D" parent="SpawnPoints"]
+position = Vector2(1020, 1100)
+
+[node name="Spawn4" type="Marker2D" parent="SpawnPoints"]
+position = Vector2(2480, 1100)
+
+[node name="Spawn5" type="Marker2D" parent="SpawnPoints"]
+position = Vector2(90, 804)
+
+[node name="Spawn6" type="Marker2D" parent="SpawnPoints"]
+position = Vector2(3600, 600)
+
+[node name="Spawn7" type="Marker2D" parent="SpawnPoints"]
+position = Vector2(1450, 600)
+
+[node name="Spawn8" type="Marker2D" parent="SpawnPoints"]
+position = Vector2(3210, 840)
+
+[node name="PickupPoints" type="Node2D" parent="."]
+
+[node name="Objeto1" type="Marker2D" parent="PickupPoints"]
+position = Vector2(400, 962)
+
+[node name="Objeto2" type="Marker2D" parent="PickupPoints"]
+position = Vector2(760, 782)
+
+[node name="Objeto3" type="Marker2D" parent="PickupPoints"]
+position = Vector2(200, 816)
+
+[node name="Objeto4" type="Marker2D" parent="PickupPoints"]
+position = Vector2(552, 645)
+
+[node name="Objeto5" type="Marker2D" parent="PickupPoints"]
+position = Vector2(730, 942)
+
+[node name="Objeto6" type="Marker2D" parent="PickupPoints"]
+position = Vector2(1090, 772)
+
+[node name="Objeto7" type="Marker2D" parent="PickupPoints"]
+position = Vector2(1165, 942)
+
+[node name="Objeto8" type="Marker2D" parent="PickupPoints"]
+position = Vector2(1570, 612)
+
+[node name="Objeto9" type="Marker2D" parent="PickupPoints"]
+position = Vector2(2020, 612)
+
+[node name="Objeto10" type="Marker2D" parent="PickupPoints"]
+position = Vector2(1650, 452)
+
+[node name="Objeto11" type="Marker2D" parent="PickupPoints"]
+position = Vector2(1350, 942)
+
+[node name="Objeto12" type="Marker2D" parent="PickupPoints"]
+position = Vector2(1950, 942)
+
+[node name="Objeto13" type="Marker2D" parent="PickupPoints"]
+position = Vector2(1700, 772)
+
+[node name="Objeto14" type="Marker2D" parent="PickupPoints"]
+position = Vector2(1760, 1112)
+
+[node name="Objeto15" type="Marker2D" parent="PickupPoints"]
+position = Vector2(2350, 942)
+
+[node name="Objeto16" type="Marker2D" parent="PickupPoints"]
+position = Vector2(2380, 692)
+
+[node name="Objeto17" type="Marker2D" parent="PickupPoints"]
+position = Vector2(2540, 852)
+
+[node name="Objeto18" type="Marker2D" parent="PickupPoints"]
+position = Vector2(3160, 852)
+
+[node name="Objeto19" type="Marker2D" parent="PickupPoints"]
+position = Vector2(3010, 732)
+
+[node name="Objeto20" type="Marker2D" parent="PickupPoints"]
+position = Vector2(3680, 942)
+
+[node name="Objeto21" type="Marker2D" parent="PickupPoints"]
+position = Vector2(3760, 772)
+
+[node name="Objeto22" type="Marker2D" parent="PickupPoints"]
+position = Vector2(3690, 612)
+
+[node name="Objeto23" type="Marker2D" parent="PickupPoints"]
+position = Vector2(3340, 472)
+
+[node name="Objeto24" type="Marker2D" parent="PickupPoints"]
+position = Vector2(500, 1112)
+
+[node name="Objeto25" type="Marker2D" parent="PickupPoints"]
+position = Vector2(3330, 1112)
+
+[node name="Objeto26" type="Marker2D" parent="PickupPoints"]
+position = Vector2(3720, 1112)
+
+[node name="Objeto27" type="Marker2D" parent="PickupPoints"]
+position = Vector2(750, 482)
+
+[node name="Objeto28" type="Marker2D" parent="PickupPoints"]
+position = Vector2(1030, 397)
+
+[node name="Objeto29" type="Marker2D" parent="PickupPoints"]
+position = Vector2(1480, 312)
+
+[node name="Objeto30" type="Marker2D" parent="PickupPoints"]
+position = Vector2(2060, 162)
+
+[node name="Objeto31" type="Marker2D" parent="PickupPoints"]
+position = Vector2(2540, 392)
+
+[node name="Objeto32" type="Marker2D" parent="PickupPoints"]
+position = Vector2(2930, 412)
+
+[node name="ChestPoints" type="Node2D" parent="."]
+
+[node name="Cofre1" type="Marker2D" parent="ChestPoints"]
+position = Vector2(660, 1140)
+
+[node name="Cofre2" type="Marker2D" parent="ChestPoints"]
+position = Vector2(412, 673)
+
+[node name="Cofre3" type="Marker2D" parent="ChestPoints"]
+position = Vector2(2050, 970)
+
+[node name="Cofre4" type="Marker2D" parent="ChestPoints"]
+position = Vector2(1960, 1140)
+
+[node name="Cofre5" type="Marker2D" parent="ChestPoints"]
+position = Vector2(1740, 480)
+
+[node name="Cofre6" type="Marker2D" parent="ChestPoints"]
+position = Vector2(2880, 760)
+
+[node name="Cofre7" type="Marker2D" parent="ChestPoints"]
+position = Vector2(2890, 1140)
+
+[node name="Cofre8" type="Marker2D" parent="ChestPoints"]
+position = Vector2(3560, 1140)
+
+[node name="Cofre9" type="Marker2D" parent="ChestPoints"]
+position = Vector2(780, 150)
+
+[node name="Cofre10" type="Marker2D" parent="ChestPoints"]
+position = Vector2(3100, 150)
+
+[node name="Cofre11" type="Marker2D" parent="ChestPoints"]
+position = Vector2(2150, 340)
+
+[node name="BarrelPoints" type="Node2D" parent="."]
+
+[node name="Tacho1" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(830, 1140)
+
+[node name="Tacho2" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(650, 810)
+
+[node name="Tacho3" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(2170, 1140)
+
+[node name="Tacho4" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(1570, 970)
+
+[node name="Tacho5" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(2200, 800)
+
+[node name="Tacho6" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(1890, 640)
+
+[node name="Tacho7" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(2640, 1020)
+
+[node name="Tacho8" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(3010, 1020)
+
+[node name="Tacho9" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(3650, 1140)
+
+[node name="Tacho10" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(630, 150)
+
+[node name="Tacho11" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(3250, 150)
+
+[node name="Tacho12" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(1210, 340)
+
+[node name="Tacho13" type="Marker2D" parent="BarrelPoints"]
+position = Vector2(2700, 420)
+
+[node name="MachinePoints" type="Node2D" parent="."]
+
+[node name="Maquina1" type="Marker2D" parent="MachinePoints"]
+position = Vector2(250, 990)
+
+[node name="Maquina2" type="Marker2D" parent="MachinePoints"]
+position = Vector2(1390, 1140)
+
+[node name="Maquina3" type="Marker2D" parent="MachinePoints"]
+position = Vector2(3580, 970)

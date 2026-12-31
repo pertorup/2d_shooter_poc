@@ -28,33 +28,99 @@ const GLOW_PAD: float = 96.0
 ## Puntas de las antorchas dentro de la planta cercana, igual que en el render.
 const FLARES: Array[Vector2] = [Vector2(1380, 60), Vector2(2360, 140)]
 
-## Bocas de vapor: posición y para dónde sopla.
+## Las bocas de vapor de la Refinería de siempre.
 const STEAM: Array[Vector3] = [
 	Vector3(424, 836, 1), Vector3(1544, 856, -1), Vector3(1900, 470, 1),
 	Vector3(800, 1050, -1), Vector3(2010, 796, 1), Vector3(3000, 636, 1),
 ]
 
+## Lo de adentro va apagado: está para esconderse, no para lucirse.
+const INDOOR_TINT := Color(0.62, 0.66, 0.74)
+
 @export var level_size: Vector2 = Vector2(3400, 1200)
+
+## Si lleva las estructuras pintadas y el vapor, que se dibujaron para un mapa puntual.
+## Apagado, quedan el cielo, el clima y los faroles: lo que sirve para un mapa en obra.
+@export var painted: bool = true
+
+## De qué mapa son las imágenes: "media" + esto. Cada mapa tiene las suyas, porque las
+## columnas y los tensores están dibujados donde están sus plataformas.
+@export var variant: String = ""
+
+## Bocas de vapor: posición y para dónde sopla.
+@export var steam: Array[Vector3] = STEAM
+
+## Lo techado, en coordenadas del mapa. Sale de los rectángulos de `Interiores`.
+var _indoors: Array[Rect2] = []
 
 
 func _ready() -> void:
 	if not Kit.enabled():
 		return
 
+	_find_indoors()
 	_sky()
 	_far("lejos2", Vector2(0.3, 0.5), Vector2(2200, 600), 440.0,
 		Color(0.115, 0.205, 0.25), Color(0.17, 0.3, 0.34), 0.15)
 	_far("lejos1", Vector2(0.55, 0.72), Vector2(2700, 700), 390.0,
 		Color(0.045, 0.085, 0.115), Color(0.12, 0.225, 0.26), 0.35)
 	_rain(0, Vector2.ZERO, level_size, 7.0, 0.16, 26.0, 900.0, 0.45)
-	_structures()
+	if painted:
+		_structures()
+	_floor_fog()
 	_air()
 	_lamps()
-	for spot in STEAM:
-		_steam(spot)
+	if painted:
+		for spot in steam:
+			_steam(spot)
+		_interiors()
 
 	_wet_floor()
-	_rain(Z_RAIN, Vector2.ZERO, level_size, 23.0, 0.2, 64.0, 1700.0, 0.4)
+	for dry: Rect2 in _outdoors():
+		_rain(Z_RAIN, dry.position, dry.size, 23.0, 0.2, 64.0, 1700.0, 0.4)
+
+
+func _find_indoors() -> void:
+	var rooms := get_parent().get_node_or_null(^"Interiores") if get_parent() != null else null
+	if rooms == null:
+		return
+	for room: ColorRect in rooms.get_children():
+		_indoors.append(Rect2(room.position, room.size))
+
+
+## El mapa menos lo techado, en franjas: adelante del personaje, adentro no llueve.
+func _outdoors() -> Array[Rect2]:
+	var open: Array[Rect2] = [Rect2(Vector2.ZERO, level_size)]
+	for room in _indoors:
+		var next: Array[Rect2] = []
+		for area in open:
+			if not area.intersects(room):
+				next.append(area)
+				continue
+			var cut := area.intersection(room)
+			next.append(Rect2(area.position, Vector2(cut.position.x - area.position.x, area.size.y)))
+			next.append(Rect2(cut.end.x, area.position.y, area.end.x - cut.end.x, area.size.y))
+			next.append(Rect2(cut.position.x, area.position.y, cut.size.x, cut.position.y - area.position.y))
+			next.append(Rect2(cut.position.x, cut.end.y, cut.size.x, area.end.y - cut.end.y))
+		open.assign(next.filter(func(r: Rect2) -> bool: return r.size.x > 1.0 and r.size.y > 1.0))
+	return open
+
+
+## Las paredes y las máquinas de lo techado, por encima de la niebla de afuera.
+func _interiors() -> void:
+	var image := Kit.lit("interior" + variant)
+	if image == null:
+		return
+	var ratio := image.get_width() / level_size.x
+	var look := Kit.material("pixel", {"tinte": INDOOR_TINT})
+	for room in _indoors:
+		var x := room.position.x
+		while x < room.end.x:
+			var box := Rect2(x, room.position.y, minf(CHUNK, room.end.x - x), room.size.y)
+			_piece(image, box, ratio, look)
+			x += CHUNK
+	var whole := Rect2(Vector2.ZERO, level_size)
+	_sprite(self, Kit.image("interior" + variant + "_e"), whole, Kit.material("emision", {"fuerza": 0.6}))
 
 
 func _rect(parent: Node, at: Vector2, size: Vector2, look: Material, z: int = 0) -> ColorRect:
@@ -124,28 +190,36 @@ func _far(name: String, factor: Vector2, size: Vector2, top: float, air: Color,
 
 ## La capa que sostiene al mapa, en tramos: ver el límite de luces en [BlockSkin].
 func _structures() -> void:
-	var image := Kit.lit("media")
+	var image := Kit.lit("media" + variant)
 	var look := Kit.material("pixel", {"tinte": Color(0.8, 0.84, 0.9)})
 	var ratio := image.get_width() / level_size.x
 	var x := 0.0
 	while x < level_size.x:
 		var width := minf(CHUNK, level_size.x - x)
 		for y: float in [0.0, level_size.y * 0.5]:
-			var piece := Sprite2D.new()
-			piece.texture = image
-			piece.region_enabled = true
-			piece.region_rect = Rect2(Vector2(x, y) * ratio, Vector2(width, level_size.y * 0.5) * ratio)
-			piece.centered = false
-			piece.position = Vector2(x, y)
-			piece.scale = Vector2.ONE / ratio
-			piece.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-			piece.material = look
-			add_child(piece)
+			_piece(image, Rect2(x, y, width, level_size.y * 0.5), ratio, look)
 		x += CHUNK
 
 	var whole := Rect2(Vector2.ZERO, level_size)
-	_sprite(self, Kit.image("media_e"), whole, Kit.material("emision", {"fuerza": 0.8}))
-	_sprite(self, Kit.image("media_g"), whole, Kit.material("emision", {"fuerza": 0.5}))
+	_sprite(self, Kit.image("media" + variant + "_e"), whole, Kit.material("emision", {"fuerza": 0.8}))
+	_sprite(self, Kit.image("media" + variant + "_g"), whole, Kit.material("emision", {"fuerza": 0.5}))
+
+
+## El pedazo de una imagen del tamaño del mapa que cae en [param box].
+func _piece(image: Texture2D, box: Rect2, ratio: float, look: Material) -> void:
+	var piece := Sprite2D.new()
+	piece.texture = image
+	piece.region_enabled = true
+	piece.region_rect = Rect2(box.position * ratio, box.size * ratio)
+	piece.centered = false
+	piece.position = box.position
+	piece.scale = Vector2.ONE / ratio
+	piece.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	piece.material = look
+	add_child(piece)
+
+
+func _floor_fog() -> void:
 	_rect(self, Vector2(0, FLOOR_Y - 230.0), Vector2(level_size.x, 230), Kit.material("niebla", {
 		"tam": Vector2(level_size.x, 230), "color": Color(0.1, 0.19, 0.23), "fuerza": 0.28}))
 

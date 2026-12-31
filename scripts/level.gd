@@ -29,10 +29,12 @@ extends Node2D
 ##     Lights          las luces
 ##     Geometry        los cuerpos estáticos: piso, paredes, plataformas
 ##     Ladders         las escaleras (ver [Ladder])
+##     Capsules        las cápsulas de teletransporte, de a pares (ver capsula.gd)
 ##     SpawnPoints     Marker2D, uno por punto de aparición, en orden
 ##     PickupPoints    Marker2D, uno por punto donde puede salir un objeto
 ##     ChestPoints     Marker2D, uno por cofre, apoyado sobre el piso
 ##     MachinePoints   Marker2D, uno por máquina de inyecciones, también en el piso
+##     BarrelPoints    Marker2D, uno por tacho explosivo, en el piso
 ##
 ## Faltar un contenedor no es un error: un mapa sin escaleras simplemente no
 ## tiene `Ladders`. Faltar los puntos de aparición sí, y lo avisa en el editor.
@@ -61,8 +63,10 @@ const SPAWNS_NODE: StringName = &"SpawnPoints"
 const PICKUPS_NODE: StringName = &"PickupPoints"
 const CHESTS_NODE: StringName = &"ChestPoints"
 const MACHINES_NODE: StringName = &"MachinePoints"
+const BARRELS_NODE: StringName = &"BarrelPoints"
 const LADDERS_NODE: StringName = &"Ladders"
 const LIGHTS_NODE: StringName = &"Lights"
+const CAPSULES_NODE: StringName = &"Capsules"
 
 ## Cuánto tiene que haber entre un punto de aparición y uno de objeto para que
 ## reaparecer no equivalga a levantarlo.
@@ -91,7 +95,7 @@ func _process(_delta: float) -> void:
 		set_process(false)
 		return
 
-	var signature := "%s|%s" % [spawn_points(), pickup_points()]
+	var signature := "%s|%s|%d" % [spawn_points(), pickup_points(), capsules().size()]
 	if signature == _last_signature:
 		return
 
@@ -125,6 +129,11 @@ func machine_points() -> Array[Vector2]:
 	return _points(MACHINES_NODE)
 
 
+## Dónde hay un tacho explosivo. El punto es la base.
+func barrel_points() -> Array[Vector2]:
+	return _points(BARRELS_NODE)
+
+
 ## Las escaleras del mapa. Cualquier nodo bajo `Ladders` que sepa decir su zona
 ## de agarre cuenta, así que no hace falta que sean todas del mismo tipo.
 func ladders() -> Array[Node2D]:
@@ -136,6 +145,21 @@ func ladders() -> Array[Node2D]:
 	for child in root.get_children():
 		var node := child as Node2D
 		if node != null and node.has_method(&"grab_rect"):
+			found.append(node)
+
+	return found
+
+
+## Las cápsulas de teletransporte, en orden: la 0 lleva a la 1, la 2 a la 3, y al revés.
+func capsules() -> Array[Node2D]:
+	var found: Array[Node2D] = []
+	var root := get_node_or_null(NodePath(CAPSULES_NODE))
+	if root == null:
+		return found
+
+	for child in root.get_children():
+		var node := child as Node2D
+		if node != null and node.has_method(&"exit_point"):
 			found.append(node)
 
 	return found
@@ -208,5 +232,8 @@ func _get_configuration_warnings() -> PackedStringArray:
 					+ "quien reaparezca ahí se lo lleva puesto. Separalos al menos %s."
 					% PICKUP_CLEARANCE
 				)
+
+	if capsules().size() % 2 != 0:
+		warnings.append("Hay una cápsula sin pareja: van de a dos, y la última no lleva a ningún lado.")
 
 	return warnings

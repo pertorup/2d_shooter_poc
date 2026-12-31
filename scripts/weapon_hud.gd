@@ -74,10 +74,10 @@ func _process(_delta: float) -> void:
 	])
 	var reserve := int(info["reserve"])
 	if info["melee"]:
-		lines.append("[font_size=40]∞[/font_size]")
+		lines.append("[font_size=30]∞[/font_size]")
 		lines.append("[color=#8a8a95]CUERPO A CUERPO[/color]")
 	else:
-		lines.append("[font_size=40]%d[/font_size] / %s" % [
+		lines.append("[font_size=30]%d[/font_size] / %s" % [
 			int(info["ammo"]), "∞" if reserve < 0 else str(reserve),
 		])
 		lines.append(_ammo_bar(int(info["ammo"]), int(info["magazine"]), info["reloading"]))

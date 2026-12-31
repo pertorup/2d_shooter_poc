@@ -86,8 +86,8 @@ func _draw() -> void:
 	var font := FONT
 	var text := "JETPACK  %d%%" % roundi(level * 100.0)
 	draw_string(
-		font, Vector2(box.position.x + 8.0, box.position.y + size.y * 0.5 + 7.0),
-		text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, LABEL
+		font, Vector2(box.position.x + 8.0, box.position.y + size.y * 0.5 + 5.0),
+		text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, LABEL
 	)
 
 

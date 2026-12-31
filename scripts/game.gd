@@ -17,6 +17,7 @@ const GoreWorld := preload("res://scripts/gore/gore_world.gd")
 const Ajustes := preload("res://scripts/menu/ajustes.gd")
 const Menu := preload("res://scripts/menu/menu.gd")
 const Escenarios := preload("res://scripts/escenarios.gd")
+const Rutas := preload("res://scripts/bots/rutas.gd")
 const Sala := preload("res://scripts/sala.gd")
 const DEFAULT_PORT: int = 9000
 ## Conexiones reales. Los bots no ocupan lugar acá: los corre el servidor.
@@ -93,10 +94,10 @@ var _tried_ports: Array[int] = []
 
 ## Los cofres y las armas del piso.
 @onready var loot: LootWorld = $Loot
+@onready var tachos: Node2D = $Tachos
 @onready var _spawner: MultiplayerSpawner = $MultiplayerSpawner
 @onready var _menu: Menu = $UI/Menu
 @onready var _status: Label = $UI/Status
-@onready var _scoreboard: RichTextLabel = $UI/Scoreboard
 @onready var _crosshair: Control = $UI/Crosshair
 @onready var _debug_panel: Control = $UI/DebugPanel
 @onready var _headshot: Label = $UI/Headshot
@@ -236,7 +237,6 @@ func _process(delta: float) -> void:
 
 	# Va antes del corte por aviso: el marcador es información permanente y no
 	# tiene por qué congelarse mientras se muestra un mensaje pasajero.
-	_update_scoreboard()
 	_update_banner()
 	_update_crosshair()
 
@@ -367,6 +367,7 @@ func _on_phase_changed(to: int) -> void:
 	if to == MatchFlow.Phase.IDLE:
 		_gore.clear_all()
 		loot.clear_all()
+		tachos.clear_all()
 	if to != MatchFlow.Phase.LIVE and not (
 		to == MatchFlow.Phase.LOBBY and from == MatchFlow.Phase.RESULTS
 	):
@@ -374,6 +375,7 @@ func _on_phase_changed(to: int) -> void:
 
 	_gore.clear_all()
 	loot.clear_all()
+	tachos.clear_all()
 	for node in _players.get_children():
 		var player := node as Player
 		if player != null and not player.is_queued_for_deletion():
@@ -390,6 +392,7 @@ func _on_server_start() -> void:
 	Tuning.apply_cmdline()
 	# Antes de que exista nadie que tenga que estar parado en algún lado.
 	escenarios.start()
+	Rutas.prepare(level)
 
 	# El host también juega, salvo que sea un servidor dedicado.
 	#
@@ -543,6 +546,7 @@ func _submit_version(client_version: String) -> void:
 	match_flow.push_to_peer(id)
 	# Después de la fase, que al llegar deja todo como al empezar.
 	loot.push_to_peer(id)
+	tachos.push_to_peer(id)
 	_report("Entró %s (peer %d)" % [sala.name_of(id), id])
 
 
@@ -643,6 +647,7 @@ func _teardown_session() -> void:
 		pickup.queue_free()
 
 	loot.clear_all()
+	tachos.clear_all()
 
 	# Lo que es de haber hosteado: quedaba para el que abría una segunda partida.
 	_bot_ids.clear()
@@ -713,6 +718,10 @@ func _request_spawn(peer_id: int) -> void:
 		"peer_id": peer_id, "position": pick_spawn_point(),
 		"color": _free_color(sala.wanted_color(peer_id)),
 	})
+
+
+func _exit_tree() -> void:
+	Rutas.stop()
 
 
 func _is_networked() -> bool:
@@ -957,6 +966,9 @@ func on_level_changed(to: Level) -> void:
 	_spawn_index = 0
 	_gore.clear_all()
 	loot.build(to)
+	tachos.build(to)
+	if _is_networked() and multiplayer.is_server():
+		Rutas.prepare(to)
 	$Vision.forget_level()
 	for node in $Projectiles.get_children():
 		# Las balas son de netfox y las saca el servidor, con aviso.
@@ -1229,33 +1241,6 @@ func _update_crosshair() -> void:
 	# y además reposiciona el cursor.
 	if Input.mouse_mode != wanted:
 		Input.mouse_mode = wanted
-
-
-## Marcador de bajas, para mirar de reojo. Cada jugador se identifica por su color; los
-## nombres están en la tabla. Ver scripts/menu/tabla.gd.
-func _update_scoreboard() -> void:
-	# En la sala y en el marcador final la tabla ya está a la vista.
-	if _menu.visible or not match_flow.is_live() or _players.get_child_count() == 0:
-		_scoreboard.text = ""
-		return
-
-	var marcas := PackedStringArray()
-	# Ordenado por bajas: un marcador que no dice quién va ganando no es un
-	# marcador. En la pantalla de resultados es lo único que se mira.
-	var vivos := _players.get_children().filter(
-		func(p): return not p.is_queued_for_deletion()
-	)
-	vivos.sort_custom(func(a, b): return a.kills > b.kills)
-
-	for player in vivos:
-		var propio: bool = player.name.to_int() == multiplayer.get_unique_id()
-		marcas.append("[color=#%s]■[/color] [b]%d[/b]%s" % [
-			Player.color_for_peer(player.name.to_int()).to_html(false),
-			player.kills,
-			" (vos)" if propio else "",
-		])
-
-	_scoreboard.text = "[center]%s[/center]" % "     ".join(marcas)
 
 
 ## El cartel del estado de la partida: cuánto falta para que arranque, cuánto

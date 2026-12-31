@@ -179,7 +179,7 @@ Funciona y está verificado punta a punta:
   manda el último aparato usado (`Controls.pad_in_use`), que también decide qué
   botón dibujan los avisos. El mapa de botones está en `Controls.PAD_BUTTONS` y en F1.
   Lo comprueba `check_pad.gd`
-- Ocho cofres (`ChestPoints` en el nivel) que se abren manteniendo E y dan un arma,
+- Diez cofres (`ChestPoints` en el nivel) que se abren manteniendo E y dan un arma,
   o munición si ya estaba. Al morir se conservan armas y balas, sin recargar; la
   que estaba en la mano queda en el piso hasta que el dueño vuelve, y quien la
   agarre se la roba. Tiempos y apagado en F1. Ver "Botín" en ARQUITECTURA.md
@@ -187,7 +187,21 @@ Funciona y está verificado punta a punta:
   lento: inyección (Q, 40 de vida, hasta 2) y botiquín (F, vida entera, 1). Las
   inyecciones las dan tres máquinas (`MachinePoints` en el nivel) que se recargan después
   de cada una; el botiquín aparece al azar. Los bots también las usan
-- Mapa 2560×1200 con nueve plataformas
+- Dos cápsulas de teletransporte en Refinería, una por punta: E lleva a la otra en el
+  acto. Hay que soltar la tecla para volver a usarla, y curándose no se puede. El
+  destello y el sonido salen en las dos puntas. Los bots no las usan. Lo comprueba
+  `check_capsulas.gd`
+- Dos plataformas pegadas al techo (`AltaIzq` y `AltaDer`) a las que solo se llega
+  con jetpack. Tienen un cofre y un tacho cada una; ahí no aparece gente ni objetos
+  sueltos, y la prueba lo vigila
+- Trece tachos rojos explosivos (`BarrelPoints` en el nivel). Aguantan 60 de daño (tres
+  tiros de pistola), se prenden fuego al lastimarlos y al explotar le pegan a todos,
+  también al que tiró. Saltan en cadena y vuelven a los 25 s. No frenan a nadie. Se
+  ajustan en F1. Lo comprueba `check_tachos.gd`
+- Los bots suben: conocen los saltos y las escaleras de cada mapa, persiguen al rival a
+  otro piso y de a ratos salen a recorrer. No usan cápsulas ni las plataformas de jetpack.
+  Las rutas se calculan solas del mapa, sin marcar nada. Lo comprueba `check_bots.gd`
+- Mapa 4000×1200 con cinco interiores a oscuras y un recorrido alto por el puente grúa
 - Personaje armado como rig por partes (`scenes/player_rig.tscn`), preparado
   para sprites y skins. Todavía son rectángulos: no hay arte ni animaciones.
 
@@ -478,8 +492,24 @@ la UI y la lógica de sesión. **Para sumar uno:**
 4. Agregar el nombre a `server.levels` en `game_config.json`. Ese es el orden en que se
    juegan. Después, deploy: el archivo tiene que estar en el cliente de todos.
 
-El fondo pintado y los faroles de la refinería (`Arte`) son de ese mapa: tienen sus
-medidas escritas, así que otro escenario necesita los suyos.
+El fondo pintado y los faroles de la refinería (`Arte`) son de cada mapa: las
+estructuras se dibujan donde están sus plataformas, así que otro escenario necesita las suyas. Con `painted` apagado, `Arte`
+deja solo el cielo, el clima y los faroles, y sirve para cualquier medida.
+
+Durante la partida, el ranking está arriba a la izquierda (`scripts/menu/ranking.gd`): los
+diez primeros, con la fila propia en ámbar, y aparte si no entra. Arriba a la derecha van
+curas, jetpack y arma.
+
+**La Refinería que se juega es `refineria_v2` (4000 px de ancho).** Está en `server.levels` y
+es la que trae `main.tscn`. Si se mueve una plataforma hay que volver a generar su arte. El
+archivo sale de `planos/refineria_v2.py --nivel`, que lo escribe entero: **pisa lo que se haya
+movido a mano en el editor.** `arena_01` es la Refinería anterior: no está en la rotación,
+pero no se borra porque el generador copia sus recursos y varias pruebas la usan. Se abre con
+`-- --server --escenario arena_01`.
+
+`check_recorrido.gd` comprueba con la física de verdad que a todo piso se llegue y que de
+todos se pueda salir. Un escenario nuevo se prueba con
+`--script res://scripts/check_recorrido.gd -- nombre`.
 
 El detalle del contrato está en [ARQUITECTURA.md](ARQUITECTURA.md), sección *Escenarios*.
 
@@ -489,6 +519,8 @@ Lo que hay adentro del nivel:
 |---|---|
 | `Geometry` | los cuerpos estáticos: piso, paredes, plataformas |
 | `Ladders` | las escaleras, con su origen en la superficie a la que llevan |
+| `Capsules` | `Node2D` con `capsula.gd`, apoyados en el piso y **de a pares en orden**: la primera con la segunda |
+| `BarrelPoints` | un `Marker2D` por tacho explosivo, apoyado en el piso y lejos de las apariciones |
 | `SpawnPoints` | un `Marker2D` por punto de aparición, **en orden** |
 | `PickupPoints` | un `Marker2D` por lugar donde puede salir un jetpack |
 | `Lights`, `Penumbra`, `Background` | la iluminación y el fondo |
@@ -588,6 +620,9 @@ del proyecto; `media` es la capa de estructuras):
 blender -b --factory-startup -P tools/arte/render_refineria.py -- <tmp> media
 python tools/arte/pixelar.py <tmp> 2 media
 ```
+
+Eso es para `arena_01`. Para la Refinería actual, lo mismo con `media_v2 interior_v2` en lugar de `media`: están
+modeladas en `tools/arte/refineria_v2.py` y leen `refineria_v2.tscn`. Después, reimportar.
 
 Se eligió el grano grueso (2 px); el fino se descartó. Las texturas de
 `resources/textures/` ya no se ven en `arena_01`: las reemplaza `block_skin.gd`.

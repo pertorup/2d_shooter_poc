@@ -474,6 +474,10 @@ var _stuck_ticks: int = 0
 const REVERSE_TICKS: int = 45
 var _reverse_until: int = -1
 
+## Hasta cuándo, si se vuelve a trabar, se entiende que saltar no alcanzó.
+const CLIMB_TICKS: int = 90
+var _climb_until: int = -1
+
 
 ## Bot que imita a una persona.
 ##
@@ -483,15 +487,20 @@ var _reverse_until: int = -1
 ## carga darían números que no se parecen a una partida real.
 func _gather_simulated() -> void:
 	reload = _dry()
+	up = false
 	jetpack = _brakes_fall()
 	_drop_empty_weapon()
 
 	var target := _current_target()
-	heal = _wanted_heal(target)
-	if heal == Curas.NONE and _go_loot(target):
+	# A mitad de un salto o de una escalera no se cura ni se desvía: se caería.
+	heal = Curas.NONE if _guide.busy() else _wanted_heal(target)
+	if heal == Curas.NONE and not _guide.busy() and _go_loot(target):
 		return
+	interact = false
 	if target == null:
-		_wander()
+		if not _travel(null):
+			_wander()
+			_stay_on_floor()
 		return
 
 	if target != _last_target:
@@ -504,11 +513,14 @@ func _gather_simulated() -> void:
 	var distance := to_target.length()
 
 	_aim_at(to_target)
-	_move_around(target, distance)
+	var travelling := heal == Curas.NONE and _travel(target)
+	if not travelling:
+		_move_around(target, distance)
+		_stay_on_floor()
 
 	# Se agacha de a tramos cuando ya está a distancia de pelea, que es cuando una
 	# persona se cubre. Nunca lejos: agachado camina lento y no llegaría nunca.
-	crouch = distance < PREFERRED_RANGE and _noise(_seed + NetworkTime.tick / 70) % 3 == 0
+	crouch = not travelling and distance < PREFERRED_RANGE and _noise(_seed + NetworkTime.tick / 70) % 3 == 0
 
 	# Dispara solo si cree tener el tiro: alineado, dentro del alcance del arma y
 	# ya pasada la reacción.
@@ -522,6 +534,82 @@ func _gather_simulated() -> void:
 		and _in_burst()
 		and heal == Curas.NONE
 	)
+
+
+## Cada cuánto mira si tiene al rival a tiro, y cuánto dura cada decisión de pasear.
+const LOOK_TICKS: int = 12
+const ROAM_TICKS: int = 1500
+
+## De cada cinco ratos, cuántos se va a recorrer en vez de ir por el más cercano. Es lo que
+## reparte a los bots por el mapa: persiguiendo siempre, terminan todos en el suelo.
+const ROAM_SHARE: int = 2
+
+const Rutas := preload("res://scripts/bots/rutas.gd")
+const Guia := preload("res://scripts/bots/guia.gd")
+
+var _guide := Guia.new()
+var _in_sight: bool = false
+var _roam_floor: int = -1
+var _roam_slot: int = -1
+
+
+## Va al piso que le conviene, si no es este. Devuelve si está manejando el viaje.
+func _travel(target: Node2D) -> bool:
+	var routes: Rutas = Rutas.ready()
+	if routes == null:
+		return false
+	if _guide.busy():
+		return _guide.drive(self, _player, routes, -1)
+
+	if target != null and (NetworkTime.tick + _seed) % LOOK_TICKS == 0:
+		_in_sight = _has_line_to(target)
+	# Con el rival a tiro se pelea desde donde esté.
+	if target != null and _in_sight and _player.position.distance_to(target.position) < PREFERRED_RANGE + RANGE_SLACK:
+		return false
+
+	var goal := _roam_goal(routes)
+	if goal == -1 and target != null:
+		goal = routes.floor_under(target.position)
+	return _guide.drive(self, _player, routes, goal)
+
+
+## A qué piso pasear en este rato, o -1 si este rato toca perseguir.
+func _roam_goal(routes: Rutas) -> int:
+	var slot := (NetworkTime.tick + _seed) / ROAM_TICKS
+	if slot != _roam_slot:
+		_roam_slot = slot
+		_roam_floor = -1
+		var here := routes.floor_under(_player.position)
+		if here != -1 and _noise(_seed + slot * 31) % 5 < ROAM_SHARE:
+			var options := routes.reachable(here)
+			# De dos al azar, el más alto: sorteando parejo, abajo hay más pisos y gana siempre.
+			var one := options[_noise(_seed * 7 + slot) % options.size()]
+			var two := options[_noise(_seed * 13 + slot) % options.size()]
+			_roam_floor = one if routes.floors[one].position.y < routes.floors[two].position.y else two
+	elif _roam_floor != -1 and _player.is_on_floor() and routes.floor_under(_player.position) == _roam_floor:
+		# Llegó: lo que queda del rato, a buscar pelea desde ahí.
+		_roam_floor = -1
+	return _roam_floor
+
+
+func _has_line_to(target: Node2D) -> bool:
+	var ray := PhysicsRayQueryParameters2D.create(_player.position, target.position, Surface.WORLD_LAYER)
+	return _player.get_world_2d().direct_space_state.intersect_ray(ray).is_empty()
+
+
+## Peleando en una plataforma, no se cae del borde por ir y venir.
+func _stay_on_floor() -> void:
+	var routes: Rutas = Rutas.ready()
+	if routes == null or not _player.is_on_floor():
+		return
+	var here := routes.floor_under(_player.position)
+	if here == -1:
+		return
+	var span := routes.floors[here]
+	var ahead: float = _player.position.x + _player.velocity.x * 0.08 + signf(movement) * 14.0
+	if ahead < span.position.x or ahead > span.end.x:
+		movement = -movement
+		jump = false
 
 
 ## Debajo de qué fracción de la vida un bot se cura con cada cosa.
@@ -559,6 +647,11 @@ func _go_loot(target: Node2D) -> bool:
 
 	var goal: Node2D = loot.goal_nearby(_player, LOOT_REACH)
 	if goal == null:
+		return false
+	# A la misma altura pero con un contenedor en el medio no está a mano: se quedaría
+	# caminando contra la pared.
+	var routes: Rutas = Rutas.ready()
+	if routes != null and routes.floor_under(goal.global_position - Vector2(0, 24)) != routes.floor_under(_player.position):
 		return false
 
 	var away: float = goal.global_position.x - _player.position.x
@@ -635,17 +728,21 @@ func _move_around(target: Node2D, distance: float) -> void:
 func _wants_jump(target: Node2D) -> bool:
 	# Contra una pared la velocidad se cae aunque el input pida avanzar. Es la
 	# señal de que hay que saltar algo.
-	if not is_zero_approx(movement) and absf(_player.velocity.x) < 30.0:
+	# En el aire no cuenta: subiendo pegado a un contenedor también se está quieto.
+	if not is_zero_approx(movement) and absf(_player.velocity.x) < 30.0 and _player.is_on_floor():
 		_stuck_ticks += 1
 	else:
 		_stuck_ticks = 0
 
 	if _stuck_ticks > 8:
 		_stuck_ticks = 0
-		# Saltar por si es un escalón, y además darse vuelta por si es una pared.
-		# Saltar solo no alcanza: contra una pared el bot cae en el mismo lugar y
-		# vuelve a trabarse.
-		_reverse_until = NetworkTime.tick + REVERSE_TICKS
+		# Primero saltar sin aflojar, por si es algo a lo que se sube. Si al caer sigue
+		# en el mismo lugar es una pared, y ahí sí se da vuelta.
+		if NetworkTime.tick < _climb_until:
+			_reverse_until = NetworkTime.tick + REVERSE_TICKS
+			_climb_until = -1
+		else:
+			_climb_until = NetworkTime.tick + CLIMB_TICKS
 		return true
 
 	# Si el rival está bastante más arriba, buscar plataforma.

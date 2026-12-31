@@ -848,7 +848,8 @@ El juego no busca nodos sueltos por la escena: le pregunta al nivel.
 | `pickup_points()` | `Game._tick_pickups`, para sortear dónde sale un jetpack |
 | `chest_points()` | `LootWorld`, un cofre fijo por punto |
 | `machine_points()` | `LootWorld`, una máquina de inyecciones fija por punto |
-| `ladders()` | `Player._collect_ladders` |
+| `barrel_points()` | `TachoWorld`, un tacho explosivo por punto |
+| `ladders()`, `capsules()` | `Player._collect_level` |
 
 Cada uno lee los hijos de un contenedor del nivel: `SpawnPoints`, `PickupPoints`
 y `Ladders`, más `Geometry` para los cuerpos estáticos. Faltar un contenedor no
@@ -859,6 +860,50 @@ aparición, que sin ellos no puede entrar nadie.
 se reparten en orden de llegada alternando entre extremos del mapa, para que dos
 jugadores que entran juntos no aparezcan encimados. `get_nodes_in_group` no
 garantiza el orden de la escena; los hijos de un nodo sí.
+
+### Las rutas de los bots salen del mapa
+
+`scripts/bots/rutas.gd` arma un grafo: los pisos, y con qué salto, caída o escalera se va
+de uno a otro. `scripts/bots/guia.gd` lo sigue tocando solo el input, como una persona.
+
+**Se calcula al cargar el escenario, en el servidor y en otro hilo.** Por eso los saltos se
+simulan contra rectángulos con cuentas propias y no con la física del motor. Tarda unos 3 s
+en esta máquina; mientras tanto los bots andan como antes. Mover una plataforma en el editor
+alcanza para que las rutas cambien.
+
+**Las cuentas repiten las de `Player`.** Si cambia cómo se salta o se camina, hay que
+cambiarlas también acá: `check_bots.gd` vuela cada ruta con la física de verdad y avisa si se
+separan. Un 3 % que roza un borde se admite, porque el bot que falla un enlace lo encarece.
+
+**De cada cinco ratos, dos los bots van a recorrer** en vez de perseguir. Sin eso todos
+terminan en el suelo, que es donde está el rival más cercano.
+
+### Los tachos frenan balas y no personas
+
+Un tacho no tiene cuerpo de física. Un personaje que chocara contra algo que puede dejar
+de estar daría resultados distintos al rehacer un tick, así que solo existe para las
+balas: `Bullet._resolve_hit` le pregunta a `tacho_world.gd` antes de mirar jugadores.
+
+- **Que la bala muera ahí lo resuelve cada máquina; el daño y la explosión, el servidor.**
+  Viaja la vida que le queda, y "explotó, y vuelve en tal tick".
+- **Un tiro que nace adentro del tacho no le pega.** Si no, parado adelante no se podría
+  disparar.
+- **La cadena tarda doce ticks por tacho**, para que se vea venir.
+- El fondo no puede tener tambores rojos pintados: se confunden con los de verdad.
+
+### Las cápsulas viajan adentro de la simulación
+
+`Player._resolve_capsule` mira solo el input y `capsule_wait`, que es estado de rollback:
+el que la usa viaja sin esperar al servidor y los dos llegan al mismo lugar. No hay RPC.
+
+**El dibujo se corta mirando el resultado del bucle, no el tick del viaje**
+(`_notice_jump`). Un cliente puede no simular nunca ese tick, y el dueño puede rehacerlo
+varias veces; mirando el resultado, el corte, el destello y el sonido salen una vez.
+Medido con servidor dedicado, dos clientes y 60-80 ms con jitter: ningún cuadro
+intermedio, ni en la pantalla propia ni en la del que mira.
+
+Una cápsula no puede pisar el alcance de un cofre o una máquina: es la misma tecla.
+Conviene no apoyarlas en la esquina inferior derecha del mapa, que la tapa el HUD.
 
 ### Las piezas
 
@@ -942,6 +987,12 @@ En el juego lo arma `scripts/arte/refineria.gd`, y cada bloque se viste solo con
   dibujado y el mapa tiene diecinueve.
 - **Sin pantalla no se carga nada**: las imágenes se piden con `load` a través de
   `kit.gd`, que consulta `Presentation`.
+- **Cada mapa tiene sus imágenes**, elegidas con `variant` en `Arte` (`_v2` es la Refinería
+  actual). Los rectángulos de `Interiores` dicen qué está techado: ahí `Arte` dibuja las
+  paredes y las máquinas, y no llueve. No llevan lámparas porque son escondites; los
+  testigos de los tableros son dibujo y no revelan a nadie.
+- **Lo rojo explota.** Ningún tambor ni contenedor de adorno va en rojo. El color de un
+  contenedor es `paint` en el bloque, y no cambia cómo suena.
 - **El ruido de los shaders usa un hash entero.** Con el clásico de seno aparecían
   escalones rectangulares, por pérdida de precisión entre celdas vecinas.
 

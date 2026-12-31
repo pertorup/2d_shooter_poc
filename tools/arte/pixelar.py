@@ -21,7 +21,7 @@ OUT = f'resources/arte/refineria/px{PX}'
 os.makedirs(OUT, exist_ok=True)
 Image.MAX_IMAGE_PIXELS = None
 
-COLORES = {'media': 40, 'lejos1': 10, 'lejos2': 8}
+COLORES = {'media': 40, 'media_v2': 40, 'interior_v2': 32, 'lejos1': 10, 'lejos2': 8}
 BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16 - .47
 
 
@@ -121,7 +121,7 @@ for n in names:
             # el resplandor va horneado, a un cuarto de tamano: es una textura
             # mas y no un pase de post-proceso en cada cuadro
             q = Image.fromarray((np.clip(e, 0, 1) * 255).astype(np.uint8))
-            pad = 0 if n == 'media' or n.startswith('lejos') else 96 // PX
+            pad = 0 if n.startswith(('media', 'interior', 'lejos')) else 96 // PX
             big = Image.new('RGB', (q.width + pad * 2, q.height + pad * 2))
             big.paste(q, (pad, pad))
             g = sum(np.asarray(big.filter(ImageFilter.GaussianBlur(r / PX)), np.float32) * k

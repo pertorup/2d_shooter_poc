@@ -214,3 +214,27 @@ def maquina(llena):
 
 pieza(24, 38, maquina(True), COFRES, 'maquina')
 pieza(24, 38, maquina(False), COFRES, 'maquina_vacia')
+
+# La capsula de teletransporte. Solo el marco: el hueco de 24x40 lo llena
+# capsula.gdshader, y tiene que coincidir con GLASS en scripts/capsula.gd.
+pieza(32, 54, [
+    ([[(3, 8), (5, 3), (10, 1), (22, 1), (27, 3), (29, 8)]], '#5d6973', 2, 1.6, .1),
+    ([caja(12, 0, 20, 2.4)], '#e0a63a', 2.6, .6, .08),
+    ([caja(2, 6, 30, 8.4)], '#8b98a3', 2.6, .8, .08),
+    ([caja(2, 8, 4.2, 48), caja(27.8, 8, 30, 48)], '#6b7883', 2, .8, .1),
+    ([caja(1.4, 20, 4.8, 23), caja(27.2, 20, 30.6, 23), caja(1.4, 34, 4.8, 37), caja(27.2, 34, 30.6, 37)],
+     '#3b444c', 2.6, .5, .05),
+    ([caja(2, 47.8, 30, 50)], '#8b98a3', 2.6, .8, .08),
+    ([[(2, 50), (30, 50), (32, 54), (0, 54)]], '#4a545d', 2, 1.2, .12),
+    ([caja(7, 51, 11, 52.4), caja(14, 51, 18, 52.4), caja(21, 51, 25, 52.4)], SUERO, 2.4, .3, 0),
+], COFRES, 'capsula')
+
+# El tacho explosivo. Es lo unico rojo parado en el piso: que no se confunda con nada.
+pieza(18, 23, [
+    ([caja(1, 1.4, 17, 22.6)], '#c8231c', 1, 3.2, .1),
+    ([caja(1, 9.6, 17, 15.4)], '#f0b429', 1.1, 3, .06),
+    ([[(x, 15.4), (x + 2.2, 15.4), (x + 5, 9.6), (x + 2.8, 9.6)] for x in (1, 5.4, 9.8)], '#1c1a18', 1.2, .4, 0),
+    ([caja(.4, 7, 17.6, 8.6), caja(.4, 16.4, 17.6, 18)], '#e2473a', 2.2, .8, .05),
+    ([caja(.4, .6, 17.6, 2.4), caja(.4, 21.4, 17.6, 23)], '#8f1a16', 2.4, .7, .05),
+    ([caja(4, 0, 7.4, 1.4)], '#3b444c', 2.6, .4, 0),
+], COFRES, 'tacho')

@@ -99,7 +99,7 @@
       "vuelve al primero. Solo cuenta la lista del servidor, pero el archivo del",
       "escenario tiene que estar en el build: sumar uno nuevo obliga a un deploy."
     ],
-    "levels": ["arena_01"],
+    "levels": ["refineria_v2"],
     "match_ports": [9000]
   },
 
@@ -122,6 +122,15 @@
     "chest_open_seconds": 3,
     "chest_respawn_seconds": 30,
     "drop_on_death": 1,
+    "_nota_tachos": [
+      "Tachos rojos explosivos. barrel_health es el dano que aguantan (60 = tres",
+      "tiros de pistola). barrel_damage es en el centro y baja hasta cero en",
+      "barrel_radius; le pega tambien al que lo hizo explotar."
+    ],
+    "barrel_health": 60,
+    "barrel_damage": 90,
+    "barrel_radius": 130,
+    "barrel_respawn_seconds": 25,
     "bots_loot": 1,
     "_nota_cupo": [
       "Este es el cupo que se INTENTA. El servidor vigila su propio ritmo y si no",

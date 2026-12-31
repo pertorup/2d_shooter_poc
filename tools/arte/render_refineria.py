@@ -213,6 +213,8 @@ def M(n):
         'rojo': dict(base='a63f2d', dark='6b2820', wear='d98a6a', rust=.35),
         'verde': dict(base='3f7a72', dark='28504d', wear='8fbcb0', rust=.4),
         'crema': dict(base='a7a894', dark='74776b', wear='d5d6c4', rust=.4),
+        'azul': dict(base='3b6b8c', dark='26485f', wear='8fb4c9', rust=.5),
+        'ocre': dict(base='a8702f', dark='70491f', wear='d9ab6c', rust=.5),
         'negro': dict(base='14191f', dark='0c1014', wear='2c363f'),
         # personaje y armas: poca mugre y sin oxido, a esta escala ensucia la lectura
         'equipo': dict(base='d6d9dc', dark='b4b9be', wear='ffffff', equipo=True, **FINO),
@@ -405,8 +407,8 @@ def shoot(name, x, y, w, h, samples=48, sun=2.2, emit=True, normal=True):
 
 
 # ---------------------------------------------------------------- plataformas del mapa
-def level():
-    t = open('scenes/levels/arena_01.tscn', encoding='utf8').read()
+def level(path='scenes/levels/arena_01.tscn'):
+    t = open(path, encoding='utf8').read()
     r = []
     for b in re.split(r'\n(?=\[node)', t):
         if 'parent="Geometry"' not in b:
@@ -669,7 +671,8 @@ def a_media():
         truss(x + 10, x + pw - 10, y + ph + 3, 22, 'viga', 36)
         for sx, s in ((x + 34, 1), (x + pw - 34, -1)):
             box(sx - w * .9, G - 10, w * 1.8, 10, 40, 'hormigon2', 30, bevel=2)
-    for n in ('Platform7', 'Platform8', 'Platform9', 'Platform10', 'Platform11', 'Platform12'):
+    for n in ('Platform7', 'Platform8', 'Platform9', 'Platform10', 'Platform11', 'Platform12',
+              'Platform16', 'Platform17'):
         x, y, pw, ph = P[n]
         truss(x + 8, x + pw - 8, y + ph + 2, 18, 'viga', 36, 3.4)
         for sx in (x + 18, x + pw - 18):
@@ -740,7 +743,7 @@ def a_media():
             ball(x + 13 + k * 14, 1078, 2.6, e, 57)
         for k in range(4):
             box(x + 8, 1104 + k * 7, 38, 3, 2, 'negro', 58)
-    for x, m in ((676, 'rojo'), (704, 'acero'), (1960, 'rojo'), (150, 'verde'), (176, 'oxido'), (3140, 'rojo')):
+    for x, m in ((676, 'verde'), (704, 'acero'), (1960, 'oxido'), (150, 'verde'), (176, 'oxido'), (3140, 'acero')):
         tube((x, G, 60), (x, G - 36, 60), 13, m, 24)
         for k in (0, 12, 24, 35):
             tube((x, G - k, 60), (x, G - k - 1.6, 60), 13.8, m, 24)
@@ -828,6 +831,10 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'personaje.py
           encoding='utf8') as fuente:
     exec(compile(fuente.read(), 'personaje.py', 'exec'))
 ASSETS.update(PERSONAJE)
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'refineria_v2.py'),
+          encoding='utf8') as fuente:
+    exec(compile(fuente.read(), 'refineria_v2.py', 'exec'))
+ASSETS.update(V2_ASSETS)
 
 setup()
 for n, f in ASSETS.items():

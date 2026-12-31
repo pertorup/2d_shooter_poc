@@ -1,5 +1,7 @@
 [gd_scene format=3 uid="uid://cyvclqvt74bke"]
 
+[ext_resource type="Script" path="res://scripts/menu/ranking.gd" id="22_rank"]
+[ext_resource type="Script" path="res://scripts/tachos/tacho_world.gd" id="14_tachos"]
 [ext_resource type="Script" uid="uid://cq4rtlmn46t26" path="res://scripts/game.gd" id="1_o5qli"]
 [ext_resource type="Script" uid="uid://gy1ublwrdho1" path="res://scripts/crosshair.gd" id="2_cross"]
 [ext_resource type="Script" uid="uid://b6hucoqoc1aw2" path="res://scripts/debug_panel.gd" id="3_debug"]
@@ -20,7 +22,7 @@
 [ext_resource type="Script" path="res://scripts/menu/menu.gd" id="18_menu"]
 [ext_resource type="Script" path="res://scripts/sala.gd" id="19_sala"]
 [ext_resource type="Script" path="res://scripts/escenarios.gd" id="21_esc"]
-[ext_resource type="PackedScene" path="res://scenes/levels/arena_01.tscn" id="10_level"]
+[ext_resource type="PackedScene" path="res://scenes/levels/refineria_v2.tscn" id="10_level"]
 
 [node name="Main" type="Node2D" unique_id=160572405]
 script = ExtResource("1_o5qli")
@@ -32,6 +34,9 @@ script = ExtResource("12_gore")
 
 [node name="Loot" type="Node2D" parent="."]
 script = ExtResource("13_loot")
+
+[node name="Tachos" type="Node2D" parent="."]
+script = ExtResource("14_tachos")
 
 [node name="Players" type="Node2D" parent="." unique_id=559358789]
 
@@ -64,21 +69,13 @@ theme_override_fonts/font = ExtResource("20_f")
 theme_override_font_sizes/font_size = 10
 text = "Sin conexión"
 
-[node name="Scoreboard" type="RichTextLabel" parent="UI" unique_id=170424817]
-anchors_preset = 10
-anchor_right = 1.0
+[node name="Ranking" type="Control" parent="UI"]
+offset_left = 16.0
 offset_top = 12.0
-offset_bottom = 56.0
-theme_override_colors/default_color = Color(1, 1, 1, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
-theme_override_constants/outline_size = 6
-theme_override_fonts/normal_font = ExtResource("20_f")
-theme_override_fonts/bold_font = ExtResource("21_fg")
-theme_override_font_sizes/normal_font_size = 20
-theme_override_font_sizes/bold_font_size = 20
-bbcode_enabled = true
-fit_content = true
-scroll_active = false
+offset_right = 246.0
+offset_bottom = 260.0
+mouse_filter = 2
+script = ExtResource("22_rank")
 
 [node name="LootHud" type="Control" parent="UI"]
 layout_mode = 3
@@ -120,25 +117,22 @@ vertical_alignment = 1
 script = ExtResource("4_hs")
 
 [node name="WeaponHud" type="RichTextLabel" parent="UI"]
-anchors_preset = 3
+anchors_preset = 1
 anchor_left = 1.0
-anchor_top = 1.0
 anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = -470.0
-offset_top = -175.0
-offset_right = -30.0
-offset_bottom = -22.0
+offset_left = -496.0
+offset_top = 53.0
+offset_right = -16.0
+offset_bottom = 160.0
 grow_horizontal = 0
-grow_vertical = 0
 mouse_filter = 2
 theme_override_colors/default_color = Color(1, 1, 1, 0.92)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
-theme_override_constants/outline_size = 6
+theme_override_constants/outline_size = 5
 theme_override_fonts/normal_font = ExtResource("20_f")
 theme_override_fonts/bold_font = ExtResource("21_fg")
-theme_override_font_sizes/normal_font_size = 20
-theme_override_font_sizes/bold_font_size = 20
+theme_override_font_sizes/normal_font_size = 15
+theme_override_font_sizes/bold_font_size = 15
 bbcode_enabled = true
 fit_content = true
 scroll_active = false
@@ -166,32 +160,26 @@ vertical_alignment = 1
 script = ExtResource("6_resp")
 
 [node name="JetpackGauge" type="Control" parent="UI"]
-anchors_preset = 3
+anchors_preset = 1
 anchor_left = 1.0
-anchor_top = 1.0
 anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = -260.0
-offset_top = -212.0
-offset_right = -30.0
-offset_bottom = -184.0
+offset_left = -346.0
+offset_top = 12.0
+offset_right = -190.0
+offset_bottom = 45.0
 grow_horizontal = 0
-grow_vertical = 0
 mouse_filter = 2
 script = ExtResource("8_gauge")
 
 [node name="CurasHud" type="Control" parent="UI"]
-anchors_preset = 3
+anchors_preset = 1
 anchor_left = 1.0
-anchor_top = 1.0
 anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = -260.0
-offset_top = -262.0
-offset_right = -30.0
-offset_bottom = -222.0
+offset_left = -178.0
+offset_top = 12.0
+offset_right = -16.0
+offset_bottom = 45.0
 grow_horizontal = 0
-grow_vertical = 0
 mouse_filter = 2
 script = ExtResource("16_curas")
 

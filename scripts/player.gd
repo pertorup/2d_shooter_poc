@@ -15,7 +15,7 @@ const Muerte := preload("res://scripts/gore/muerte.gd")
 ## Estado que manda el servidor y el cliente predice localmente.
 const STATE_PROPERTIES: Array[String] = [
 	":position", ":velocity", ":on_ladder", ":has_jetpack", ":jetpack_fuel",
-	":heal_kind", ":heal_ticks",
+	":heal_kind", ":heal_ticks", ":capsule_wait",
 ]
 
 ## Estado que manda el servidor sin predicción. La vida y las bajas no pueden ir
@@ -204,6 +204,7 @@ var _half_extents: Vector2 = Vector2(16, 24)
 var on_ladder: bool = false
 
 const Climbing := preload("res://scripts/climbing.gd")
+const Capsules := preload("res://scripts/capsule_travel.gd")
 const Level := preload("res://scripts/level.gd")
 const Jetpack := preload("res://scripts/jetpack.gd")
 const JETPACK_RIG: PackedScene = preload("res://scenes/jetpack_rig.tscn")
@@ -246,6 +247,22 @@ var _thrusting: bool = false
 ## que cada peer llega solo a la misma conclusión sin que nada viaje por red. Es
 ## el mismo argumento por el que el impacto contra una pared tampoco se avisa.
 var _ladders: Array[Rect2] = []
+
+## Ticks que faltan para poder volver a usar una cápsula. Mientras no se suelte la tecla
+## no baja de 1: dejarla apretada no hace ir y venir.
+##
+## Es estado de rollback, igual que `on_ladder`: decide dónde está el cuerpo.
+var capsule_wait: int = 0
+
+const CAPSULE_WAIT: int = 45
+
+## Zona y salida de cada cápsula del escenario, leídas una vez como las escaleras.
+var _capsule_rects: Array[Rect2] = []
+var _capsule_exits: Array[Vector2] = []
+
+## Lo último que se mostró, para darse cuenta de un salto. Solo dibujo.
+var _shown_wait: int = 0
+var _shown_at: Vector2 = Vector2.ZERO
 
 ## Si el último tick simulado tenía piso debajo. **Solo para el dibujo**: lo pone
 ## `_apply_gravity`, que ya lo consulta, y lo lee el rig para elegir entre el ciclo
@@ -421,7 +438,7 @@ func _ready() -> void:
 			% [HISTORY_TICKS, NetworkRollback.history_limit]
 		)
 
-	_collect_ladders()
+	_collect_level()
 
 	NetworkRollback.after_loop.connect(_on_rollback_after_loop)
 
@@ -588,6 +605,48 @@ func _ask_for_weapon(slot: int) -> void:
 ## el jugador lo venía viendo y dejarlo alcanzar al cuerpo en un par de cuadros.
 ## Es la diferencia entre un tirón y un deslizamiento.
 func _on_rollback_after_loop() -> void:
+	_absorb_correction()
+	_notice_jump()
+
+
+## Corta el dibujo cuando el cuerpo saltó, en vez de barrer el mapa entre dos ticks.
+##
+## [b]Se mira el resultado del bucle y no el tick del viaje.[/b] Un cliente puede no
+## simular nunca ese tick —le llega el estado del servidor ya del otro lado— y el propio
+## puede rehacerlo varias veces. Así el efecto sale una vez y sale siempre.
+func _notice_jump() -> void:
+	var travelled := capsule_wait > _shown_wait + CAPSULE_WAIT / 2
+	# Un viaje predicho que el servidor no reconoció también es un salto, de vuelta.
+	var jumped := travelled or position.distance_to(_shown_at) > Smoothing.SNAP_LIMIT
+	_shown_wait = capsule_wait
+	_shown_at = position
+	if not jumped or dead:
+		return
+
+	_interpolator.teleport()
+	if not _draws:
+		return
+
+	_visual_error = Vector2.ZERO
+	_visuals.position = Vector2.ZERO
+	if is_local_player() and not _camera.top_level:
+		_camera.reset_smoothing()
+	if travelled:
+		_show_travel()
+
+
+## El destello y el sonido, en las dos puntas: quien está cerca de cualquiera se entera.
+func _show_travel() -> void:
+	var level: Level = _game().get("level")
+	var arrived := Capsules.nearest(_capsule_exits, position)
+	var all := level.capsules() if level != null else []
+	for index: int in [arrived, Capsules.partner(arrived, all.size())]:
+		if index >= 0 and index < all.size():
+			all[index].flash()
+			AUDIO.play(_effects_parent(), all[index].exit_point(), AUDIO.LOOT, &"teletransporte")
+
+
+func _absorb_correction() -> void:
 	var correction := _pending_correction
 	_pending_correction = Vector2.ZERO
 
@@ -660,6 +719,7 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 		# que valga la pena pelear.
 		has_jetpack = false
 		jetpack_fuel = 0.0
+		capsule_wait = 0
 		_stop_healing()
 		force_update_transform()
 		# El dibujo tiene que cortar acá, no barrer. El TickInterpolator interpola
@@ -695,6 +755,8 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 	# Primero: decide a qué velocidad se mueve y si puede saltar.
 	_resolve_heal()
 
+	_resolve_capsule()
+
 	# Antes que nada: decide si este tick se trepa o se camina, y las dos cosas
 	# son excluyentes.
 	_resolve_ladder()
@@ -725,6 +787,33 @@ func _rollback_tick(delta: float, tick: int, _is_fresh: bool) -> void:
 		_diag_depth_max = maxi(_diag_depth_max, NetworkTime.tick - tick)
 
 	_note_resimulation(tick)
+
+
+## Viaja a la cápsula de la otra punta si se apretó la tecla parado en una.
+##
+## Corre adentro de la simulación y solo mira input y estado de rollback, así que el que
+## la usa la ve responder en el acto y el servidor llega solo al mismo lugar.
+func _resolve_capsule() -> void:
+	if capsule_wait > 0:
+		capsule_wait = maxi(capsule_wait - 1, 1 if input.interact else 0)
+		return
+	if not input.interact or is_healing():
+		return
+
+	var target := Capsules.partner(capsule_here(), _capsule_exits.size())
+	if target == -1:
+		return
+
+	position = _capsule_exits[target]
+	velocity = Vector2.ZERO
+	on_ladder = false
+	capsule_wait = CAPSULE_WAIT
+	force_update_transform()
+
+
+## Número de la cápsula en la que está parado, o -1.
+func capsule_here() -> int:
+	return Climbing.ladder_at(_capsule_rects, position)
 
 
 ## Avanza la curación, la empieza o la corta. Soltar la tecla empieza de cero.
@@ -1752,12 +1841,12 @@ func _touching_wall() -> bool:
 	)
 
 
-## Lee las escaleras del escenario, una sola vez por escenario.
+## Lee las escaleras y las cápsulas del escenario, una sola vez por escenario.
 ##
 ## Se guarda el rectángulo y no el nodo: lo único que hace falta de una escalera
 ## durante la simulación es su zona, y una lista de Rect2 se consulta sin tocar
 ## el árbol ni la física, que es lo que la vuelve segura bajo rollback.
-func _collect_ladders() -> void:
+func _collect_level() -> void:
 	# Se le pregunta al nivel y no se busca un nodo "Ladders" colgando de la raíz:
 	# la geometría ahora vive adentro de la escena del escenario, y cada mapa
 	# tiene las suyas. Ver [Level].
@@ -1770,11 +1859,17 @@ func _collect_ladders() -> void:
 	for ladder in level.ladders():
 		_ladders.append(ladder.grab_rect())
 
+	_capsule_rects.clear()
+	_capsule_exits.clear()
+	for capsule in level.capsules():
+		_capsule_rects.append(capsule.reach_rect())
+		_capsule_exits.append(capsule.exit_point())
+
 
 ## Lo que este personaje recuerda del escenario. El que entra tarde puede haber recibido a
 ## los demás antes de saber en cuál se juega, así que no alcanza con leerlo al aparecer.
 func on_level_changed() -> void:
-	_collect_ladders()
+	_collect_level()
 	opening = null
 	opening_ticks = 0
 	if is_local_player():

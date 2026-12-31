@@ -22,26 +22,28 @@ const SPLASH: float = 10.0
 
 var _size: Vector2
 var _surface: String
+var _paint: String
 var _from: float
 var _to: float
 
 
 ## Los tramos que cubren un bloque de [param size].
-static func build(size: Vector2, surface: String) -> Array[Node2D]:
+static func build(size: Vector2, surface: String, paint: String = "propia") -> Array[Node2D]:
 	var made: Array[Node2D] = []
 	var at := 0.0
 	while at < size.x:
 		var piece: Node2D = new()
-		piece.call(&"_setup", size, surface, at, minf(at + SEGMENT, size.x))
+		piece.call(&"_setup", size, surface, paint, at, minf(at + SEGMENT, size.x))
 		made.append(piece)
 		at += SEGMENT
 
 	return made
 
 
-func _setup(size: Vector2, surface: String, from: float, to: float) -> void:
+func _setup(size: Vector2, surface: String, paint: String, from: float, to: float) -> void:
 	_size = size
 	_surface = surface
+	_paint = paint
 	_from = from
 	_to = to
 	material = Kit.pixel_material()
@@ -81,7 +83,7 @@ func _strip(image: Texture2D, unit: Vector2, y: float, skip: float, height: floa
 
 
 func _fill() -> void:
-	var image := Kit.lit("fill_" + _surface)
+	var image := Kit.lit("fill_" + (_surface if _paint == "propia" else _paint))
 	var y := 0.0
 	while y < _size.y:
 		var height := minf(FILL, _size.y - y)

@@ -277,6 +277,14 @@ func _strike(aim: Vector2) -> void:
 			"direction": aim,
 		})
 
+	var tachos: Node = get_tree().current_scene.get("tachos")
+	if tachos == null:
+		return
+	for i: int in tachos.all().size():
+		var touched := strike_point(global_position, aim, melee_range, melee_arc, tachos.all()[i].rect())
+		if touched != Vector2.INF and _cast_world(global_position, touched).is_empty():
+			tachos.damage(i, damage, shooter)
+
 
 ## El punto de [param rect] donde pega un golpe dado desde [param from], o INF si no llega.
 static func strike_point(from: Vector2, aim: Vector2, reach: float, arc: float, rect: Rect2) -> Vector2:
@@ -360,6 +368,12 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 		var span := from.distance_to(to)
 		reach = from.distance_to(world_hit["position"]) / span if span > 0.0 else 0.0
 
+	# Un tacho frena la bala igual que una pared, y en todas las máquinas.
+	var tachos: Node = get_tree().current_scene.get("tachos")
+	var struck: Dictionary = tachos.first_hit(from, to, reach) if tachos != null else {}
+	if not struck.is_empty():
+		reach = struck["at"]
+
 	if multiplayer.is_server():
 		var hit := _first_player_hit(from, to, reach)
 		if not hit.is_empty():
@@ -367,6 +381,12 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 			explode(global_position, hit)
 			_despawn_everywhere()
 			return true
+
+	if not struck.is_empty():
+		world_hit = {
+			"position": from.lerp(to, struck["at"]), "normal": to.direction_to(from),
+			"collider": tachos.all()[struck["index"]],
+		}
 
 	if not world_hit.is_empty():
 		# Morir **en** la superficie y no donde arrancó el tramo: sin esto el
@@ -378,6 +398,8 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 
 		if multiplayer.is_server():
 			_note_death("pared")
+			if not struck.is_empty():
+				tachos.damage(struck["index"], damage, shooter)
 			explode(global_position, {})
 			# El aviso se manda igual aunque los clientes ya la hayan descartado
 			# solos: es idempotente, y cubre el caso de una bala cuyo origen
@@ -536,6 +558,9 @@ func _blast_victims(at: Vector2) -> Dictionary:
 		return victims
 
 	get_tree().current_scene.play_explosion.rpc(at, explosion_radius)
+	var tachos: Node = get_tree().current_scene.get("tachos")
+	if tachos != null:
+		tachos.blast(at, explosion_radius, explosion_damage, shooter)
 
 	for node in get_tree().current_scene.get_node("Players").get_children():
 		var player := node as Player

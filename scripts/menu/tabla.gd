@@ -68,7 +68,7 @@ func _draw() -> void:
 
 func _draw_room() -> void:
 	var flow: Node = _game.match_flow
-	var people := _sorted(false)
+	var people := sorted(false)
 	var free := maxi(0, int(Tuning.match_size) - people.size())
 	var shown := mini(people.size(), _room_for_rows(200.0))
 	var at := Vector2(size.x - ROOM_WIDTH - 24.0, 24.0)
@@ -117,7 +117,7 @@ func _draw_room() -> void:
 
 func _draw_scores(final: bool) -> void:
 	var flow: Node = _game.match_flow
-	var all := _sorted(true)
+	var all := sorted(true)
 	var shown := mini(all.size(), _room_for_rows(230.0))
 	var height := PAD * 2.0 + 70.0 + shown * ROW + (78.0 if final else 0.0)
 	var at := Vector2((size.x - SCORE_WIDTH) * 0.5, maxf(20.0, (size.y - height) * 0.4)).round()
@@ -166,7 +166,7 @@ func _headline(sorted: Array) -> String:
 	return "GANASTE" if id == multiplayer.get_unique_id() else "GANÓ %s" % _game.sala.name_of(id).to_upper()
 
 
-func _sorted(with_bots: bool) -> Array:
+func sorted(with_bots: bool) -> Array:
 	var all: Array = _game.players_node().get_children().filter(func(node: Node) -> bool:
 		return not node.is_queued_for_deletion() and (with_bots or node.name.to_int() > 0)
 	)
@@ -191,7 +191,7 @@ func _panel(rect: Rect2) -> void:
 func _who(id: int, x: float, y: float) -> void:
 	draw_rect(Rect2(x, y - 14.0, 14, 14), Player.color_for_peer(id))
 	var mine := id == multiplayer.get_unique_id()
-	Estilo.write(self, _game.sala.name_of(id), Vector2(x + 24.0, y), Color.WHITE if mine else Estilo.INK, 20, mine)
+	Estilo.write(self, _game.sala.name_of(id), Vector2(x + 24.0, y), Estilo.AMBER if mine else Estilo.INK, 20, mine)
 
 
 func _ping(id: int, right: float, y: float) -> void:

@@ -395,3 +395,22 @@ for i, (name, recipe) in enumerate(sorted(CURAS.items())):
     random.seed(9500 + i)
     path, dur = write(LOOT_DIR, name, recipe(), -13.0, 2.0)
     print("  %-16s %5.0f ms  %6d bytes" % (name, dur * 1000, os.path.getsize(path)))
+
+# El teletransporte: una carga que sube, el salto y una cola que cae.
+def barrido(duration, f0, f1, decay):
+    out, phase = [], 0.0
+    n = int(SR * duration)
+    for i in range(n):
+        t = i / n
+        phase += TAU_ * (f0 * (f1 / f0) ** t) / SR
+        out.append((math.sin(phase) + 0.35 * math.sin(2.01 * phase)) * math.exp(-decay * t))
+    return out
+
+random.seed(9700)
+path, dur = write(LOOT_DIR, "teletransporte", mix(
+    gain(swell(barrido(0.22, 180.0, 1500.0, 0.6), 0.12), 0.7),
+    gain(swell(noise(0.4, 7.0, lp=5200.0, hp=600.0), 0.16), 0.5),
+    place(gain(thunk(80.0, 0.25, 14.0), 0.9), 0.17),
+    place(gain(barrido(0.4, 1250.0, 260.0, 4.5), 0.5), 0.18),
+), -13.0, 2.0)
+print("  %-16s %5.0f ms  %6d bytes" % ("teletransporte", dur * 1000, os.path.getsize(path)))

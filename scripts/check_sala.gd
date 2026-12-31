@@ -37,6 +37,10 @@ func _process(_delta: float) -> bool:
 			_check(sala.clean_name("  [b]Rulo[/b]\n ") == "bRulob", "el nombre pierde lo que no se puede dibujar")
 			_check(sala.clean_name("¡¡!!") == sala.NAMELESS, "sin nada legible queda el de fábrica")
 			_check(sala.clean_name("x".repeat(500)).length() == sala.MAX_NAME, "y tiene un largo máximo")
+			var ranking: GDScript = load("res://scripts/menu/ranking.gd")
+			_check(ranking.rows(6, 2).size() == 6, "el ranking muestra a todos si son pocos")
+			_check(ranking.rows(16, 4).size() == 10, "y diez si son muchos")
+			_check(ranking.rows(16, 12).size() == 11 and ranking.rows(16, 12)[10] == 12, "con la fila propia aparte si no entra")
 			_game._port = 9253
 			if not _game.host(true):
 				quit(1)
@@ -76,7 +80,9 @@ func _process(_delta: float) -> bool:
 				sala.set_ready(8, true)
 				_next()
 		6:
-			if flow.phase == flow.Phase.LOBBY:
+			# Con todos listos la sala dura un tick, y un cuadro atrasado procesa varios
+			# juntos: la cuenta regresiva también vale, que es la misma sala.
+			if flow.phase in [flow.Phase.LOBBY, flow.Phase.COUNTDOWN]:
 				_check(_player(7) != null and _player(8) != null, "la revancha conserva a las personas")
 				_check(_player(7).kills == 0 and not _player(7).dead, "de cero")
 				_check(_game._bot_ids.is_empty(), "y sin bots en la sala")

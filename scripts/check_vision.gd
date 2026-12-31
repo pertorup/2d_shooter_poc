@@ -20,20 +20,20 @@ const BLOCK: PackedScene = preload("res://scenes/pieces/block.tscn")
 ## [b]Los tres puntos del rival están elegidos contra la iluminación real del
 ## mapa.[/b] Desde que la oscuridad esconde, plantar a alguien en cualquier lado
 ## mide dos cosas a la vez y no se sabe cuál falló: [constant LIT_SPOT] está debajo
-## del farol del centro del piso, [constant DARK_SPOT] cae en el corredor entre dos
-## faroles y [constant FADING_SPOT] a mitad de camino. Si alguien mueve una lámpara
-## de `arena_01`, esta prueba lo va a avisar, y eso es correcto: mover una lámpara
+## del segundo farol del piso, [constant DARK_SPOT] cae adentro de la sala de bombas,
+## donde no hay ninguno, y [constant FADING_SPOT] a mitad de camino. Si alguien mueve una lámpara
+## de `refineria_v2`, esta prueba lo va a avisar, y eso es correcto: mover una lámpara
 ## es mover un escondite.
-const WATCHER := Vector2(860, 1100)
-const LIT_SPOT := Vector2(2060, 1100)
-const FADING_SPOT := Vector2(1926, 1100)
-const DARK_SPOT := Vector2(1720, 1100)
+const WATCHER := Vector2(60, 1100)
+const LIT_SPOT := Vector2(1160, 1100)
+const FADING_SPOT := Vector2(1294, 1100)
+const DARK_SPOT := Vector2(1500, 1100)
 
 ## Desde acá se mira al mismo punto oscuro, pero de cerca.
 ##
 ## Los tres puntos de arriba están todos más lejos que `Vision.NEAR_FADE`, porque si
 ## no la cercanía los mostraría igual y la prueba de la luz no mediría la luz.
-const NEAR_WATCHER := Vector2(1620, 1100)
+const NEAR_WATCHER := Vector2(1400, 1100)
 
 ## En cuántos pasos camina el rival de la luz a la sombra al probar el desvanecido.
 const FADE_STEPS: int = 12
@@ -44,7 +44,7 @@ const FADE_STEPS: int = 12
 ## `blocks_sight` encendido y después apagado: si cambiara también la medida o el
 ## lugar, un resultado distinto no probaría nada sobre la propiedad. Mismo cuerpo,
 ## misma posición, una sola casilla de diferencia.
-const WALL := Vector2(1190, 1100)
+const WALL := Vector2(490, 1100)
 const WALL_SIZE := Vector2(60, 400)
 
 var _failures: int = 0
@@ -306,7 +306,7 @@ func _check_shelf() -> void:
 
 ## Y el mapa de verdad tiene la casilla puesta donde corresponde.
 ##
-## Sin esto la propiedad podría andar perfecto y `arena_01` seguir escondiendo gente
+## Sin esto la propiedad podría andar perfecto y el mapa seguir escondiendo gente
 ## debajo de cada plataforma, que es exactamente el síntoma que había que arreglar.
 func _check_level_pieces() -> void:
 	var platforms_hiding: Array[String] = []
@@ -317,13 +317,15 @@ func _check_level_pieces() -> void:
 			continue
 
 		var hides: bool = node.collision_layer & Surface.SIGHT_LAYER != 0
-		if String(node.name).begins_with("Platform") and hides:
+		# Un piso es chato y largo. El techo del mapa también, pero no es para pisar.
+		var is_floor: bool = node.size.y == 24.0 and node.size.x > 24.0 and node.name != &"Ceiling"
+		if is_floor and hides:
 			platforms_hiding.append(String(node.name))
-		elif not String(node.name).begins_with("Platform") and not hides:
+		elif not is_floor and not hides:
 			walls_blind.append(String(node.name))
 
 	_check(platforms_hiding.is_empty(),
-		"ninguna plataforma de arena_01 esconde gente%s" % (
+		"ninguna plataforma del mapa esconde gente%s" % (
 			"" if platforms_hiding.is_empty() else " (esconden: %s)" % ", ".join(platforms_hiding)))
 	_check(walls_blind.is_empty(),
 		"y el suelo y las paredes sí%s" % (

@@ -76,6 +76,8 @@ func _draw() -> void:
 					_to_screen(player.opening.global_position, player.opening.LIFT),
 					float(player.opening_ticks) / needed, FILL
 				)
+		elif player.is_local_player() and _draw_capsule(player, scene.level):
+			pass
 		elif player.is_local_player() and scene.match_flow.is_live():
 			_draw_offer(player)
 
@@ -112,6 +114,17 @@ func _draw_offer(player: Player) -> void:
 		_draw_hint(machine, "YA LLEVÁS %d INYECCIONES" % Curas.MAX_SYRINGES, DIM)
 
 
+## El cartel de la cápsula. Se usa también en la sala, a diferencia de un cofre.
+func _draw_capsule(player: Player, level: Node) -> bool:
+	var index := player.capsule_here()
+	var all: Array[Node2D] = level.capsules()
+	if index < 0 or index >= all.size() or player.capsule_wait > 0:
+		return false
+
+	_draw_hint(all[index], "TOCÁ %s PARA TELETRANSPORTARTE" % Controls.hint("interact")["name"], DONE)
+	return true
+
+
 func _to_screen(at: Vector2, lift: float) -> Vector2:
 	return get_viewport().get_canvas_transform() * (at - Vector2(0, lift))
 
@@ -129,7 +142,11 @@ func _draw_ring(center: Vector2, progress: float, color: Color) -> void:
 
 
 func _draw_hint(goal: Node2D, text: String, color: Color) -> void:
-	_text(FONT, _to_screen(goal.global_position, goal.LIFT) + Vector2(0, 14), text, 20, color)
+	# Contra los bordes del mapa la cámara se frena y el cartel se saldría de la pantalla.
+	var half := FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x * 0.5 + 12.0
+	var at := _to_screen(goal.global_position, goal.LIFT) + Vector2(0, 14)
+	at.x = clampf(at.x, half, maxf(half, size.x - half))
+	_text(FONT, at, text, 20, color)
 
 
 func _draw_notices() -> void:

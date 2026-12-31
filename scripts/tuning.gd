@@ -45,6 +45,10 @@ const PARAMS: Array[Dictionary] = [
 	{"name": "headshot_multiplier", "label": "Multip. headshot", "min": 1.0, "max": 6.0, "step": 0.1},
 	{"name": "respawn_seconds", "label": "Espera respawn", "min": 0.0, "max": 15.0, "step": 0.5},
 	{"name": "chest_open_seconds", "label": "Cofre: abrir (s)", "min": 0.5, "max": 10.0, "step": 0.5},
+	{"name": "barrel_health", "label": "Tacho: aguante", "min": 1.0, "max": 300.0, "step": 1.0},
+	{"name": "barrel_damage", "label": "Tacho: daño", "min": 0.0, "max": 200.0, "step": 5.0},
+	{"name": "barrel_radius", "label": "Tacho: radio", "min": 40.0, "max": 300.0, "step": 10.0},
+	{"name": "barrel_respawn_seconds", "label": "Tacho: renovar (s)", "min": 3.0, "max": 180.0, "step": 1.0},
 	{"name": "chest_respawn_seconds", "label": "Cofre: renovar (s)", "min": 3.0, "max": 180.0, "step": 1.0},
 	{"name": "syringe_heal", "label": "Inyección: vida", "min": 5.0, "max": 200.0, "step": 5.0},
 	{"name": "syringe_seconds", "label": "Inyección: tarda (s)", "min": 0.2, "max": 6.0, "step": 0.1},
@@ -160,6 +164,13 @@ var respawn_seconds: float = 3.0
 ## volver a cerrarse con otra cosa adentro. Ver loot_world.gd.
 var chest_open_seconds: float = 3.0
 var chest_respawn_seconds: float = 30.0
+
+## Tachos explosivos. El aguante se mide en el mismo daño que la vida: con 60 son tres
+## tiros de pistola. El daño es en el centro y baja hasta cero en el borde del radio.
+var barrel_health: float = 60.0
+var barrel_damage: float = 90.0
+var barrel_radius: float = 130.0
+var barrel_respawn_seconds: float = 25.0
 
 ## Cuánta vida da una inyección, y cuánto se tarda en aplicar cada cura. El botiquín
 ## llena la vida entera. Mientras dura no se dispara, no se recarga y se camina lento.

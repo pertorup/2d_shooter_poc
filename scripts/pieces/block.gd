@@ -67,6 +67,13 @@ const STRUCTURE: Color = Color(0.22745098, 0.2784314, 0.3372549, 1)
 		surface = value
 		_apply()
 
+## Con qué chapa se dibuja el relleno, si no es la de su material: "azul", "verde" u
+## "ocre" para un contenedor. Es solo dibujo: el sonido lo sigue poniendo [member surface].
+@export_enum("propia", "azul", "verde", "ocre") var paint: String = "propia":
+	set(value):
+		paint = value
+		_apply()
+
 ## El color que eligió el nivel, antes de que el material lo matice. Ver
 ## [constant PLATFORM] y [constant STRUCTURE].
 @export var base_color: Color = PLATFORM:
@@ -239,7 +246,7 @@ func _apply_skin() -> void:
 	for piece in _skin:
 		piece.queue_free()
 
-	_skin = BlockSkin.build(size, surface)
+	_skin = BlockSkin.build(size, surface, paint)
 	for piece in _skin:
 		add_child(piece)
 
