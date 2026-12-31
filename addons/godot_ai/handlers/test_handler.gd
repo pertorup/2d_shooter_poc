@@ -1,7 +1,7 @@
 @tool
-extends RefCounted
+extends "res://addons/godot_ai/handlers/command_handler.gd"
 
-## Discovers and runs McpTestSuite scripts from res://tests/.
+## Discovers and runs McpTestSuite scripts under res://tests/ (recursively).
 ## Exposes run_tests and get_test_results as MCP commands.
 ##
 ## Live MCP runs service the WebSocket transport between tests
@@ -10,9 +10,15 @@ extends RefCounted
 ## ceiling derived from the server-provided time budget. Direct callers,
 ## unit-test fixtures, and batch contexts (no request id / no connection)
 ## keep the legacy fully-synchronous behavior with no ceiling.
-## See docs/test-run-transport-starvation-plan.md.
+## See docs/testing.md#long-runs-and-the-abort-ceiling.
 
 const ErrorCodes := preload("res://addons/godot_ai/utils/error_codes.gd")
+
+const CACHE_WARNING := (
+	"Preloaded GDScript dependencies may be stale after source edits. "
+	+ "Restart the editor before treating this run as validation of dependency changes. "
+	+ "ResourceLoader cache modes do not invalidate GDScript's preload cache."
+)
 
 ## Clamp bounds for the server-provided ``timeout_budget_sec`` param. The
 ## floor is purely defensive (a malformed or buggy server value must not
@@ -26,6 +32,8 @@ const BUDGET_DEFAULT_SEC := 110.0
 ## Abort this long before the server would time the call out, so the
 ## partial-results reply beats the server-side timeout.
 const CEILING_MARGIN_SEC := 10.0
+## Suites are discovered recursively under this folder (#1233).
+const TESTS_ROOT := "res://tests"
 
 var _runner: McpTestRunner
 var _undo_redo: EditorUndoRedoManager
@@ -100,13 +108,13 @@ func run_tests(params: Dictionary) -> Dictionary:
 		return unknown
 
 	if suites.is_empty():
-		var msg := "No test suites found in res://tests/"
+		var msg := "No test suites found under res://tests/"
 		if not discovery.errors.is_empty():
 			msg += " (%d script(s) failed to load: %s)" % [
 				discovery.errors.size(),
 				", ".join(discovery.errors),
 			]
-		var no_suites := {"error": msg, "total": 0, "load_errors": discovery.errors}
+		var no_suites := {"error": msg, "total": 0, "load_errors": discovery.errors, "cache_warning": CACHE_WARNING}
 		## Keep the edited_scene annotation on the no-suites error payload too,
 		## so the response contract is consistent across every return path.
 		_annotate_edited_scene(no_suites)
@@ -144,17 +152,30 @@ static func unknown_suite_error(suite_filter: String, suites: Array) -> Dictiona
 		names.append(suite.suite_name())
 	if names.has(suite_filter):
 		return {}
-	var err := ErrorCodes.make(
-		ErrorCodes.INVALID_PARAMS,
-		(
-			"No suite named '%s' is registered (%d discovered)."
-			+ " If it should exist, discovery may be truncated —"
-			+ " re-import and restart the editor (#882)."
-		) % [suite_filter, names.size()],
+	var sub_code: String = ErrorCodes.TEST_SUB_NO_SUITES if suites.is_empty() else ErrorCodes.TEST_SUB_SUITE_UNKNOWN
+	var message := (
+		"No suite named '%s' is registered (%d discovered)."
+		+ " If it should exist, discovery may be truncated —"
+		+ " re-import and restart the editor (#882)."
+	) % [suite_filter, names.size()]
+	## A name shared by files in two folders would point at the wrong suite. A
+	## res:// path names one file; anything shorter matches the end of a path.
+	var wanted := suite_filter.trim_suffix(".gd")
+	var matches := suites.filter(func(suite: McpTestSuite) -> bool:
+		var file: String = suite.get_script().resource_path.trim_suffix(".gd")
+		return file == wanted if wanted.begins_with("res://") else file.ends_with("/" + wanted)
 	)
+	if matches.size() == 1:
+		sub_code = ErrorCodes.TEST_SUB_SUITE_FILE_NAME
+		message = "'%s' is a test file, not a suite name. Its suite_name() returns '%s': pass that as suite." % [suite_filter, matches[0].suite_name()]
+		if matches[0].suite_name() == "unnamed":
+			message = "'%s' is a test file whose suite has no name of its own. Override suite_name() in it with a unique name, then pass that as suite." % suite_filter
+	var err := ErrorCodes.make(ErrorCodes.INVALID_PARAMS, message)
 	err["error"]["data"] = {
+		"sub_code": sub_code,
 		"suite": suite_filter,
 		"suites_available": Array(names),
+		"cache_warning": CACHE_WARNING,
 	}
 	return err
 
@@ -170,6 +191,7 @@ func _map_outcome(
 	started_ms: int,
 	budget_sec: float,
 ) -> Dictionary:
+	results["cache_warning"] = CACHE_WARNING
 	var elapsed_ms := Time.get_ticks_msec() - started_ms
 	match outcome:
 		"completed":
@@ -238,6 +260,7 @@ func _abort_data(
 ) -> Dictionary:
 	var data := {
 		"phase": phase,
+		"cache_warning": CACHE_WARNING,
 		"elapsed_ms": elapsed_ms,
 		"budget_sec": budget_sec,
 		"passed": int(results.get("passed", 0)),
@@ -288,7 +311,9 @@ func _annotate_edited_scene(results: Dictionary) -> void:
 
 func get_test_results(params: Dictionary) -> Dictionary:
 	var verbose: bool = params.get("verbose", false)
-	return {"data": _runner.get_results(verbose)}
+	var results := _runner.get_results(verbose)
+	results["cache_warning"] = CACHE_WARNING
+	return {"data": results}
 
 
 ## Returns {"suites": Array, "errors": Array[String], "outcome": String}.
@@ -297,47 +322,134 @@ func get_test_results(params: Dictionary) -> Dictionary:
 ## between-load checkpoint aborted discovery — script loading is itself an
 ## atomic phase, and a directory of heavy scripts must neither starve the
 ## heartbeat nor escape the run budget.
+##
+## Walks `root` recursively (#1233) so a test tree can mirror a feature-based
+## source layout. Hidden directories and directories holding a `.gdignore`
+## are skipped, and directory links are not followed. Errors name the script
+## by its path relative to `root`. The walk runs the same checkpoint once per
+## directory, so a large tree cannot starve the heartbeat either. Two
+## suites with the same suite_name() would make the `suite=` filter
+## ambiguous, so the later path (in sorted order) is refused with an error
+## naming both files. `root` is a parameter only so the discovery suite can
+## walk a scratch tree instead of the real corpus.
 func _discover_suites(
 	service_cb: Callable = Callable(),
 	deadline_ticks_ms: int = 0,
 	run_state: Dictionary = {},
+	root: String = TESTS_ROOT,
 ) -> Dictionary:
 	var suites := []
 	var errors: Array[String] = []
-	var dir := DirAccess.open("res://tests")
-	if dir == null:
+	if DirAccess.open(root) == null:
 		return {
 			"suites": suites,
-			"errors": ["DirAccess.open('res://tests') returned null — directory may not exist"],
+			"errors": ["DirAccess.open('%s') returned null — directory may not exist" % root],
 			"outcome": "",
 		}
 
-	dir.list_dir_begin()
-	var file_name := dir.get_next()
-	while not file_name.is_empty():
-		if file_name.begins_with("test_") and file_name.ends_with(".gd"):
-			var stop := _discovery_checkpoint(service_cb, deadline_ticks_ms, run_state)
-			if not stop.is_empty():
-				return {"suites": suites, "errors": errors, "outcome": stop}
-			var path := "res://tests/" + file_name
-			var script = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
-			if script == null:
-				errors.append("%s (load failed — check for parse errors or duplicate methods)" % file_name)
-			elif script.can_instantiate():
-				var instance = script.new()
-				if instance is McpTestSuite:
-					suites.append(instance)
-				else:
-					errors.append("%s (not a McpTestSuite subclass)" % file_name)
-			else:
-				errors.append("%s (cannot instantiate — abstract or broken)" % file_name)
-		file_name = dir.get_next()
+	var rel_paths := PackedStringArray()
+	var walk_stop := _collect_suite_paths_into(
+		root, "", rel_paths, _discovery_checkpoint.bind(service_cb, deadline_ticks_ms, run_state)
+	)
+	if not walk_stop.is_empty():
+		return {"suites": suites, "errors": errors, "outcome": walk_stop}
+	rel_paths.sort()
+
+	var owner_by_name := {}
+	for rel_path in rel_paths:
+		var stop := _discovery_checkpoint(service_cb, deadline_ticks_ms, run_state)
+		if not stop.is_empty():
+			return {"suites": suites, "errors": errors, "outcome": stop}
+		var path := root.path_join(rel_path)
+		var script = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+		if script == null:
+			errors.append("%s (load failed — check for parse errors or duplicate methods)" % rel_path)
+		elif script.can_instantiate():
+			var instance = script.new()
+			if not (instance is McpTestSuite):
+				errors.append("%s (not a McpTestSuite subclass)" % rel_path)
+				continue
+			var suite_label: String = instance.suite_name()
+			if owner_by_name.has(suite_label):
+				errors.append(
+					"%s (duplicate suite_name() '%s', already used by %s — rename one so suite= stays unambiguous)"
+					% [rel_path, suite_label, owner_by_name[suite_label]]
+				)
+				continue
+			owner_by_name[suite_label] = rel_path
+			suites.append(instance)
+		else:
+			## Name the cause: a fresh reload prints the parse or compile error
+			## the cached load swallowed and returns its code, so a CI log says
+			## more than "abstract or broken".
+			var reload_error: Error = script.reload(true)
+			var base: Variant = script.get_base_script()
+			errors.append(
+				"%s (cannot instantiate — abstract or broken; reload=%s, base=%s, valid=%s)"
+				% [
+					rel_path,
+					error_string(reload_error),
+					str(base.resource_path) if base != null else "none",
+					str(script.can_instantiate()),
+				]
+			)
 
 	## Sort by suite name for deterministic order.
 	suites.sort_custom(func(a, b) -> bool:
 		return a.suite_name() < b.suite_name()
 	)
 	return {"suites": suites, "errors": errors, "outcome": ""}
+
+
+## Every `test_*.gd` under `root`, as sorted paths relative to it (a
+## top-level suite stays a bare file name). Skips hidden directories and any
+## directory containing `.gdignore`, so fixture trees are never loaded as
+## suites, and directory links, so a link to an ancestor cannot loop.
+## Static + pure so it can be pinned without loading any script.
+static func collect_suite_paths(root: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	_collect_suite_paths_into(root, "", out)
+	out.sort()
+	return out
+
+
+## Appends to `out` and returns "" when the walk completed, or the first
+## non-empty outcome of `checkpoint` (called before each directory is listed).
+static func _collect_suite_paths_into(
+	root: String, rel_dir: String, out: PackedStringArray, checkpoint: Callable = Callable()
+) -> String:
+	if checkpoint.is_valid():
+		var stop: String = checkpoint.call()
+		if not stop.is_empty():
+			return stop
+	if rel_dir.is_empty() and FileAccess.file_exists(root.path_join(".gdignore")):
+		return ""
+	var dir := DirAccess.open(root.path_join(rel_dir) if not rel_dir.is_empty() else root)
+	if dir == null:
+		return ""
+	dir.include_hidden = false
+	var subdirs := PackedStringArray()
+	dir.list_dir_begin()
+	var entry := dir.get_next()
+	while not entry.is_empty():
+		var rel := rel_dir.path_join(entry) if not rel_dir.is_empty() else entry
+		if dir.current_is_dir():
+			var sub_path := root.path_join(rel)
+			if (
+				not entry.begins_with(".")
+				and not dir.is_link(sub_path)
+				and not FileAccess.file_exists(sub_path.path_join(".gdignore"))
+			):
+				subdirs.append(rel)
+		elif entry.begins_with("test_") and entry.ends_with(".gd"):
+			out.append(rel)
+		entry = dir.get_next()
+	dir.list_dir_end()
+	for sub in subdirs:
+		var stop := _collect_suite_paths_into(root, sub, out, checkpoint)
+		if not stop.is_empty():
+			return stop
+	return ""
 
 
 ## Discovery-phase twin of McpTestRunner._checkpoint. Both delegate to the

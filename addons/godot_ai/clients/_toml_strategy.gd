@@ -19,10 +19,16 @@ static func configure(
 	var resolution := client.resolved_config_path_details()
 	var path := str(resolution.get("path", ""))
 	var path_error := str(resolution.get("error", ""))
+	if path_error.is_empty() and not path.is_empty():
+		path_error = McpClient.unshared_flatpak_config_error(client.display_name, path)
 	if not path_error.is_empty():
 		return {"status": "error", "message": path_error}
 	if path.is_empty():
 		return {"status": "error", "message": "Could not resolve config path for %s" % client.display_name}
+	## Set only while no candidate file exists, so this never blocks an update.
+	var create_error := str(resolution.get("create_error", ""))
+	if not create_error.is_empty():
+		return {"status": "error", "message": create_error}
 
 	var seed_path := str(resolution.get("seed_path", ""))
 	var read_path := seed_path if not FileAccess.file_exists(path) and not seed_path.is_empty() else path
@@ -51,7 +57,7 @@ static func configure(
 		if not output_fresh.is_empty() and not output_fresh[-1].strip_edges().is_empty():
 			output_fresh.append("")
 		output_fresh.append_array(new_lines)
-		if not McpAtomicWrite.write(path, "\n".join(output_fresh)):
+		if not McpAtomicWrite.write(path, _join_lines(output_fresh)):
 			return {"status": "error", "message": "Cannot write to %s" % path}
 		return {"status": "ok", "message": McpClient.configured_message(client, server_url)}
 
@@ -97,7 +103,7 @@ static func configure(
 	output.append_array(_slice(lines, int(section["end"]), lines.size()))
 	output = _rewrite_legacy_descendant_headers(output, client)
 
-	if not McpAtomicWrite.write(path, "\n".join(output)):
+	if not McpAtomicWrite.write(path, _join_lines(output)):
 		return {"status": "error", "message": "Cannot write to %s" % path}
 	return {"status": "ok", "message": McpClient.configured_message(client, server_url)}
 
@@ -138,6 +144,26 @@ static func check_status_details(
 		var key := str(item.get("key", ""))
 		if not key.is_empty() and not by_key.has(key):
 			by_key[key] = item
+	## Whether the existing entry launches Godot AI at all: a major migration
+	## may rewrite such an entry, never a foreign one (client_job_owner.gd).
+	## Only the launch values count; the section header carries our name.
+	var launch_tokens := PackedStringArray()
+	for launch_key in ["command", "url"]:
+		if by_key.has(launch_key):
+			var decoded := _decode_toml_string(_item_value(by_key[launch_key]))
+			if bool(decoded.get("ok", false)):
+				launch_tokens.append(str(decoded.get("value", "")))
+	if by_key.has("args"):
+		var decoded_args := _decode_toml_string_array(_item_value(by_key["args"]))
+		if bool(decoded_args.get("ok", false)):
+			for argument in decoded_args.get("value", []):
+				launch_tokens.append(str(argument))
+	var mismatch := {
+		"status": McpClient.Status.CONFIGURED_MISMATCH,
+		"error_msg": "",
+		"owned": McpClient.launch_values_mention_godot_ai(launch_tokens),
+		"launch_values": launch_tokens,
+	}
 
 	if client.command_shape != McpClient.CommandShape.NONE:
 		if not bool(launch.get("ok", false)):
@@ -147,38 +173,90 @@ static func check_status_details(
 			}
 		for legacy_key in client.command_legacy_keys:
 			if by_key.has(String(legacy_key)):
-				return {"status": McpClient.Status.CONFIGURED_MISMATCH, "error_msg": ""}
+				return mismatch
 		if not by_key.has("command") or not by_key.has("args"):
-			return {"status": McpClient.Status.CONFIGURED_MISMATCH, "error_msg": ""}
+			return mismatch
 		var command_value := _decode_toml_string(_item_value(by_key["command"]))
 		var args_value := _decode_toml_string_array(_item_value(by_key["args"]))
 		if not bool(command_value.get("ok", false)) or not bool(args_value.get("ok", false)):
-			return {"status": McpClient.Status.CONFIGURED_MISMATCH, "error_msg": ""}
-		if str(command_value.get("value", "")) != str(launch.get("command", "")):
-			return {"status": McpClient.Status.CONFIGURED_MISMATCH, "error_msg": ""}
+			return mismatch
+		if not McpClient.commands_equal(
+			str(command_value.get("value", "")), str(launch.get("command", ""))
+		):
+			return mismatch
 		if not _string_arrays_equal(args_value.get("value", []), launch.get("args", [])):
-			return {"status": McpClient.Status.CONFIGURED_MISMATCH, "error_msg": ""}
+			return mismatch
 		if not client.command_transport_key.is_empty():
 			var transport_key := client.command_transport_key
 			if not by_key.has(transport_key):
-				return {"status": McpClient.Status.CONFIGURED_MISMATCH, "error_msg": ""}
+				return mismatch
 			var decoded_transport := _decode_toml_scalar(_item_value(by_key[transport_key]))
 			if not bool(decoded_transport.get("ok", false)) or decoded_transport.get("value") != client.command_transport_value:
-				return {"status": McpClient.Status.CONFIGURED_MISMATCH, "error_msg": ""}
-		return {"status": McpClient.Status.CONFIGURED, "error_msg": ""}
+				return mismatch
+		return McpClient.configured_details(_env_overrides(lines, items, client))
 
 	if not by_key.has("url"):
-		return {"status": McpClient.Status.CONFIGURED_MISMATCH, "error_msg": ""}
+		return mismatch
 	var url_value := _decode_toml_string(_item_value(by_key["url"]))
 	if not bool(url_value.get("ok", false)) or str(url_value.get("value", "")) != server_url:
-		return {"status": McpClient.Status.CONFIGURED_MISMATCH, "error_msg": ""}
+		return mismatch
 	return {"status": McpClient.Status.CONFIGURED, "error_msg": ""}
+
+
+## #1321: launch-affecting names in our entry's `env`, in each TOML spelling:
+## an inline table (`env = { PYTHONPATH = "..." }`), dotted keys
+## (`env.PYTHONPATH = "..."`) and an `[<entry>.env]` sub-table. An inline
+## value that is not a readable table reports the env itself as unreadable.
+## Dotted keys may put whitespace around the dot (`env . PYTHONPATH`). A key
+## this check cannot name for sure — an escaped basic-string component, or a
+## deeper dotted path under `env` — also reports the env as unreadable.
+static func _env_overrides(
+	lines: Array[String], items: Array[Dictionary], client: McpClient
+) -> PackedStringArray:
+	var unreadable := PackedStringArray([McpClient.UNREADABLE_ENV_OVERRIDE])
+	var names := PackedStringArray()
+	for item in items:
+		var key := str(item.get("key", ""))
+		if key.is_empty():
+			continue
+		var dot := McpClient.unquoted_index(key, ".")
+		var head := key if dot < 0 else key.substr(0, dot).strip_edges()
+		if McpClient.is_escaped_basic_key(head):
+			return unreadable
+		if McpClient.unquote_env_name(head) != "env":
+			continue
+		if dot < 0:
+			var inline_table := McpClient.flow_mapping_keys(_without_comments(_item_value(item)), "=")
+			if not bool(inline_table.get("ok", false)):
+				return unreadable
+			names.append_array(inline_table["keys"])
+			continue
+		var tail := key.substr(dot + 1).strip_edges()
+		if tail.is_empty() or McpClient.is_escaped_basic_key(tail) or McpClient.unquoted_index(tail, ".") >= 0:
+			return unreadable
+		names.append(tail)
+	var env_headers: Array[String] = []
+	for prefix in _subtable_prefixes(_all_headers(client)):
+		for env_key in ["env", "\"env\"", "'env'"]:
+			env_headers.append("%s%s]" % [prefix, env_key])
+	var env_table := _find_section(lines, env_headers)
+	if not env_table.is_empty():
+		for item in _value_items(lines, int(env_table["start"]) + 1, int(env_table["end"])):
+			var key := str(item.get("key", ""))
+			if key.is_empty():
+				continue
+			if McpClient.is_escaped_basic_key(key) or McpClient.unquoted_index(key, ".") >= 0:
+				return unreadable
+			names.append(key)
+	return McpClient.launch_env_overrides(names)
 
 
 static func remove(client: McpClient, _server_name: String) -> Dictionary:
 	var resolution := client.resolved_config_path_details()
 	var path := str(resolution.get("path", ""))
 	var path_error := str(resolution.get("error", ""))
+	if path_error.is_empty() and not path.is_empty():
+		path_error = McpClient.unshared_flatpak_config_error(client.display_name, path)
 	if not path_error.is_empty():
 		return {"status": "error", "message": path_error}
 	if path.is_empty() or not FileAccess.file_exists(path):
@@ -201,7 +279,7 @@ static func remove(client: McpClient, _server_name: String) -> Dictionary:
 		output.append(lines[i])
 		i += 1
 
-	if not McpAtomicWrite.write(path, "\n".join(output)):
+	if not McpAtomicWrite.write(path, _join_lines(output)):
 		return {"status": "error", "message": "Cannot write to %s" % path}
 	return {"status": "ok", "message": "%s configuration removed" % client.display_name}
 
@@ -593,6 +671,11 @@ static func _read_or_init(path: String) -> Dictionary:
 	var text := f.get_as_text()
 	f.close()
 	return {"ok": true, "data": text}
+
+
+static func _join_lines(lines: Array[String]) -> String:
+	var joined := "\n".join(lines)
+	return joined if joined.is_empty() or joined.ends_with("\n") else joined + "\n"
 
 
 static func _split_lines(content: String) -> Array[String]:

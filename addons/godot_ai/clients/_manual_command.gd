@@ -23,6 +23,8 @@ static func build(
 	launch: Dictionary = {},
 	project_roots: PackedStringArray = PackedStringArray(),
 ) -> String:
+	if client.command_shape == McpClient.CommandShape.NONE:
+		return "%s has no authenticated v4 configuration path; do not persist the backend URL." % client.display_name
 	match client.config_type:
 		"cli":
 			return _build_cli(client, server_name, server_url, resolved_path, launch, project_roots)
@@ -194,34 +196,60 @@ static func _build_json(
 	var target_note := ""
 	if not target.get("ok", false):
 		target_note = "Target inspection failed: %s" % str(target.get("error", "cannot inspect config"))
-		target = {"path": resolved_path, "key_path": client.server_key_path}
+		var fallback_key_path := client.resolved_server_key_path({}, false)
+		target = {
+			"path": resolved_path,
+			"key_path": fallback_key_path,
+			"legacy_shape": fallback_key_path == client.server_key_path_legacy,
+		}
 	var target_path := str(target.get("path", resolved_path))
-	var key_path: PackedStringArray = target.get("key_path", client.server_key_path)
-	var key := key_path[0] if key_path.size() > 0 else "mcpServers"
+	## `manual_target_details` always supplies `key_path`, including on its
+	## failure fallback. Never resolve the version-gated path here: this runs
+	## on the dock's main thread and a probe can block for the exec timeout.
+	var key_path: PackedStringArray = target["key_path"]
+	var legacy_shape := bool(target.get("legacy_shape", false))
+	## Name the whole server-map path. A nested map (ZCode's `mcp.servers`) must
+	## not collapse to its first segment, or the instructions place the entry a
+	## level too high for the client parser to find.
+	var key := ".".join(key_path) if key_path.size() > 0 else "mcpServers"
 	if client.command_shape != McpClient.CommandShape.NONE:
 		var lines: Array[String] = []
 		var launch_error := McpJsonStrategy.command_launch_error(client, launch)
 		if launch_error.is_empty():
-			var command_entry := McpJsonStrategy.build_entry(client, server_url, null, launch)
+			var command_entry := McpJsonStrategy.build_entry(client, server_url, null, launch, legacy_shape)
 			lines.append("Edit %s and add under \"%s\":" % [target_path, key])
 			lines.append("  \"%s\": %s" % [server_name, _format_entry_inline(command_entry)])
 		else:
 			lines.append("Attach launch command unavailable: %s" % launch_error)
-		if client.command_supports_url_fallback:
-			lines.append("")
-			lines.append("Advanced fallback — use this URL-mode entry instead; never configure both shapes together. URL mode depends on your client's own reconnect behavior. If the server is down when the client starts, restarting the client may be required.")
-			lines.append("Edit %s and add under \"%s\":" % [target_path, key])
-			var fallback_entry := McpJsonStrategy.build_url_entry(client, server_url)
-			lines.append("  \"%s\": %s" % [server_name, _format_entry_inline(fallback_entry)])
 		if not target_note.is_empty():
 			lines.append("")
 			lines.append(target_note)
+		var alternate_note := _alternate_removal_note(target, server_name)
+		if not alternate_note.is_empty():
+			lines.append("")
+			lines.append(alternate_note)
 		return "\n".join(lines)
-	var entry := McpJsonStrategy.build_entry(client, server_url)
+	var entry := McpJsonStrategy.build_entry(client, server_url, null, {}, legacy_shape)
 	var instructions := "Edit %s and add under \"%s\":\n  \"%s\": %s" % [target_path, key, server_name, _format_entry_inline(entry)]
 	if not target_note.is_empty():
 		instructions += "\n\n" + target_note
+	var alternate_note := _alternate_removal_note(target, server_name)
+	if not alternate_note.is_empty():
+		instructions += "\n\n" + alternate_note
 	return instructions
+
+
+static func _alternate_removal_note(target: Dictionary, server_name: String) -> String:
+	var alternate_file := str(target.get("alternate_file", ""))
+	if alternate_file.is_empty():
+		return ""
+	var alternate_path: Variant = target.get("alternate_path", PackedStringArray())
+	var key := ".".join(alternate_path) if alternate_path is PackedStringArray else "?"
+	return "Then remove the old-shape \"%s\" entry under \"%s\" from %s; copy any settings you want to keep first." % [
+		server_name,
+		key,
+		alternate_file,
+	]
 
 
 static func _build_toml(
@@ -242,12 +270,6 @@ static func _build_toml(
 				lines.append("  %s" % str(body_line))
 		else:
 			lines.append("Attach launch command unavailable: %s" % str(rendered.get("error", "no compatible launcher found")))
-		if client.command_supports_url_fallback:
-			lines.append("")
-			lines.append("Advanced fallback — replace the command/args block above with this URL-mode block; never configure both shapes together. URL mode depends on your client's own reconnect behavior. If the server is down when the client starts, restarting the client may be required.")
-			lines.append("Edit %s and add:" % resolved_path)
-			lines.append("  %s" % header)
-			lines.append("  url = %s" % McpTomlStrategy.encode_basic_string(server_url))
 		return "\n".join(lines)
 	var body := McpTomlStrategy.format_body(client.toml_body_template, server_url)
 	var lines: Array[String] = ["Edit %s and add:" % resolved_path, "  %s" % header]
@@ -274,13 +296,6 @@ static func _build_yaml(
 				lines.append(String(entry_line))
 		else:
 			lines.append("Attach launch command unavailable: %s" % launch_error)
-		if client.command_supports_url_fallback:
-			lines.append("")
-			lines.append("Advanced fallback — use this URL-mode entry instead; never configure both shapes together. URL mode depends on your client's own reconnect behavior. If the server is down when the client starts, restarting the client may be required.")
-			lines.append("Edit %s and add under '%s':" % [resolved_path, key])
-			var fallback_entry := {client.entry_url_field: server_url}
-			for entry_line in McpYamlStrategy.render_entry_lines(server_name, fallback_entry):
-				lines.append(String(entry_line))
 		return "\n".join(lines)
 	var entry := McpYamlStrategy.build_entry(client, server_url)
 	var lines: Array[String] = [
@@ -313,19 +328,6 @@ static func _build_dsh(
 				lines.append(String(row_line))
 		else:
 			lines.append("Attach launch command unavailable: %s" % launch_error)
-		if client.command_supports_url_fallback:
-			lines.append("")
-			## No command/args block was rendered on the launch-error path, so
-			## "replace the block above" would point at nothing.
-			var fallback_lead := (
-				"replace the command/args block above with this URL-mode entry"
-				if launch_error.is_empty()
-				else "use this URL-mode entry instead"
-			)
-			lines.append("Advanced fallback — %s; never configure both shapes together. URL mode depends on the harness' own reconnect behavior. If the server is down when the harness starts, restarting the harness may be required." % fallback_lead)
-			var fallback_entry := McpDshStrategy.build_url_entry(client, server_name, server_url)
-			for row_line in McpDshStrategy.render_insert_row(entry_id_value, fallback_entry):
-				lines.append(String(row_line))
 		return "\n".join(lines)
 	var url_entry := McpDshStrategy.build_url_entry(client, server_name, server_url)
 	for row_line in McpDshStrategy.render_insert_row(entry_id_value, url_entry):
