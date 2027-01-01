@@ -414,3 +414,51 @@ path, dur = write(LOOT_DIR, "teletransporte", mix(
     place(gain(barrido(0.4, 1250.0, 260.0, 4.5), 0.5), 0.18),
 ), -13.0, 2.0)
 print("  %-16s %5.0f ms  %6d bytes" % ("teletransporte", dur * 1000, os.path.getsize(path)))
+
+# La granada: el seguro y el brazo que revolea, y el golpe seco de una lata llena.
+GRANADA = {
+    "granada_tirar": lambda: mix(
+        gain(metal([2100.0, 3300.0], 0.12, 34.0), 0.5),
+        place(gain(swell(noise(0.2, 12.0, lp=2600.0, hp=320.0, curve=0.8), 0.06), 1.0), 0.03),
+    ),
+    "granada_rebote": lambda: mix(
+        gain(thunk(210.0, 0.09, 38.0), 1.0),
+        gain(metal([620.0, 1130.0, 1790.0], 0.14, 30.0), 0.5),
+        gain(noise(0.02, 90.0, hp=1200.0), 0.5),
+    ),
+}
+for i, (name, recipe) in enumerate(sorted(GRANADA.items())):
+    random.seed(9800 + i)
+    path, dur = write(LOOT_DIR, name, recipe(), -13.0, 2.0)
+    print("  %-16s %5.0f ms  %6d bytes" % (name, dur * 1000, os.path.getsize(path)))
+
+# La molotov: el vidrio que se parte y la nafta que agarra. Y el fuego, para repetir.
+random.seed(9900)
+path, dur = write(LOOT_DIR, "molotov_rompe", mix(
+    gain(noise(0.05, 60.0, hp=2500.0), 1.0),
+    gain(metal([2650.0, 3480.0, 4720.0, 6100.0], 0.22, 22.0), 0.6),
+    place(gain(metal([3100.0, 5250.0], 0.16, 28.0), 0.4), 0.05),
+    place(gain(swell(noise(0.6, 5.0, lp=900.0, hp=70.0), 0.09), 1.0), 0.05),
+), -11.0, 2.0)
+print("  %-16s %5.0f ms" % ("molotov_rompe", dur * 1000))
+
+
+def hoguera(seconds, cross=0.3):
+    """Rumor grave y chispas sueltas. La cola se funde con el principio para que no se corte."""
+    n, c = int(SR * (seconds + cross)), int(SR * cross)
+    base = [a + 0.35 * b for a, b in zip(
+        lowpass([random.uniform(-1, 1) for _ in range(n)], 260.0),
+        highpass(lowpass([random.uniform(-1, 1) for _ in range(n)], 2600.0), 900.0))]
+    base = [v * (0.75 + 0.25 * math.sin(TAU_ * 3.0 * i / SR)) for i, v in enumerate(base)]
+    for _ in range(int(seconds * 13)):
+        at, size = random.randrange(n - 900), random.uniform(0.15, 0.7)
+        for i in range(800):
+            base[at + i] += random.uniform(-1, 1) * size * math.exp(-i / 90.0)
+    for i in range(c):
+        t = i / c
+        base[i] = base[i] * t + base[n - c + i] * (1 - t)
+    return base[:n - c]
+
+
+path, dur = write(os.path.join(os.path.dirname(RELOAD_DIR), "loop"), "fuego", hoguera(3.0), -20.0)
+print("  %-16s %5.0f ms" % ("fuego", dur * 1000))

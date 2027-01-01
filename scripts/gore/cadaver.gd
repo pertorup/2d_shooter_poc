@@ -13,6 +13,7 @@ extends Node2D
 const Figura := preload("res://scripts/arte/figura.gd")
 const Kit := preload("res://scripts/arte/kit.gd")
 const Manchado := preload("res://scripts/gore/manchado.gd")
+const Llamas := preload("res://scripts/fuego/llamas.gd")
 const Muerte := preload("res://scripts/gore/muerte.gd")
 const Trapo := preload("res://scripts/gore/trapo.gd")
 
@@ -79,6 +80,14 @@ var _age: float = 0.0
 var _pooled: bool = false
 var _leaving: bool = false
 
+## Cuánto tarda en quedar negro el que murió quemado. Arde hasta que se va.
+const CHAR_SECONDS: float = 2.2
+const FIRE_TALL: float = 58.0
+const LICK_TALL: float = 20.0
+var _flames: Llamas = null
+var _licks: Llamas = null
+var _air: float = 1.0
+
 
 ## [param parts] viene de `Figura.snapshot`, ya corrido a donde murió.
 ## [param hit] es el punto del golpe y [param direction] hacia dónde empujaba.
@@ -120,6 +129,41 @@ func setup(
 	_open_wounds(by_name, hit, direction)
 	_throw(hit, direction, momentum)
 	_rag.pull_inside(get_world_2d().direct_space_state, global_position)
+	set_process(kind == Muerte.FUEGO)
+	if kind == Muerte.FUEGO:
+		_flames = Llamas.new()
+		_flames.setup(Vector2(60, FIRE_TALL))
+		add_child(_flames)
+		move_child(_flames, 0)
+		_licks = Llamas.new()
+		_licks.setup(Vector2(40, LICK_TALL))
+		add_child(_licks)
+
+
+## El fuego va atrás, para que el cuerpo se recorte en negro, y adelante solo lo lamen unas
+## llamas bajas. Suben derecho aunque esté acostado.
+func _process(delta: float) -> void:
+	var span := Rect2(torso_at(), Vector2.ZERO)
+	for bone: StringName in _points:
+		if bone != &"Weapon":
+			for i: int in _points[bone]:
+				span = span.expand(_rag.at[i])
+	_flames.global_position = Vector2(span.get_center().x, span.end.y + 4.0)
+	_flames.setup(Vector2(span.size.x + 44.0, maxf(FIRE_TALL, span.size.y + 22.0)))
+	_flames.burn(self_modulate.a)
+	if _air > 0.0:
+		# Mientras cae no hay piso del que salga el fuego.
+		var feet := Vector2(span.get_center().x, span.end.y)
+		var under := get_world_2d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters2D.create(feet - Vector2(0, 8), feet + Vector2(0, 12), Surface.WORLD_LAYER)
+		)
+		_air = move_toward(_air, 1.0 if under.is_empty() and not is_resting() else 0.0, delta * 9.0)
+		_flames.loosen(_air)
+		_licks.loosen(_air)
+	_licks.global_position = _flames.global_position + Vector2(0, 2)
+	_licks.setup(Vector2(span.size.x + 14.0, LICK_TALL), 0.0, 0.8)
+	_licks.burn(self_modulate.a * 0.75)
+	(_group.material as ShaderMaterial).set_shader_parameter("quemado", clampf(_age / CHAR_SECONDS, 0.0, 1.0))
 
 
 ## Cuántos huesos siguen unidos al que los sostiene.
@@ -285,6 +329,13 @@ func _throw(hit: Vector2, direction: Vector2, momentum: Vector2) -> void:
 		_scatter_flesh(9, global_position, direction, 420.0)
 		return
 
+	if kind == Muerte.FUEGO:
+		# Nada lo empuja: se le doblan las piernas.
+		_launch(&"Torso", carried + Vector2(side * 70.0, -20.0), side * 3.0)
+		if _points.has(&"Weapon"):
+			_launch(&"Weapon", Vector2(side * 50.0, -90.0), randf_range(-6.0, 6.0))
+		return
+
 	var push := direction * randf_range(110.0, 190.0) + Vector2.UP * 60.0
 	var spin := side * randf_range(3.0, 5.0)
 	match kind:
@@ -407,6 +458,8 @@ func _open_wounds(by_name: Dictionary, hit: Vector2, direction: Vector2) -> void
 			bled.emit(hit, -direction, 10, 1.8, 60.0, 220.0)
 		Muerte.CORTE:
 			bled.emit(hit, (direction + Vector2.UP * 0.6).normalized(), 40, 1.3, 110.0, 520.0)
+		Muerte.FUEGO:
+			pass
 		_:
 			_open(&"Torso", hit, direction, 0.7, 0.6)
 			bled.emit(hit, direction, 22, 1.0, 110.0, 460.0)
@@ -450,7 +503,7 @@ func _physics_process(delta: float) -> void:
 	_age += delta
 	_bleed(delta)
 
-	if not _pooled and _age > 0.5 and _rag.speed(_points[&"Torso"][0], delta) < 24.0:
+	if not _pooled and kind != Muerte.FUEGO and _age > 0.5 and _rag.speed(_points[&"Torso"][0], delta) < 24.0:
 		_pooled = true
 		settled.emit(torso_at())
 

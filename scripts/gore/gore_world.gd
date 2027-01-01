@@ -76,7 +76,8 @@ func death(player: Player, at: Vector2, how: int, offset: Vector2, direction: Ve
 	var move := Vector2.ZERO if drawn.distance_to(at) <= Player.TRUST_DRAWN else at - drawn
 	var victim := player.name.to_int()
 	var hit := drawn + _onto_body(offset)
-	player.stain(hit, 5.0)
+	if how != Muerte.FUEGO:
+		player.stain(hit, 5.0)
 
 	var parts := player.body_snapshot()
 	if parts.is_empty():

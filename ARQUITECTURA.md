@@ -847,6 +847,7 @@ El juego no busca nodos sueltos por la escena: le pregunta al nivel.
 | `spawn_points()` | `Game.pick_spawn_point`, al entrar y al reaparecer |
 | `pickup_points()` | `Game._tick_pickups`, para sortear dónde sale un jetpack |
 | `chest_points()` | `LootWorld`, un cofre fijo por punto |
+| `prize_points()` | `LootWorld`, un arma fuerte con granadas por punto |
 | `machine_points()` | `LootWorld`, una máquina de inyecciones fija por punto |
 | `barrel_points()` | `TachoWorld`, un tacho explosivo por punto |
 | `ladders()`, `capsules()` | `Player._collect_level` |
@@ -877,6 +878,32 @@ separan. Un 3 % que roza un borde se admite, porque el bot que falla un enlace l
 
 **De cada cinco ratos, dos los bots van a recorrer** en vez de perseguir. Sin eso todos
 terminan en el suelo, que es donde está el rival más cercano.
+
+### De una granada viaja el lanzamiento, no el recorrido
+
+El escenario está quieto, así que con el punto de salida, la velocidad y el tick cada
+máquina llega sola al mismo lugar: la cuenta está en `vuelo.gd` y es la misma que dibuja la
+trayectoria y la que usan los bots para apuntar.
+
+- **El que la tira la ve en el acto.** La suya arranca antes de la respuesta; el servidor
+  valida cantidad, cadencia y de dónde salió, y le pone número o se la rechaza.
+- **Cuándo explota y a quién le pega es solo del servidor**, contra el presente y no contra
+  el pasado del que tiró: con casi dos segundos de mecha no hay nada que compensar.
+- **Los bots prueban un ángulo por tick.** Cada prueba simula el vuelo entero, y las cuatro
+  juntas podían comerse un tick en el servidor chico.
+
+### El fuego no sabe de granadas
+
+`fuego_world.gd` tiene dos entradas: `light` prende el escenario y `touch` prende a alguien.
+La molotov usa las dos.
+
+- **Del fuego en el mapa viajan los pedazos que arden**, calculados por el servidor, y no el
+  punto donde se rompió: el que entra tarde no depende de que su escenario ya esté armado.
+- **Que alguien esté prendido viaja en su estado** (`Player.burn_until`), así las llamas se
+  le ven en todas las pantallas sin avisos aparte.
+- **Dos fuegos encimados no queman el doble.** Se está adentro o no.
+- **Un tipo nuevo de granada** es una entrada en `granadas/tipos.gd` y un caso en
+  `GranadaWorld._explode`. La bolsa entera viaja en un entero, cuatro bits por tipo.
 
 ### Los tachos frenan balas y no personas
 
@@ -1276,6 +1303,10 @@ agarró, `retire_drop` la saca del piso en ese mismo tick.
 y así hereda predicción, validación y compensación de lag. En su primer tick el
 servidor resuelve un arco contra los hitboxes rebobinados, sin atravesar paredes.
 Queda un segundo más, invisible, porque netfox lo busca al reconciliar.
+
+**El tipo de granada de un cofre va por turnos y no por sorteo.** Entran tres en total, así
+que solo cuentan los dos primeros cofres: sorteando, uno de cada cuatro jugadores no veía
+nunca una molotov. Ver `give_chest_grenades`.
 
 ### Curaciones
 

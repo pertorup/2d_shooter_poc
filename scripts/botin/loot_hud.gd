@@ -99,6 +99,9 @@ func _explain_heal() -> void:
 			_loot.notice.emit("NO TENÉS %s" % Curas.NAMES[kind], DIM)
 		elif player.health >= roundi(Tuning.max_health):
 			_loot.notice.emit("VIDA COMPLETA", DIM)
+	var granadas: Node = get_tree().current_scene.granadas
+	if Input.is_action_just_pressed("grenade") and granadas.left_of(player, granadas.picked(player)) <= 0:
+		_loot.notice.emit("NO TENÉS GRANADAS: BUSCÁ UN COFRE", DIM)
 
 
 ## Qué se puede hacer con lo que hay al lado.

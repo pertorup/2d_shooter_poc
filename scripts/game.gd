@@ -12,6 +12,9 @@ const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
 const GameVersion := preload("res://scripts/version.gd")
 const Config := preload("res://scripts/game_config.gd")
 const Level := preload("res://scripts/level.gd")
+const GranadaWorld := preload("res://scripts/granadas/granada_world.gd")
+const Muerte := preload("res://scripts/gore/muerte.gd")
+const FuegoWorld := preload("res://scripts/fuego/fuego_world.gd")
 const LootWorld := preload("res://scripts/botin/loot_world.gd")
 const GoreWorld := preload("res://scripts/gore/gore_world.gd")
 const Ajustes := preload("res://scripts/menu/ajustes.gd")
@@ -95,6 +98,8 @@ var _tried_ports: Array[int] = []
 ## Los cofres y las armas del piso.
 @onready var loot: LootWorld = $Loot
 @onready var tachos: Node2D = $Tachos
+@onready var granadas: GranadaWorld = $Granadas
+@onready var fuego: FuegoWorld = $Fuego
 @onready var _spawner: MultiplayerSpawner = $MultiplayerSpawner
 @onready var _menu: Menu = $UI/Menu
 @onready var _status: Label = $UI/Status
@@ -368,6 +373,8 @@ func _on_phase_changed(to: int) -> void:
 		_gore.clear_all()
 		loot.clear_all()
 		tachos.clear_all()
+		granadas.clear_all()
+		fuego.clear_all()
 	if to != MatchFlow.Phase.LIVE and not (
 		to == MatchFlow.Phase.LOBBY and from == MatchFlow.Phase.RESULTS
 	):
@@ -376,6 +383,8 @@ func _on_phase_changed(to: int) -> void:
 	_gore.clear_all()
 	loot.clear_all()
 	tachos.clear_all()
+	granadas.clear_all()
+	fuego.clear_all()
 	for node in _players.get_children():
 		var player := node as Player
 		if player != null and not player.is_queued_for_deletion():
@@ -547,6 +556,8 @@ func _submit_version(client_version: String) -> void:
 	# Después de la fase, que al llegar deja todo como al empezar.
 	loot.push_to_peer(id)
 	tachos.push_to_peer(id)
+	granadas.push_to_peer(id)
+	fuego.push_to_peer(id)
 	_report("Entró %s (peer %d)" % [sala.name_of(id), id])
 
 
@@ -648,6 +659,8 @@ func _teardown_session() -> void:
 
 	loot.clear_all()
 	tachos.clear_all()
+	granadas.clear_all()
+	fuego.clear_all()
 
 	# Lo que es de haber hosteado: quedaba para el que abría una segunda partida.
 	_bot_ids.clear()
@@ -967,6 +980,8 @@ func on_level_changed(to: Level) -> void:
 	_gore.clear_all()
 	loot.build(to)
 	tachos.build(to)
+	granadas.clear_all()
+	fuego.clear_all()
 	if _is_networked() and multiplayer.is_server():
 		Rutas.prepare(to)
 	$Vision.forget_level()
@@ -1130,6 +1145,8 @@ func play_death(victim: int, at: Vector2, kind: int, offset: Vector2, direction:
 		player.hold_view(at)
 	if _gore.death(player, at, kind, offset, direction) == null:
 		_play_death_burst(at, Player.color_for_peer(victim))
+		if kind == Muerte.FUEGO:
+			fuego.puff(at)
 
 
 ## Saca el cuerpo y la sangre de un jugador que volvió, o que se fue.
@@ -1202,6 +1219,12 @@ func pick_spawn_point() -> Vector2:
 
 	var point := points[_spawn_index % points.size()]
 	_spawn_index += 1
+	# Nadie aparece adentro del fuego, si hay otro lugar.
+	for i in points.size():
+		if fuego.at(Rect2(point - Vector2(40, 40), Vector2(80, 80))) == null:
+			break
+		point = points[_spawn_index % points.size()]
+		_spawn_index += 1
 	return point
 
 
@@ -1286,6 +1309,7 @@ func _describe_session() -> String:
 
 ## Arranque automático:
 ##   --server              hostea y además juega
+##   --directo             con --server: empieza a jugar sin sala ni cuenta regresiva
 ##   --dedicated           hostea sin personaje propio (para correr en un VPS)
 ##   --client [ip[:puerto]] se conecta
 ##   --port N              puerto a usar (default 9000)
@@ -1302,6 +1326,8 @@ func _handle_cmdline() -> void:
 		host.call_deferred(true)
 	elif args.has("--server"):
 		host.call_deferred()
+		if args.has("--directo"):
+			match_flow.start_now.call_deferred()
 	elif args.has("--client"):
 		var idx := args.find("--client")
 		var address := args[idx + 1] if idx + 1 < args.size() else "127.0.0.1"

@@ -14,7 +14,9 @@ const Cofre := preload("res://scripts/botin/cofre.gd")
 const ArmaCaida := preload("res://scripts/botin/arma_caida.gd")
 const Maquina := preload("res://scripts/botin/maquina.gd")
 const Botiquin := preload("res://scripts/botin/botiquin.gd")
+const Premio := preload("res://scripts/botin/premio.gd")
 const Curas := preload("res://scripts/botin/curas.gd")
+const Tipos := preload("res://scripts/granadas/tipos.gd")
 const AUDIO := preload("res://scripts/weapon_audio.gd")
 
 ## Cuánto tarda en poder agarrarse un arma recién caída, en ticks. Sin esto, el que mata
@@ -34,6 +36,7 @@ const BAD := Color("#ff7b6b")
 
 var _chests: Array[Cofre] = []
 var _machines: Array[Maquina] = []
+var _prizes: Array[Premio] = []
 
 ## Botiquines en el mapa, por número. El reloj del próximo lo lleva solo el servidor.
 var _kits: Dictionary = {}
@@ -52,14 +55,19 @@ func _ready() -> void:
 	NetworkTime.on_tick.connect(_on_tick)
 
 
-## Arma los cofres y las máquinas de [param level], y tira los del anterior.
+## Arma los cofres, las máquinas y los premios de [param level], y tira los del anterior.
 func build(level: Node) -> void:
 	clear_all()
-	for old: Node in _chests + _machines:
+	var olds: Array[Node] = []
+	olds.append_array(_chests)
+	olds.append_array(_machines)
+	olds.append_array(_prizes)
+	for old in olds:
 		remove_child(old)
 		old.queue_free()
 	_chests.clear()
 	_machines.clear()
+	_prizes.clear()
 
 	for at: Vector2 in level.chest_points():
 		var chest := Cofre.new()
@@ -75,6 +83,13 @@ func build(level: Node) -> void:
 		_machines.append(machine)
 		add_child(machine)
 
+	for at: Vector2 in level.prize_points():
+		var prize := Premio.new()
+		prize.name = "Premio%d" % _prizes.size()
+		prize.position = at
+		_prizes.append(prize)
+		add_child(prize)
+
 
 func chests() -> Array[Cofre]:
 	return _chests
@@ -82,6 +97,10 @@ func chests() -> Array[Cofre]:
 
 func machines() -> Array[Maquina]:
 	return _machines
+
+
+func prizes() -> Array[Premio]:
+	return _prizes
 
 
 ## El cofre cerrado al que llega alguien parado en [param at], o null.
@@ -144,6 +163,8 @@ func _on_tick(_delta: float, tick: int) -> void:
 	var live: bool = get_parent().match_flow.is_live()
 	for chest in _chests:
 		chest.renew(tick)
+	for prize in _prizes:
+		prize.renew(tick)
 
 	for node in _players():
 		var player := node as Player
@@ -153,6 +174,7 @@ func _on_tick(_delta: float, tick: int) -> void:
 	if live and multiplayer.is_server():
 		if not _drops.is_empty():
 			_collect_drops(tick)
+		_collect_prizes(tick)
 		_tick_kits(tick)
 
 
@@ -187,6 +209,35 @@ func _channel(player: Player, live: bool, tick: int) -> void:
 	_open_chest.rpc(_chests.find(goal), weapon, renews)
 	if weapon >= 0:
 		player.receive_weapon(weapon)
+	give_chest_grenades(player)
+
+
+## Las granadas de un cofre.
+##
+## [b]El tipo va por turnos y no por sorteo.[/b] Como entran pocas, solo cuentan los
+## primeros cofres: sorteando cada uno, a uno de cada cuatro jugadores no le tocaba nunca
+## una molotov. Cada cofre suma `molotov_chance` a la cuenta del jugador, y al llegar a uno
+## sale molotov. Empieza en cualquier lado, así la primera no se sabe cuál es.
+func give_chest_grenades(player: Player) -> void:
+	var amount := int(Tuning.grenade_per_chest)
+	if amount <= 0:
+		return
+
+	var kind := Tipos.FRAG
+	var turn := player.molotov_turn + Tuning.molotov_chance
+	if turn >= 1.0:
+		kind = Tipos.MOLOTOV
+		turn -= 1.0
+	var got := player.receive_grenades(amount, kind)
+	# Con la bolsa llena no gasta el turno.
+	if got > 0:
+		player.molotov_turn = turn
+	_report_grenades(player, kind, got)
+
+
+func _report_grenades(player: Player, kind: int, amount: int) -> void:
+	if player.name.to_int() > 0:
+		_tell_grenades.rpc_id(player.name.to_int(), kind, amount)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -200,6 +251,14 @@ func _open_chest(index: int, weapon: int, renews: int) -> void:
 		AUDIO.play(self, _chests[index].global_position, AUDIO.LOOT, &"abrir")
 
 
+@rpc("authority", "call_local", "reliable")
+func _tell_grenades(kind: int, amount: int) -> void:
+	if amount <= 0:
+		notice.emit("NO TE ENTRAN MÁS GRANADAS", Color("#c9ccd4"))
+		return
+	notice.emit(Tipos.text(kind, amount), Tipos.ALL[kind]["color"])
+
+
 ## La máquina dio una inyección a [param taker] y se vacía. Sin nadie (0) es la puesta al
 ## día de quien entra tarde: sin sonido.
 @rpc("authority", "call_local", "reliable")
@@ -211,6 +270,52 @@ func _dispense(index: int, from: int, until: int, taker: int) -> void:
 	if taker != 0:
 		AUDIO.play(self, _machines[index].global_position, AUDIO.LOOT, &"maquina")
 		_tell_heal(taker, "+1 INYECCIÓN", Curas.COLORS[Curas.SYRINGE])
+
+
+# ---------------------------------------------------------------------------
+# Premios
+# ---------------------------------------------------------------------------
+
+## Quién se lleva el arma fuerte. Solo el servidor.
+func _collect_prizes(tick: int) -> void:
+	for i in _prizes.size():
+		if not _prizes[i].available:
+			continue
+		for node in _players():
+			var player := node as Player
+			if player == null or player.dead or player.is_queued_for_deletion():
+				continue
+			if player.name.to_int() < 0 and Tuning.bots_loot < 0.5:
+				continue
+			if not _prizes[i].pickup_rect().intersects(player.hitbox_at_tick(tick)) or not _wants_prize(player):
+				continue
+
+			_take_prize.rpc(i, tick + maxi(1, NetworkTime.seconds_to_ticks(Tuning.prize_respawn_seconds)), true)
+			player.receive_weapon(Premio.weapon())
+			for kind in Tipos.ALL.size():
+				var got := player.receive_grenades(Premio.EACH, kind)
+				if got > 0:
+					_report_grenades(player, kind, got)
+			break
+
+
+## Al que ya tiene el arma con todas las balas no se le gasta: lo deja para otro.
+func _wants_prize(player: Player) -> bool:
+	var weapon := Premio.weapon()
+	return weapon >= 0 and (
+		not player.owns(weapon)
+		or player.weapon.state.reserves[weapon] < int(Weapons.get_def(weapon)["ammo_max"])
+	)
+
+
+@rpc("authority", "call_local", "reliable")
+func _take_prize(index: int, until: int, loud: bool) -> void:
+	if index < 0 or index >= _prizes.size():
+		return
+
+	_prizes[index].take(until)
+	if loud:
+		AUDIO.play(self, _prizes[index].global_position, AUDIO.LOOT, &"agarrar")
 
 
 # ---------------------------------------------------------------------------
@@ -428,6 +533,8 @@ func clear_all() -> void:
 		chest.close()
 	for machine in _machines:
 		machine.refill()
+	for prize in _prizes:
+		prize.restore()
 
 
 ## Pone al día a quien entra con la partida empezada: los avisos ya pasaron.
@@ -438,6 +545,9 @@ func push_to_peer(peer: int) -> void:
 	for i in _machines.size():
 		if not _machines[i].charged(NetworkTime.tick):
 			_dispense.rpc_id(peer, i, _machines[i].emptied, _machines[i].ready_at, 0)
+	for i in _prizes.size():
+		if not _prizes[i].available:
+			_take_prize.rpc_id(peer, i, _prizes[i].renews, false)
 	for id: int in _kits:
 		_add_kit.rpc_id(peer, id, _kits[id].position)
 	for victim: int in _drops:

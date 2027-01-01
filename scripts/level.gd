@@ -33,6 +33,7 @@ extends Node2D
 ##     SpawnPoints     Marker2D, uno por punto de aparición, en orden
 ##     PickupPoints    Marker2D, uno por punto donde puede salir un objeto
 ##     ChestPoints     Marker2D, uno por cofre, apoyado sobre el piso
+##     PrizePoints     Marker2D, uno por arma fuerte, apoyado donde cueste llegar
 ##     MachinePoints   Marker2D, uno por máquina de inyecciones, también en el piso
 ##     BarrelPoints    Marker2D, uno por tacho explosivo, en el piso
 ##
@@ -62,6 +63,7 @@ extends Node2D
 const SPAWNS_NODE: StringName = &"SpawnPoints"
 const PICKUPS_NODE: StringName = &"PickupPoints"
 const CHESTS_NODE: StringName = &"ChestPoints"
+const PRIZES_NODE: StringName = &"PrizePoints"
 const MACHINES_NODE: StringName = &"MachinePoints"
 const BARRELS_NODE: StringName = &"BarrelPoints"
 const LADDERS_NODE: StringName = &"Ladders"
@@ -122,6 +124,11 @@ func pickup_points() -> Array[Vector2]:
 ## buscar uno tiene que ser una decisión y no un hallazgo. El punto es la base.
 func chest_points() -> Array[Vector2]:
 	return _points(CHESTS_NODE)
+
+
+## Dónde flota un arma fuerte con granadas. El punto es la base.
+func prize_points() -> Array[Vector2]:
+	return _points(PRIZES_NODE)
 
 
 ## Dónde hay una máquina de inyecciones. Fijas, por lo mismo que los cofres.

@@ -49,7 +49,20 @@ const PARAMS: Array[Dictionary] = [
 	{"name": "barrel_damage", "label": "Tacho: daño", "min": 0.0, "max": 200.0, "step": 5.0},
 	{"name": "barrel_radius", "label": "Tacho: radio", "min": 40.0, "max": 300.0, "step": 10.0},
 	{"name": "barrel_respawn_seconds", "label": "Tacho: renovar (s)", "min": 3.0, "max": 180.0, "step": 1.0},
+	{"name": "grenade_damage", "label": "Granada: daño", "min": 0.0, "max": 250.0, "step": 5.0},
+	{"name": "grenade_radius", "label": "Granada: radio", "min": 40.0, "max": 300.0, "step": 10.0},
+	{"name": "grenade_fuse", "label": "Granada: mecha (s)", "min": 0.3, "max": 5.0, "step": 0.1},
+	{"name": "grenade_speed", "label": "Granada: fuerza", "min": 200.0, "max": 1600.0, "step": 20.0},
+	{"name": "grenade_max", "label": "Granada: max encima", "min": 0.0, "max": 9.0, "step": 1.0},
+	{"name": "grenade_per_chest", "label": "Granada: por cofre", "min": 0.0, "max": 9.0, "step": 1.0},
+	{"name": "molotov_chance", "label": "Cofre: molotov (0-1)", "min": 0.0, "max": 1.0, "step": 0.05},
+	{"name": "fire_damage", "label": "Fuego: daño/s adentro", "min": 0.0, "max": 150.0, "step": 1.0},
+	{"name": "burn_damage", "label": "Fuego: daño/s prendido", "min": 0.0, "max": 100.0, "step": 1.0},
+	{"name": "burn_seconds", "label": "Fuego: sigue prendido (s)", "min": 0.0, "max": 10.0, "step": 0.5},
+	{"name": "fire_seconds", "label": "Fuego: dura en el piso (s)", "min": 1.0, "max": 20.0, "step": 0.5},
+	{"name": "fire_width", "label": "Fuego: ancho", "min": 32.0, "max": 600.0, "step": 16.0},
 	{"name": "chest_respawn_seconds", "label": "Cofre: renovar (s)", "min": 3.0, "max": 180.0, "step": 1.0},
+	{"name": "prize_respawn_seconds", "label": "Arma de arriba: vuelve (s)", "min": 3.0, "max": 300.0, "step": 1.0},
 	{"name": "syringe_heal", "label": "Inyección: vida", "min": 5.0, "max": 200.0, "step": 5.0},
 	{"name": "syringe_seconds", "label": "Inyección: tarda (s)", "min": 0.2, "max": 6.0, "step": 0.1},
 	{"name": "medkit_seconds", "label": "Botiquín: tarda (s)", "min": 0.2, "max": 10.0, "step": 0.1},
@@ -165,12 +178,35 @@ var respawn_seconds: float = 3.0
 var chest_open_seconds: float = 3.0
 var chest_respawn_seconds: float = 30.0
 
+## Cuánto tarda en volver el arma fuerte de las plataformas de jetpack. Ver premio.gd.
+var prize_respawn_seconds: float = 60.0
+
 ## Tachos explosivos. El aguante se mide en el mismo daño que la vida: con 60 son tres
 ## tiros de pistola. El daño es en el centro y baja hasta cero en el borde del radio.
 var barrel_health: float = 60.0
 var barrel_damage: float = 90.0
 var barrel_radius: float = 130.0
 var barrel_respawn_seconds: float = 25.0
+
+## Granadas. El daño es en el centro y baja hasta cero en el borde del radio, y una pared
+## lo tapa. `grenade_per_chest` es cuántas trae cada cofre además del arma.
+var grenade_damage: float = 110.0
+var grenade_radius: float = 150.0
+var grenade_fuse: float = 1.8
+var grenade_speed: float = 880.0
+var grenade_max: float = 3.0
+var grenade_per_chest: float = 2.0
+
+## Qué parte de los cofres trae molotovs en vez de granadas. Va por turnos.
+var molotov_chance: float = 0.5
+
+## Fuego. Los dos daños son por segundo: parado adentro, y los `burn_seconds` que se sigue
+## prendido después de salir.
+var fire_damage: float = 25.0
+var burn_damage: float = 10.0
+var burn_seconds: float = 3.0
+var fire_seconds: float = 6.0
+var fire_width: float = 208.0
 
 ## Cuánta vida da una inyección, y cuánto se tarda en aplicar cada cura. El botiquín
 ## llena la vida entera. Mientras dura no se dispara, no se recarga y se camina lento.

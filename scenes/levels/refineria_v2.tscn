@@ -1020,13 +1020,15 @@ position = Vector2(2890, 1140)
 position = Vector2(3560, 1140)
 
 [node name="Cofre9" type="Marker2D" parent="ChestPoints"]
-position = Vector2(780, 150)
-
-[node name="Cofre10" type="Marker2D" parent="ChestPoints"]
-position = Vector2(3100, 150)
-
-[node name="Cofre11" type="Marker2D" parent="ChestPoints"]
 position = Vector2(2150, 340)
+
+[node name="PrizePoints" type="Node2D" parent="."]
+
+[node name="Premio1" type="Marker2D" parent="PrizePoints"]
+position = Vector2(740, 150)
+
+[node name="Premio2" type="Marker2D" parent="PrizePoints"]
+position = Vector2(3140, 150)
 
 [node name="BarrelPoints" type="Node2D" parent="."]
 

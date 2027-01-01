@@ -238,3 +238,43 @@ pieza(18, 23, [
     ([caja(.4, .6, 17.6, 2.4), caja(.4, 21.4, 17.6, 23)], '#8f1a16', 2.4, .7, .05),
     ([caja(4, 0, 7.4, 1.4)], '#3b444c', 2.6, .4, 0),
 ], COFRES, 'tacho')
+
+# La granada. Verde y no roja: en el piso lo que avisa es la luz que titila.
+OLIVA, OLIVA_LUZ = '#5f7034', '#8ba04a'
+
+
+def granada(x, y, e):
+    """Parada, con la palanca a la derecha. (x, y) es la esquina de arriba."""
+    def c(x0, y0, x1, y1):
+        return caja(x + x0 * e, y + y0 * e, x + x1 * e, y + y1 * e)
+    return [
+        ([('o', x + 1.6 * e, y + 1.8 * e, 1.7 * e)], '#c9a64a', .6, .3 * e, 0),
+        ([c(2.6, 0, 6.6, 3.6)], '#8d979f', 1.4, .5 * e, 0),
+        ([[(x + a * e, y + b * e) for a, b in ((5.6, .4), (8.6, 2.2), (9.2, 7.4), (8, 7.4), (7.2, 3), (5.6, 2))]],
+         '#b6bfc6', 1.8, .4 * e, 0),
+        ([('o', x + 4.6 * e, y + 8 * e, 4.6 * e)], OLIVA, 1.2, 2.2 * e, .06),
+        ([c(.8, 6, 8.4, 6.7), c(.6, 9, 8.6, 9.7)], '#414d22', 1.4, .3 * e, 0),
+        ([c(2, 4.6, 3.6, 5.8)], OLIVA_LUZ, 1.6, .4 * e, 0),
+    ]
+
+
+pieza(48, 28, granada(18.4, 4.6, 1.45), ARMAS, 'w_granada')
+pieza(10, 13, granada(.3, .1, 1), COFRES, 'granada', False)
+
+# La molotov. Vidrio ambar, no rojo, con el trapo en el pico; el fuego lo pone el juego.
+def molotov(x, y, e):
+    """Parada. (x, y) es la esquina de arriba."""
+    def p(*pts):
+        return [(x + a * e, y + b * e) for a, b in pts]
+    return [
+        ([p((3, 0), (6.4, .6), (7.4, 3.4), (5.8, 5), (3.4, 4.4))], '#d8cdb2', 1, .5 * e, .12),
+        ([p((3.4, 3.6), (5.8, 3.6), (5.8, 7.4), (8.4, 9.6), (8.4, 17), (.8, 17), (.8, 9.6), (3.4, 7.4))],
+         '#7a4a1c', 1.3, 1.4 * e, .03),
+        ([p((1.6, 11), (7.6, 11), (7.6, 16.2), (1.6, 16.2))], '#c98a2e', 1.5, .8 * e, .03),
+        ([p((1.8, 9.8), (2.8, 9.2), (2.8, 15.6), (1.8, 15.6))], '#f0d9a4', 1.8, .3 * e, 0),
+        ([p((3, 3.4), (6.2, 3.4), (6.2, 4.6), (3, 4.6))], '#4a2c10', 1.6, .3 * e, 0),
+    ]
+
+
+pieza(48, 28, molotov(18, 1.6, 1.42), ARMAS, 'w_molotov')
+pieza(10, 18, molotov(.4, .4, 1), COFRES, 'molotov', False)

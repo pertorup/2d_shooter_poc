@@ -105,13 +105,13 @@ func _process(_delta: float) -> bool:
 				_button(JOY_BUTTON_X, false)
 				var seen: Array[int] = []
 				for button in [JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER,
-						JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_DPAD_UP,
+						JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_UP,
 						JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_DOWN]:
 					_button(button, true)
 					_button(button, false)
 					Input.flush_buffered_events()
 					seen.append(_me.weapon_index)
-				_check(seen == [1, 5, 8, 0, 8, 0, 5, 8], "RB, LB y la cruceta eligen arma %s" % [seen])
+				_check(seen == [1, 5, 8, 0, 8, 0, 5, 8], "RB y la cruceta eligen arma %s" % [seen])
 
 				Controls.bind("reload", KEY_T)
 				_check(Controls.keycode_of("reload") == KEY_T and Controls.hint("reload")["text"] == "X",

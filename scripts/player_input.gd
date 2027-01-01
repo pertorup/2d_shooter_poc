@@ -79,6 +79,10 @@ var interact: bool = false
 ## puede o no lo decide `Player._resolve_heal`.
 var heal: int = Curas.NONE
 
+## La tecla de la granada, sostenida: se tira al soltarla. No viaja: el lanzamiento va por su
+## cuenta, ver granada_world.gd.
+var grenade: bool = false
+
 const Curas := preload("res://scripts/botin/curas.gd")
 
 ## Un salto apretado entre dos ticks se guarda acá para no perderse.
@@ -165,6 +169,8 @@ func _gather() -> void:
 
 	if profile == SIMULATED:
 		_gather_simulated()
+		_avoid_fire()
+		_gather_grenade()
 		return
 
 	if _is_bot:
@@ -197,6 +203,7 @@ func _gather() -> void:
 
 	shoot = Input.is_action_pressed("shoot")
 	reload = Input.is_action_pressed("reload")
+	grenade = Input.is_action_pressed("grenade")
 	interact = Input.is_action_pressed("interact")
 	heal = Curas.NONE
 	for kind in Curas.KINDS:
@@ -216,6 +223,9 @@ func _release_all() -> void:
 	reload = false
 	interact = false
 	heal = Curas.NONE
+	# Se guarda, no se tira: soltar la tecla por abrir el menú no es querer tirarla.
+	grenade = false
+	_player.aiming_grenade = false
 
 
 ## Pone el componente de apuntado al día con lo elegido en el panel.
@@ -661,6 +671,79 @@ func _go_loot(target: Node2D) -> bool:
 	interact = absf(away) < 20.0
 	movement = 0.0 if interact else signf(away)
 	return true
+
+
+## Sale del fuego si está adentro, y si lo tiene adelante espera a que se apague. En el aire o
+## en una escalera no: se caería.
+func _avoid_fire() -> void:
+	var fuego: Node = get_tree().current_scene.get("fuego")
+	if fuego == null or fuego.fires().is_empty() or _guide.busy() or not _player.is_on_floor():
+		return
+
+	var body := Rect2(_player.position - Vector2(16, 24), Vector2(32, 48))
+	var fire: Node2D = fuego.at(body)
+	if fire != null:
+		var side := signf(_player.position.x - fire.area.get_center().x)
+		if side == 0.0:
+			side = 1.0
+		# Contra una pared la salida es para el otro lado.
+		if absf(_player.velocity.x) < 20.0 and (NetworkTime.tick + _seed) % 60 < 30:
+			side = -side
+		movement = side
+		crouch = false
+		interact = false
+	elif not is_zero_approx(movement):
+		body.position.x += signf(movement) * 50.0
+		if fuego.at(body) != null:
+			movement = 0.0
+			jump = false
+
+
+## Entre qué distancias tira una granada, y cada cuánto lo piensa.
+const LOB_NEAR: float = 220.0
+const LOB_FAR: float = 640.0
+const LOB_THINK: int = 80
+
+var _lob: Vector2 = Vector2.ZERO
+var _next_lob: int = 0
+var _lob_option: int = 0
+
+
+## Sobre todo para sacar a alguien de atrás de algo; a la vista prefiere el arma.
+func _gather_grenade() -> void:
+	grenade = false
+	if _player.aiming_grenade:
+		# Sale en este tick, así que la mira tiene que estar puesta.
+		aim = _lob
+		shoot = false
+		return
+	if _player.grenade_bag == 0 or _is_peaceful or NetworkTime.tick < _next_lob:
+		return
+
+	var target := _last_target as Player if is_instance_valid(_last_target) else null
+	if target == null or target.dead or heal != Curas.NONE or interact:
+		return
+	var away := target.position.distance_to(_player.position)
+	if away < LOB_NEAR or away > LOB_FAR:
+		return
+	if _lob_option == 0 and _has_line_to(target) and _noise(_seed * 3 + NetworkTime.tick) % 2 != 0:
+		_next_lob = NetworkTime.tick + LOB_THINK
+		return
+
+	var granadas: Node = get_tree().current_scene.granadas
+	if _lob_option == 0:
+		_player.grenade_pick = _noise(_seed * 5 + NetworkTime.tick) % 2
+	_lob = granadas.solve(_player, target.position, _lob_option, granadas.picked(_player))
+	_lob_option = (_lob_option + 1) % granadas.LOBS.size()
+	if _lob == Vector2.ZERO:
+		if _lob_option == 0:
+			_next_lob = NetworkTime.tick + LOB_THINK + _noise(_seed + NetworkTime.tick) % LOB_THINK
+		return
+	_lob_option = 0
+	_next_lob = NetworkTime.tick + LOB_THINK * 3
+	aim = _lob
+	grenade = true
+	shoot = false
 
 
 ## Sin una bala, pasa a la mejor que le quede; en el peor caso la pistola.

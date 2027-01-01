@@ -44,7 +44,9 @@ BLOQUES = {
 }
 ALTAS = {'alta izq', 'alta der'}
 ESCALERAS = [(960, 800, 1140), (3462, 799, 1139)]  # x, arriba, abajo
-COFRES = [(660, 1140), (412, 673), (2050, 970), (1960, 1140), (1740, 480), (2880, 760), (2890, 1140), (3560, 1140), (780, 150), (3100, 150), (2150, 340)]
+COFRES = [(660, 1140), (412, 673), (2050, 970), (1960, 1140), (1740, 480), (2880, 760), (2890, 1140), (3560, 1140), (2150, 340)]
+# Arma fuerte con granadas, solo donde hace falta el jetpack.
+PREMIOS = [(740, 150), (3140, 150)]
 MAQUINAS = [(250, 990), (1390, 1140), (3580, 970)]
 TACHOS = [(830, 1140), (650, 810), (2170, 1140), (1570, 970), (2200, 800), (1890, 640), (2640, 1020), (3010, 1020), (3650, 1140), (630, 150), (3250, 150), (1210, 340), (2700, 420)]
 CAPSULAS = [(76, 1140), (3640, 800)]
@@ -105,7 +107,7 @@ def verificar():
     print('no se llega saltando:', sorted(faltan))
     assert faltan == ALTAS, faltan ^ ALTAS
 
-    cosas = [('cofre', c, 26, 36) for c in COFRES] + [('maquina', c, 24, 76) for c in MAQUINAS] + \
+    cosas = [('cofre', c, 26, 36) for c in COFRES] + [('maquina', c, 24, 76) for c in MAQUINAS] + [('premio', c, 28, 64) for c in PREMIOS] + \
             [('tacho', c, 16, 44) for c in TACHOS] + [('capsula', c, 32, 108) for c in CAPSULAS] + \
             [('aparicion', c, 16, 48) for c in APARICIONES]
     for q, (x, y), m, h in cosas:
@@ -146,7 +148,7 @@ def dibujar():
             rect(b, '#7d8da0')
         for n, b in BLOQUES.items():
             rect(b, '#5cc8f0' if n in ALTAS else '#a9b8c8')
-        for pts, m, h, c in ((APARICIONES, 12, 48, '#ffffff'), (COFRES, 26, 36, '#f0a830'), (MAQUINAS, 24, 76, '#c79bff'), (TACHOS, 16, 44, '#ff4a3d'), (CAPSULAS, 32, 108, '#3ddc6e')):
+        for pts, m, h, c in ((APARICIONES, 12, 48, '#ffffff'), (COFRES, 26, 36, '#f0a830'), (PREMIOS, 28, 50, '#ffe066'), (MAQUINAS, 24, 76, '#c79bff'), (TACHOS, 16, 44, '#ff4a3d'), (CAPSULAS, 32, 108, '#3ddc6e')):
             for x, y in pts:
                 rect((x - m, y - h, x + m, y), c)
     for i, (c, t) in enumerate((('#ff4a3d', 'Tacho explosivo'), ('#f0a830', 'Cofre'), ('#c79bff', 'Inyecciones'), ('#3ddc6e', 'Teletransporte'), ('#5cc8f0', 'Solo con jetpack'), ('#ffe08a', 'Lámpara'), ('#0c1119', 'Interior oscuro'), ('#888888', 'Aparición (blanco)'))):
@@ -222,7 +224,7 @@ def nivel():
     for n, (x, y) in zip(('Izquierda', 'Derecha'), CAPSULAS):
         s += nodo(n, 'type="Node2D"', 'Capsules', 'z_index = 1', f'position = Vector2({x}, {y})', 'script = ExtResource("9_cap")')
     for grupo, n, puntos, sube in (('SpawnPoints', 'Spawn', APARICIONES, 40), ('PickupPoints', 'Objeto', OBJETOS, 28),
-                                   ('ChestPoints', 'Cofre', COFRES, 0), ('BarrelPoints', 'Tacho', TACHOS, 0), ('MachinePoints', 'Maquina', MAQUINAS, 0)):
+                                   ('ChestPoints', 'Cofre', COFRES, 0), ('PrizePoints', 'Premio', PREMIOS, 0), ('BarrelPoints', 'Tacho', TACHOS, 0), ('MachinePoints', 'Maquina', MAQUINAS, 0)):
         s += caja(grupo) + ''.join(nodo(f'{n}{i + 1}', 'type="Marker2D"', grupo, f'position = Vector2({x}, {y - sube})') for i, (x, y) in enumerate(puntos))
     open(os.path.join(raiz, 'scenes/levels/refineria_v2.tscn'), 'w', encoding='utf8', newline='\n').write(s.rstrip('\n') + '\n')
 

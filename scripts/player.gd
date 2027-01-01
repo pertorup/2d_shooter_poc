@@ -23,7 +23,7 @@ const STATE_PROPERTIES: Array[String] = [
 ## restauraría el valor grabado, borrando el impacto.
 const SYNCED_PROPERTIES: Array[String] = [
 	":health", ":kills", ":weapon_index", ":dead", ":respawn_tick",
-	":owned", ":syringes", ":medkits",
+	":owned", ":syringes", ":medkits", ":grenade_bag", ":burn_until",
 ]
 
 ## Input que manda el cliente dueño del personaje.
@@ -144,7 +144,26 @@ var stolen_weapon: int = -1
 var syringes: int = 0
 var medkits: int = 0
 
+## Las granadas que lleva, de todos los tipos: ver granadas/tipos.gd. Las decide el servidor.
+var grenade_bag: int = 0
+
+## Cuál tiene elegida. Lo sabe solo la máquina que maneja al personaje: viaja al tirarla.
+var grenade_pick: int = 0
+
+## Cuánto le falta para que un cofre le dé molotovs. Solo el servidor: ver
+## LootWorld.give_chest_grenades.
+var molotov_turn: float = randf()
+
+## Hasta qué tick está prendido fuego, o 0. Lo decide el servidor: ver fuego_world.gd.
+var burn_until: int = 0
+
+## Si tiene la tecla apretada apuntando una, y desde qué tick puede tirar otra. Los lleva
+## granada_world.gd en la máquina que maneja al personaje, y el servidor el segundo.
+var aiming_grenade: bool = false
+var grenade_ready_at: int = 0
+
 const Curas := preload("res://scripts/botin/curas.gd")
+const Tipos := preload("res://scripts/granadas/tipos.gd")
 
 ## Qué se está aplicando y hace cuántos ticks. Al llegar al total se queda ahí hasta que
 ## se suelta la tecla: así, dejarla apretada no gasta la siguiente.
@@ -559,8 +578,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	var held := _weapon_on_the_way()
 	var index := -1
 	match button.button_index:
-		JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_DPAD_RIGHT: index = Weapons.cycle(owned, held, 1)
-		JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_DPAD_LEFT: index = Weapons.cycle(owned, held, -1)
+		JOY_BUTTON_RIGHT_SHOULDER: index = Weapons.cycle(owned, held, 1)
+		JOY_BUTTON_DPAD_LEFT: index = Weapons.cycle(owned, held, -1)
 		JOY_BUTTON_DPAD_UP: index = Weapons.pick_for_slot(1, owned, held)
 		JOY_BUTTON_DPAD_DOWN: index = Weapons.pick_for_slot(6, owned, held)
 
@@ -870,6 +889,36 @@ func can_carry(kind: int) -> bool:
 func receive_heal(kind: int) -> void:
 	if multiplayer.is_server() and can_carry(kind):
 		_add_heal(kind, 1)
+
+
+## Le da hasta [param amount] granadas y devuelve cuántas le entraron. Solo el servidor.
+func receive_grenades(amount: int, kind: int = Tipos.FRAG) -> int:
+	# El tope es entre todos los tipos.
+	var fits := clampi(amount, 0, maxi(0, int(Tuning.grenade_max) - Tipos.total(grenade_bag)))
+	if not multiplayer.is_server():
+		return 0
+
+	grenade_bag = Tipos.add(grenade_bag, kind, fits)
+	return fits
+
+
+func is_burning() -> bool:
+	return not dead and burn_until > NetworkTime.tick
+
+
+## Si se lo está dibujando apoyado en el piso. En una escalera no.
+func stands() -> bool:
+	return _grounded_draw and not on_ladder
+
+
+## Le cuelga algo que se dibuja encima suyo y lo sigue.
+func wear(node: Node2D) -> void:
+	_visuals.add_child(node)
+
+
+## El brazo tirando una granada.
+func show_throw(seconds: float) -> void:
+	_rig.swing(seconds)
 
 
 func _add_heal(kind: int, amount: int) -> void:
@@ -1498,6 +1547,9 @@ func take_damage(
 	var offset: Vector2 = wound.get("offset", Vector2.ZERO)
 	var direction: Vector2 = wound.get("direction", Vector2.ZERO)
 	if health > 0:
+		# Quemarse no salpica.
+		if int(wound.get("kind", Muerte.BALA)) == Muerte.FUEGO:
+			return
 		_game().play_wound.rpc(name.to_int(), offset, direction, amount, headshot)
 		return
 
@@ -1540,6 +1592,7 @@ func die() -> void:
 		loot.drop_weapon(self, weapon_index)
 
 	health = 0
+	burn_until = 0
 	dead = true
 	# Al menos un tick, para que la muerte exista como estado aunque la espera
 	# esté en 0: sin eso, morir y revivir caerían en el mismo tick y el resto de
@@ -1579,6 +1632,8 @@ func reset_for_match(at: Vector2) -> void:
 	stolen_weapon = -1
 	syringes = 0
 	medkits = 0
+	grenade_bag = 0
+	burn_until = 0
 	_pickup_pending = false
 	_respawn_to = at
 	weapon.reset_inventory()
@@ -1610,6 +1665,8 @@ func on_match_started() -> void:
 	_visuals.position = Vector2.ZERO
 	_interpolator.teleport()
 
+	aiming_grenade = false
+	grenade_ready_at = 0
 	weapon.reset_inventory()
 	# Después del reset y no antes, o se lo llevaría puesto.
 	_grant_cmdline_arsenal()

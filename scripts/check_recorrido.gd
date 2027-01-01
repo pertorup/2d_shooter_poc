@@ -144,7 +144,7 @@ func _check_points(jetpack_only: Array) -> void:
 		var under: Dictionary = ray.call(at, 80.0)
 		if under.is_empty() or jetpack_only.has(String(under["collider"].name)) or not fits.call(at, Vector2(30, 40)):
 			bad.append(at)
-	var standing: Array = _level.chest_points() + _level.machine_points() + _level.barrel_points()
+	var standing: Array = _level.chest_points() + _level.prize_points() + _level.machine_points() + _level.barrel_points()
 	for capsule: Node2D in _level.capsules():
 		standing.append(capsule.global_position)
 	for at: Vector2 in standing:

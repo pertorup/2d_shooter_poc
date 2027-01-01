@@ -334,7 +334,7 @@ func forget() -> void:
 
 ## Arranca la partida ya, sin sala de espera ni cuenta regresiva.
 ##
-## [b]Existe para las comprobaciones headless.[/b] Todas levantan una partida y
+## [b]Existe para las comprobaciones headless y para probar a mano (`--directo`).[/b] Todas levantan una partida y
 ## esperan a que aparezcan los bots; con la espera puesta tardarían veinticinco
 ## segundos en llegar a lo que vinieron a probar, y peor: medirían el reloj de la
 ## máquina en vez de lo que dicen medir. Es el mismo recurso que ya usan para

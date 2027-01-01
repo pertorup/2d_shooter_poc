@@ -2,6 +2,8 @@
 
 [ext_resource type="Script" path="res://scripts/menu/ranking.gd" id="22_rank"]
 [ext_resource type="Script" path="res://scripts/tachos/tacho_world.gd" id="14_tachos"]
+[ext_resource type="Script" path="res://scripts/granadas/granada_world.gd" id="23_gran"]
+[ext_resource type="Script" path="res://scripts/fuego/fuego_world.gd" id="24_fuego"]
 [ext_resource type="Script" uid="uid://cq4rtlmn46t26" path="res://scripts/game.gd" id="1_o5qli"]
 [ext_resource type="Script" uid="uid://gy1ublwrdho1" path="res://scripts/crosshair.gd" id="2_cross"]
 [ext_resource type="Script" uid="uid://b6hucoqoc1aw2" path="res://scripts/debug_panel.gd" id="3_debug"]
@@ -39,6 +41,12 @@ script = ExtResource("13_loot")
 script = ExtResource("14_tachos")
 
 [node name="Players" type="Node2D" parent="." unique_id=559358789]
+
+[node name="Granadas" type="Node2D" parent="."]
+script = ExtResource("23_gran")
+
+[node name="Fuego" type="Node2D" parent="."]
+script = ExtResource("24_fuego")
 
 [node name="MultiplayerSpawner" type="MultiplayerSpawner" parent="." unique_id=1809820830]
 spawn_path = NodePath("../Players")
@@ -163,9 +171,9 @@ script = ExtResource("6_resp")
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -346.0
+offset_left = -568.0
 offset_top = 12.0
-offset_right = -190.0
+offset_right = -412.0
 offset_bottom = 45.0
 grow_horizontal = 0
 mouse_filter = 2
@@ -175,7 +183,7 @@ script = ExtResource("8_gauge")
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -178.0
+offset_left = -400.0
 offset_top = 12.0
 offset_right = -16.0
 offset_bottom = 45.0

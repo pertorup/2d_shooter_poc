@@ -115,12 +115,14 @@
     "_nota_botin": [
       "chest_open_seconds es cuanto hay que mantener la tecla para abrir un cofre y",
       "chest_respawn_seconds cuanto tarda en volver a cerrarse con algo adentro.",
+      "prize_respawn_seconds: lo que tarda en volver el arma de las plataformas altas.",
       "drop_on_death: el arma que tenia en la mano queda flotando donde murio hasta",
       "que reaparece; si otro la agarra, se la robo. bots_loot: los bots abren",
       "cofres y levantan armas."
     ],
     "chest_open_seconds": 3,
     "chest_respawn_seconds": 30,
+    "prize_respawn_seconds": 60,
     "drop_on_death": 1,
     "_nota_tachos": [
       "Tachos rojos explosivos. barrel_health es el dano que aguantan (60 = tres",
@@ -131,6 +133,28 @@
     "barrel_damage": 90,
     "barrel_radius": 130,
     "barrel_respawn_seconds": 25,
+    "_nota_granadas": [
+      "grenade_damage es en el centro y baja hasta cero en grenade_radius; le pega",
+      "tambien al que la tiro. grenade_fuse son los segundos hasta que explota,",
+      "grenade_max cuantas se llevan entre todos los tipos y grenade_per_chest cuantas trae un cofre."
+    ],
+    "grenade_damage": 110,
+    "grenade_radius": 150,
+    "grenade_fuse": 1.8,
+    "grenade_speed": 880,
+    "grenade_max": 3,
+    "grenade_per_chest": 2,
+    "_nota_fuego": [
+      "molotov_chance: que parte de los cofres trae molotovs, por turnos (0.5 = uno y uno).",
+      "fire_damage es vida por segundo parado en el fuego; burn_damage, los",
+      "burn_seconds que se sigue prendido al salir. fire_width es el ancho en px."
+    ],
+    "molotov_chance": 0.5,
+    "fire_damage": 25,
+    "burn_damage": 10,
+    "burn_seconds": 3,
+    "fire_seconds": 6,
+    "fire_width": 208,
     "bots_loot": 1,
     "_nota_cupo": [
       "Este es el cupo que se INTENTA. El servidor vigila su propio ritmo y si no",

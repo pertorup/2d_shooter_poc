@@ -182,6 +182,8 @@ func _verify_default_controls() -> void:
 	var shoot := Controls.event_of("shoot") as InputEventMouseButton
 	_check(shoot != null and shoot.button_index == MOUSE_BUTTON_LEFT,
 		"disparar está en el clic izquierdo")
+	var grenade := Controls.event_of("grenade") as InputEventMouseButton
+	_check(grenade != null and grenade.button_index == MOUSE_BUTTON_RIGHT, "la granada, en el derecho")
 	_check(Controls.aim_device == Controls.DEVICE_MOUSE, "se apunta con el mouse")
 
 

@@ -28,6 +28,8 @@ const ACTIONS: Array[Dictionary] = [
 	{"name": "interact", "label": "Cofre / máquina", "tunable": true},
 	{"name": "syringe", "label": "Inyección", "tunable": true},
 	{"name": "medkit", "label": "Botiquín", "tunable": true},
+	{"name": "grenade", "label": "Granada", "tunable": true},
+	{"name": "grenade_next", "label": "Cambiar granada", "tunable": true},
 	# La única que el panel deja reasignar hoy. Ver `tunable`.
 	{"name": "jetpack", "label": "Jetpack", "tunable": true},
 ]
@@ -96,10 +98,13 @@ const SCHEMES: Array[Dictionary] = [
 			"interact": [KEY_E],
 			"syringe": [KEY_Q],
 			"medkit": [KEY_F],
+			"grenade": [],
+			"grenade_next": [KEY_V],
 			"jetpack": [KEY_SPACE],
 		},
 		"mouse_bindings": {
 			"shoot": [MOUSE_BUTTON_LEFT],
+			"grenade": [MOUSE_BUTTON_RIGHT],
 		},
 	},
 	{
@@ -117,6 +122,8 @@ const SCHEMES: Array[Dictionary] = [
 			"interact": [KEY_E],
 			"syringe": [KEY_Z],
 			"medkit": [KEY_X],
+			"grenade": [KEY_G],
+			"grenade_next": [KEY_V],
 			"jetpack": [KEY_SHIFT],
 		},
 	},
@@ -135,6 +142,8 @@ const SCHEMES: Array[Dictionary] = [
 			"interact": [KEY_F],
 			"syringe": [KEY_Z],
 			"medkit": [KEY_X],
+			"grenade": [KEY_G],
+			"grenade_next": [KEY_V],
 			"jetpack": [KEY_SHIFT],
 		},
 	},
@@ -153,6 +162,8 @@ const SCHEMES: Array[Dictionary] = [
 			"interact": [KEY_E],
 			"syringe": [KEY_Z],
 			"medkit": [KEY_X],
+			"grenade": [KEY_G],
+			"grenade_next": [KEY_V],
 			"jetpack": [KEY_SHIFT],
 		},
 	},
@@ -171,6 +182,8 @@ const SCHEMES: Array[Dictionary] = [
 			"interact": [KEY_E],
 			"syringe": [KEY_Z],
 			"medkit": [KEY_X],
+			"grenade": [KEY_G],
+			"grenade_next": [KEY_V],
 			"jetpack": [KEY_SHIFT],
 		},
 	},
@@ -194,6 +207,8 @@ const SCHEMES: Array[Dictionary] = [
 			"interact": [KEY_E],
 			"syringe": [KEY_Q],
 			"medkit": [KEY_F],
+			"grenade": [KEY_G],
+			"grenade_next": [KEY_V],
 			"jetpack": [KEY_SPACE],
 		},
 		"mouse_bindings": {
@@ -343,6 +358,9 @@ const PAD_BUTTONS: Dictionary = {
 	# Apretando las palancas: son los únicos libres, y se puede caminar sin soltarlos.
 	"syringe": JOY_BUTTON_LEFT_STICK,
 	"medkit": JOY_BUTTON_RIGHT_STICK,
+	# Las armas pasan con RB y vuelven con la cruceta a la izquierda.
+	"grenade": JOY_BUTTON_LEFT_SHOULDER,
+	"grenade_next": JOY_BUTTON_DPAD_RIGHT,
 }
 const PAD_TRIGGERS: Dictionary = {
 	"shoot": JOY_AXIS_TRIGGER_RIGHT,
@@ -459,6 +477,9 @@ static func pad_hint(button: int, sony: bool) -> Dictionary:
 
 	if button == JOY_BUTTON_DPAD_UP:
 		return {"text": "", "name": "CRUCETA ARRIBA", "shape": SHAPE_DPAD_UP, "color": Color.WHITE}
+
+	if button == JOY_BUTTON_DPAD_RIGHT:
+		return {"text": "", "name": "→", "shape": SHAPE_KEY, "color": Color.WHITE}
 
 	var text := "B%d" % button
 	match button:

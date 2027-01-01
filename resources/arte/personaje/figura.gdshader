@@ -8,6 +8,8 @@ uniform sampler2D pantalla : hint_screen_texture, repeat_disable, filter_nearest
 uniform float pixel = 2.0;
 uniform vec4 contorno : source_color = vec4(0.02, 0.035, 0.055, 0.85);
 uniform float realce = 0.36;
+// De 0 a 1: el que murio quemado queda negro, sin perder del todo el relieve.
+uniform float quemado = 0.0;
 varying vec2 pos;
 
 void vertex() {
@@ -29,7 +31,8 @@ vec4 celda_en(vec2 c, vec2 aca, vec2 uv, mat2 m, vec2 tam) {
 		float brillo = max(max(rgb.r, rgb.g), max(rgb.b, 0.02));
 		rgb *= pow(brillo, -realce);
 		float gris = dot(rgb, vec3(0.3, 0.59, 0.11));
-		return vec4(max(mix(vec3(gris), rgb, 1.2), vec3(0.0)), 1.0);
+		vec3 vivo = max(mix(vec3(gris), rgb, 1.2), vec3(0.0));
+		return vec4(mix(vivo, vec3(0.055, 0.045, 0.04) + gris * 0.1, quemado), 1.0);
 	}
 	float vecino = max(
 		max(leer(c + vec2(1.0, 0.0), aca, uv, m, tam).a, leer(c - vec2(1.0, 0.0), aca, uv, m, tam).a),

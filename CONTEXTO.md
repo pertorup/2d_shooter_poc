@@ -87,7 +87,7 @@ estar firmado. Hay que ir a "Más información" → "Ejecutar de todas formas".
 
 | Modo | Comando |
 |---|---|
-| Probar en esta máquina, sin exportar | doble click en `PROBAR.bat` |
+| Probar en esta máquina, sin exportar | doble click en `PROBAR.bat`; con `3` arranca directo, sin sala de espera |
 | Cliente normal | doble click en `JUGAR.bat` |
 | Cliente manual | `PlatformerTest.exe -- --client 163.176.123.113` |
 | Servidor dedicado | `--headless -- --dedicated --port 9000` |
@@ -105,6 +105,7 @@ estar firmado. Hay que ir a "Más información" → "Ejecutar de todas formas".
 | `--no-lag-comp` | apaga la compensación de lag |
 | `--sim` | conecta por el NetworkSimulator de netfox (solo en editor) |
 | `--escenario X` | en el servidor: juega siempre en ese, sin rotar |
+| `--directo` | con `--server`: empieza a jugar sin sala ni cuenta regresiva |
 | `--nombre X` | juega con ese nombre sin guardarlo |
 | `--jetpack` | todos arrancan con jetpack, y se les repone al reaparecer |
 | `--arsenal` | en el servidor: todos arrancan con todas las armas |
@@ -179,7 +180,7 @@ Funciona y está verificado punta a punta:
   manda el último aparato usado (`Controls.pad_in_use`), que también decide qué
   botón dibujan los avisos. El mapa de botones está en `Controls.PAD_BUTTONS` y en F1.
   Lo comprueba `check_pad.gd`
-- Diez cofres (`ChestPoints` en el nivel) que se abren manteniendo E y dan un arma,
+- Nueve cofres (`ChestPoints` en el nivel) que se abren manteniendo E y dan un arma,
   o munición si ya estaba. Al morir se conservan armas y balas, sin recargar; la
   que estaba en la mano queda en el piso hasta que el dueño vuelve, y quien la
   agarre se la roba. Tiempos y apagado en F1. Ver "Botín" en ARQUITECTURA.md
@@ -192,8 +193,23 @@ Funciona y está verificado punta a punta:
   destello y el sonido salen en las dos puntas. Los bots no las usan. Lo comprueba
   `check_capsulas.gd`
 - Dos plataformas pegadas al techo (`AltaIzq` y `AltaDer`) a las que solo se llega
-  con jetpack. Tienen un cofre y un tacho cada una; ahí no aparece gente ni objetos
+  con jetpack. Cada una tiene un tacho y, flotando, un lanzacohetes con una granada de
+  cada tipo (`PrizePoints`, `premio.gd`): se agarra pasándole por encima y vuelve a los
+  60 s. Lo comprueba `check_premios.gd`. Ahí no aparece gente ni objetos
   sueltos, y la prueba lo vigila
+- Granadas (`scripts/granadas/`): cada cofre trae dos de un tipo además del arma, un
+  cofre comunes y el siguiente molotovs, y se
+  llevan tres **entre todos los tipos**. Clic derecho apretado (LB en el joystick) muestra
+  la trayectoria y al soltarlo se tira; **V** (cruceta a la derecha) cambia de tipo. La
+  tecla para cambiar está en prueba. Los bots las usan, sobre todo contra alguien tapado.
+  - La común rebota, explota a los 1,8 s, le pega también al que la tiró y las paredes la
+    tapan. Lo comprueba `check_granadas.gd`
+  - La molotov se rompe contra lo primero que toca, incluida una persona, y prende el piso
+    o la pared seis segundos. Lo comprueba `check_fuego.gd`
+- Fuego (`scripts/fuego/`): 25 de vida por segundo adentro y 10 los tres segundos que se
+  sigue prendido al salir. Calienta los tachos hasta que explotan. El que muere quemado
+  deja un cuerpo que arde hasta que vuelve. Pensado para que lo use también un lanzallamas:
+  alcanza con llamar a `light` y `touch` de `fuego_world.gd`
 - Trece tachos rojos explosivos (`BarrelPoints` en el nivel). Aguantan 60 de daño (tres
   tiros de pistola), se prenden fuego al lastimarlos y al explotar le pegan a todos,
   también al que tiró. Saltan en cadena y vuelven a los 25 s. No frenan a nadie. Se
@@ -243,7 +259,8 @@ Los números están en la sección `match` de `config/game_config.json` y se
 cambian **sin recompilar**. El porqué de cada decisión está en ARQUITECTURA.md.
 
 Para probar sin esperar los 25 s, las comprobaciones headless llaman a
-`match_flow.start_now()`. No hay bandera equivalente para producción a propósito:
+`match_flow.start_now()`, y a mano está `--directo` (`PROBAR.bat 3`). El servidor
+dedicado la ignora a propósito:
 esperar es lo que hace que dos personas caigan en la misma partida.
 
 ### Menú y sala
@@ -521,6 +538,7 @@ Lo que hay adentro del nivel:
 | `Ladders` | las escaleras, con su origen en la superficie a la que llevan |
 | `Capsules` | `Node2D` con `capsula.gd`, apoyados en el piso y **de a pares en orden**: la primera con la segunda |
 | `BarrelPoints` | un `Marker2D` por tacho explosivo, apoyado en el piso y lejos de las apariciones |
+| `PrizePoints` | un `Marker2D` por arma fuerte, apoyado en el piso donde cueste llegar |
 | `SpawnPoints` | un `Marker2D` por punto de aparición, **en orden** |
 | `PickupPoints` | un `Marker2D` por lugar donde puede salir un jetpack |
 | `Lights`, `Penumbra`, `Background` | la iluminación y el fondo |
