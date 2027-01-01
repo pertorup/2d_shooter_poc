@@ -1372,7 +1372,7 @@ func _log_positions_on_tick(_delta: float, tick: int) -> void:
 		report.append("%s=(%.1f, %.1f) hp=%d impactos=%d(hs=%d) bajas=%d arma=%s inv=%d%s" % [
 			player.name, player.position.x, player.position.y,
 			player.health, player.hits_taken, player.headshots_taken, player.kills,
-			player.weapon_def()["id"], player.owned,
+			player.weapon_def()["id"], player.carried,
 			" jp=%.1f" % player.jetpack_fuel if player.has_jetpack else "",
 		])
 	var ajustes := Tuning.describe_changes()

@@ -23,7 +23,7 @@ const STATE_PROPERTIES: Array[String] = [
 ## restauraría el valor grabado, borrando el impacto.
 const SYNCED_PROPERTIES: Array[String] = [
 	":health", ":kills", ":weapon_index", ":dead", ":respawn_tick",
-	":owned", ":syringes", ":medkits", ":grenade_bag", ":burn_until",
+	":carried", ":syringes", ":medkits", ":grenade_bag", ":burn_until",
 ]
 
 ## Input que manda el cliente dueño del personaje.
@@ -128,13 +128,20 @@ var bot_profile: String = ""
 var weapon_index: int = 0:
 	set(value):
 		weapon_index = value
+		if value != Weapons.sidearm():
+			last_weapon = value
 		# El setter corre también al llegar el estado por red, y puede hacerlo
 		# antes de que el rig exista.
 		if is_node_ready():
 			_refresh_weapon()
 
-## Qué armas tiene, un bit por índice del catálogo. La decide el servidor.
-var owned: int = Weapons.starting_mask()
+## Qué armas lleva además de la pistola, y en qué lugar: ver botin/bolso.gd. Lo decide el
+## servidor.
+var carried: int = 0
+
+## La última que tuvo en la mano que no era la pistola, o -1. Cada máquina la saca del
+## estado que llega.
+var last_weapon: int = -1
 
 ## Cuál le robaron mientras estaba muerto, o -1. Solo la lleva el servidor: se la saca al
 ## volver.
@@ -164,6 +171,7 @@ var grenade_ready_at: int = 0
 
 const Curas := preload("res://scripts/botin/curas.gd")
 const Tipos := preload("res://scripts/granadas/tipos.gd")
+const Bolso := preload("res://scripts/botin/bolso.gd")
 
 ## Qué se está aplicando y hace cuántos ticks. Al llegar al total se queda ahí hasta que
 ## se suelta la tecla: así, dejarla apretada no gasta la siguiente.
@@ -545,8 +553,8 @@ func is_local_player() -> bool:
 	return name.to_int() == multiplayer.get_unique_id()
 
 
-## Cambio de arma con las teclas 1..9, entre las que se tienen. Se le pide al servidor,
-## que decide.
+## Cambio de arma con las teclas: la 1 es la pistola y las que siguen, los lugares. Se le
+## pide al servidor, que decide.
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not is_local_player() or Controls.paused:
 		return
@@ -559,42 +567,50 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if slot < 1 or slot > 9:
 		return
 
-	var index := Weapons.pick_for_slot(slot, owned, weapon_index)
-	if index < 0:
-		return
-
-	if index != weapon_index:
-		_ask_for_weapon(index)
-	get_viewport().set_input_as_handled()
+	if _switch_to(Bolso.for_key(carried, Weapons.sidearm(), slot)):
+		get_viewport().set_input_as_handled()
 
 
-## Con joystick: los botones de arriba (o la cruceta a los costados) pasan de arma, la
-## cruceta para arriba va a la pistola y para abajo a las de mano.
+## La rueda del mouse pasa de arma. Con joystick, RB y la cruceta a los costados; para
+## arriba va a la pistola y para abajo a la última de las otras.
 func _unhandled_input(event: InputEvent) -> void:
-	var button := event as InputEventJoypadButton
-	if button == null or not button.pressed or not is_local_player() or Controls.paused:
+	if not event.is_pressed() or not is_local_player() or Controls.paused:
 		return
 
-	var held := _weapon_on_the_way()
 	var index := -1
-	match button.button_index:
-		JOY_BUTTON_RIGHT_SHOULDER: index = Weapons.cycle(owned, held, 1)
-		JOY_BUTTON_DPAD_LEFT: index = Weapons.cycle(owned, held, -1)
-		JOY_BUTTON_DPAD_UP: index = Weapons.pick_for_slot(1, owned, held)
-		JOY_BUTTON_DPAD_DOWN: index = Weapons.pick_for_slot(6, owned, held)
+	if event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_DOWN: index = _next_weapon(1)
+			MOUSE_BUTTON_WHEEL_UP: index = _next_weapon(-1)
+	elif event is InputEventJoypadButton:
+		match event.button_index:
+			JOY_BUTTON_RIGHT_SHOULDER: index = _next_weapon(1)
+			JOY_BUTTON_DPAD_LEFT: index = _next_weapon(-1)
+			JOY_BUTTON_DPAD_UP: index = Weapons.sidearm()
+			JOY_BUTTON_DPAD_DOWN: index = Bolso.at(carried, swap_place())
 
-	if index < 0 or index == held:
-		return
-
-	_asked_weapon = index
-	_asked_tick = NetworkTime.tick
-	_ask_for_weapon(index)
-	get_viewport().set_input_as_handled()
+	if _switch_to(index):
+		get_viewport().set_input_as_handled()
 
 
-## La última pedida con el joystick, mientras la respuesta del servidor puede estar en
-## viaje. Pasando de a una, dos toques rápidos partirían los dos de la misma y el segundo
-## se perdería.
+func _next_weapon(step: int) -> int:
+	return Bolso.cycle(carried, Weapons.sidearm(), _weapon_on_the_way(), step)
+
+
+## Pide [param index] si la tiene. Devuelve si había algo que atender.
+func _switch_to(index: int) -> bool:
+	if not owns(index):
+		return false
+	if index != _weapon_on_the_way():
+		_asked_weapon = index
+		_asked_tick = NetworkTime.tick
+		_ask_for_weapon(index)
+
+	return true
+
+
+## La última pedida, mientras la respuesta del servidor puede estar en viaje. Pasando de a
+## una, dos toques rápidos partirían los dos de la misma y el segundo se perdería.
 const ASK_TICKS: int = 20
 var _asked_weapon: int = 0
 var _asked_tick: int = -ASK_TICKS
@@ -1404,36 +1420,65 @@ func equip(index: int) -> void:
 
 
 func owns(index: int) -> bool:
-	return index >= 0 and index < Weapons.count() and owned & (1 << index) != 0
+	return index >= 0 and (index == Weapons.sidearm() or Bolso.find(carried, index) >= 0)
 
 
-## Le da un arma, o munición si ya la tenía. Solo el servidor.
+## Si le entra [param index] sin soltar nada: la tiene, o le queda un lugar.
+func has_room(index: int) -> bool:
+	return owns(index) or Bolso.free_place(carried, int(Tuning.weapon_slots)) >= 0
+
+
+## Qué lugar cede si no le queda ninguno: el del arma que tiene en la mano o, con la
+## pistola, el de la última que usó.
+func swap_place() -> int:
+	return maxi(0, Bolso.find(carried, last_weapon))
+
+
+## Le da un arma recién salida de fábrica, o munición si ya la tenía. Devuelve si la
+## recibió: sin lugar, no. Solo el servidor.
+func receive_weapon(index: int, silent: bool = false) -> bool:
+	if not multiplayer.is_server() or not has_room(index):
+		return false
+
+	var def := Weapons.get_def(index)
+	if owns(index):
+		receive_ammo(index, int(def["ammo_pickup"]), silent)
+	else:
+		put_weapon(
+			index, Bolso.free_place(carried, int(Tuning.weapon_slots)),
+			int(def["magazine_size"]), int(def["ammo_pickup"]), silent
+		)
+	return true
+
+
+func receive_ammo(index: int, bullets: int, silent: bool = false) -> void:
+	if multiplayer.is_server() and owns(index):
+		weapon.grant.rpc(index, false, 0, bullets, silent)
+
+
+## Pone un arma en [param place], pisando lo que hubiera. Solo el servidor.
 ##
-## La nueva se equipa sola únicamente si en la mano hay una pistola o un arma vacía:
-## cambiarle el arma a alguien en medio de un tiroteo es peor que no dársela.
-func receive_weapon(index: int, silent: bool = false) -> void:
+## Pasa a la mano si en la mano había una pistola, un arma vacía o la que se fue: cambiarle
+## el arma a alguien en medio de un tiroteo es peor que no dársela.
+func put_weapon(index: int, place: int, magazine: int, bullets: int, silent: bool = false) -> void:
 	if not multiplayer.is_server():
 		return
 
-	var fresh := not owns(index)
-	owned |= 1 << index
-	weapon.grant.rpc(index, fresh, silent)
-
-	# Un bot no sabe pelear de cerca.
-	if name.to_int() < 0 and Weapons.get_def(index)["melee"]:
-		return
-	if fresh and (weapon_def()["infinite_ammo"] or weapon.state.spent(weapon_def())):
+	carried = Bolso.put(carried, place, index)
+	weapon.grant.rpc(index, true, magazine, bullets, silent)
+	if not owns(weapon_index) or weapon_def()["infinite_ammo"] or weapon.state.spent(weapon_def()):
 		equip(index)
 
 
 ## Pierde un arma. La que no se acaba no se pierde nunca.
 func lose_weapon(index: int) -> void:
-	if not multiplayer.is_server() or not owns(index) or Weapons.get_def(index)["infinite_ammo"]:
+	var place := Bolso.find(carried, index)
+	if not multiplayer.is_server() or place < 0:
 		return
 
-	owned &= ~(1 << index)
+	carried = Bolso.put(carried, place, Bolso.NONE)
 	if weapon_index == index:
-		weapon_index = 0
+		weapon_index = Weapons.sidearm()
 
 
 ## "--arsenal", en el servidor: todos arrancan con todo. Para probar armas sin ir a
@@ -1444,8 +1489,9 @@ func _grant_cmdline_arsenal() -> void:
 
 	for i in Weapons.count():
 		if not owns(i):
-			owned |= 1 << i
-			weapon.grant.rpc(i, true, true)
+			var def := Weapons.get_def(i)
+			carried = Bolso.put(carried, Bolso.free_place(carried, Bolso.PLACES), i)
+			weapon.grant.rpc(i, true, int(def["magazine_size"]), int(def["ammo_pickup"]), true)
 
 
 ## Pedido del dueño del personaje para cambiar de arma.
@@ -1627,8 +1673,9 @@ func reset_for_match(at: Vector2) -> void:
 	health = roundi(Tuning.max_health)
 	dead = false
 	respawn_tick = 0
-	weapon_index = 0
-	owned = Weapons.starting_mask()
+	weapon_index = Weapons.sidearm()
+	last_weapon = -1
+	carried = 0
 	stolen_weapon = -1
 	syringes = 0
 	medkits = 0

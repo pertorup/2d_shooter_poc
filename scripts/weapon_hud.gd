@@ -11,6 +11,8 @@ extends RichTextLabel
 ## de reojo mientras se vuela y se dispara — por eso el cargador tampoco se cuenta
 ## acá con caracteres, sino con celdas de color (ver [method _ammo_bar]).
 ##
+## Qué otras armas se llevan está arriba, en botin/armas_hud.gd.
+##
 ## Al lado del cargador va la reserva. La de la pistola es infinita y se muestra como "∞",
 ## para que se lea como una decisión y no como un contador roto.
 
@@ -69,9 +71,7 @@ func _process(_delta: float) -> void:
 	var info := player.weapon.hud_state()
 	var lines := PackedStringArray()
 
-	lines.append("[b]%s[/b]   %s" % [
-		String(info["name"]).to_upper(), _slot_strip(player)
-	])
+	lines.append("[b]%s[/b]" % String(info["name"]).to_upper())
 	var reserve := int(info["reserve"])
 	if info["melee"]:
 		lines.append("[font_size=30]∞[/font_size]")
@@ -98,21 +98,6 @@ func _process(_delta: float) -> void:
 	# Alineado a la derecha por bbcode y no por propiedad: RichTextLabel no tiene
 	# horizontal_alignment, eso es de Label.
 	text = "[right]%s[/right]" % "\n".join(lines)
-
-
-## Las seis teclas: marcada la activa, clara la que tiene un arma y casi apagada la que
-## todavía no. El hueco es información: es lo que falta conseguir.
-func _slot_strip(player: Player) -> String:
-	var parts := PackedStringArray()
-	for slot in range(1, 7):
-		if slot == Weapons.slot_of(player.weapon_index):
-			parts.append("[color=#ffd166][b]%d[/b][/color]" % slot)
-		elif Weapons.pick_for_slot(slot, player.owned, player.weapon_index) >= 0:
-			parts.append("[color=#d8d8e0]%d[/color]" % slot)
-		else:
-			parts.append("[color=#4a4a52]%d[/color]" % slot)
-
-	return " ".join(parts)
 
 
 ## El cargador como barra de celdas.

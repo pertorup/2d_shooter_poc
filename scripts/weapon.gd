@@ -258,15 +258,12 @@ func reset_inventory() -> void:
 ## su total no incluye las balas que el dueño acaba de tirar; una suma se puede aplicar
 ## en cualquier momento y las dos cuentas siguen coincidiendo.
 @rpc("authority", "call_local", "reliable")
-func grant(index: int, fresh: bool, silent: bool) -> void:
-	var def := Weapons.get_def(index)
-	var bullets := int(def["ammo_pickup"])
-	var limit := int(def["ammo_max"])
+func grant(index: int, fresh: bool, magazine: int, bullets: int, silent: bool) -> void:
 	if fresh:
-		state.give_weapon(index, int(def["magazine_size"]), bullets)
+		state.give_weapon(index, magazine, bullets)
 	else:
 		var before := state.reserves[index]
-		state.add_reserve(index, bullets, limit)
+		state.add_reserve(index, bullets, int(Weapons.get_def(index)["ammo_max"]))
 		bullets = state.reserves[index] - before
 
 	if not silent and _player.is_local_player():

@@ -1,6 +1,6 @@
 extends Node2D
 ## Los cofres, las máquinas de inyecciones, los botiquines y las armas que quedan en el
-## piso al morir.
+## piso.
 ##
 ## [b]Qué sale de un cofre y quién se lleva un arma lo decide solo el servidor.[/b] Lo que
 ## cada máquina calcula por su cuenta es el avance de la apertura: sale del mismo input
@@ -18,9 +18,18 @@ const Premio := preload("res://scripts/botin/premio.gd")
 const Curas := preload("res://scripts/botin/curas.gd")
 const Tipos := preload("res://scripts/granadas/tipos.gd")
 const AUDIO := preload("res://scripts/weapon_audio.gd")
+const Bolso := preload("res://scripts/botin/bolso.gd")
 
-## Cuánto tarda en poder agarrarse un arma recién caída, en ticks. Sin esto, el que mata
-## de cerca se la lleva en el mismo cuadro y nadie llega a verla.
+## Desde cuánto más lejos que tocándola se levanta un arma con la tecla, y cuánto más le
+## perdona el servidor a quien la pidió corriendo: cuando le llega, ya siguió de largo.
+const PICK_MARGIN: float = 20.0
+const PICK_LAG_MARGIN: float = 90.0
+
+## Con un cofre al lado la misma tecla abre y levanta: un toque más corto que esto levanta.
+const TAP_SECONDS: float = 0.25
+
+## Cuánto tarda en poder sacársele las balas a un arma recién caída, en ticks. Sin esto, el
+## que mata de cerca se las lleva en el mismo cuadro y nadie llega a verla.
 const DROP_GRACE_TICKS: int = 20
 
 ## Hasta dónde se busca el piso para apoyar un arma, y a qué altura queda flotando.
@@ -44,8 +53,13 @@ var _kit_serial: int = 0
 var _next_kit: int = NOT_YET
 const NOT_YET: int = -1
 
-## Arma caída de cada muerto, por id de su dueño. Uno muere con una sola en la mano.
+## Armas en el piso, por número.
 var _drops: Dictionary = {}
+var _drop_serial: int = 0
+
+## Lo que se va a levantar si se suelta rápido la tecla, y desde cuándo está apretada.
+var _tapped: Node2D = null
+var _tap_age: float = 0.0
 
 
 func _ready() -> void:
@@ -174,7 +188,9 @@ func _on_tick(_delta: float, tick: int) -> void:
 	if live and multiplayer.is_server():
 		if not _drops.is_empty():
 			_collect_drops(tick)
+			_expire_drops(tick)
 		_collect_prizes(tick)
+		_bots_pick()
 		_tick_kits(tick)
 
 
@@ -204,12 +220,22 @@ func _channel(player: Player, live: bool, tick: int) -> void:
 		_dispense.rpc(_machines.find(goal), tick, refilled, player.name.to_int())
 		return
 
-	var weapon := Weapons.roll_chest(player.owned, randf())
+	var weapon := Weapons.roll_chest(Bolso.weapons(player.carried), randf())
 	var renews := tick + maxi(1, NetworkTime.seconds_to_ticks(Tuning.chest_respawn_seconds))
 	_open_chest.rpc(_chests.find(goal), weapon, renews)
-	if weapon >= 0:
-		player.receive_weapon(weapon)
+	if weapon >= 0 and not _hand_over(player, weapon):
+		var def := Weapons.get_def(weapon)
+		_put_down(0, weapon, int(def["magazine_size"]), int(def["ammo_pickup"]), goal.global_position)
 	give_chest_grenades(player)
+
+
+## Le da a [param player] lo que salió del cofre. Si no le entra queda en el piso y elige.
+func _hand_over(player: Player, weapon: int) -> bool:
+	# Un bot no sabe pelear de cerca: le ocuparía el lugar para nada.
+	if player.name.to_int() < 0 and Weapons.get_def(weapon)["melee"]:
+		return false
+
+	return player.receive_weapon(weapon)
 
 
 ## Las granadas de un cofre.
@@ -276,36 +302,38 @@ func _dispense(index: int, from: int, until: int, taker: int) -> void:
 # Premios
 # ---------------------------------------------------------------------------
 
-## Quién se lleva el arma fuerte. Solo el servidor.
+## Al que ya lleva el arma fuerte le da balas con pasar por encima. Solo el servidor.
 func _collect_prizes(tick: int) -> void:
-	for i in _prizes.size():
-		if not _prizes[i].available:
+	for prize in _prizes:
+		if not prize.available:
 			continue
-		for node in _players():
-			var player := node as Player
-			if player == null or player.dead or player.is_queued_for_deletion():
-				continue
-			if player.name.to_int() < 0 and Tuning.bots_loot < 0.5:
-				continue
-			if not _prizes[i].pickup_rect().intersects(player.hitbox_at_tick(tick)) or not _wants_prize(player):
-				continue
-
-			_take_prize.rpc(i, tick + maxi(1, NetworkTime.seconds_to_ticks(Tuning.prize_respawn_seconds)), true)
-			player.receive_weapon(Premio.weapon())
-			for kind in Tipos.ALL.size():
-				var got := player.receive_grenades(Premio.EACH, kind)
-				if got > 0:
-					_report_grenades(player, kind, got)
-			break
+		for player in _looters():
+			if (
+				player.owns(Premio.weapon()) and prize.pickup_rect().intersects(player.hitbox_at_tick(tick))
+				and _fits_ammo(player, Premio.weapon())
+			):
+				_give_prize(player, prize)
+				break
 
 
-## Al que ya tiene el arma con todas las balas no se le gasta: lo deja para otro.
-func _wants_prize(player: Player) -> bool:
+func _give_prize(player: Player, prize: Premio) -> void:
 	var weapon := Premio.weapon()
-	return weapon >= 0 and (
-		not player.owns(weapon)
-		or player.weapon.state.reserves[weapon] < int(Weapons.get_def(weapon)["ammo_max"])
-	)
+	var def := Weapons.get_def(weapon)
+	var renews := NetworkTime.tick + maxi(1, NetworkTime.seconds_to_ticks(Tuning.prize_respawn_seconds))
+	_take_prize.rpc(_prizes.find(prize), renews, true)
+	if player.owns(weapon):
+		player.receive_ammo(weapon, int(def["ammo_pickup"]))
+	else:
+		_hold(player, weapon, int(def["magazine_size"]), int(def["ammo_pickup"]), player.global_position)
+	for kind in Tipos.ALL.size():
+		var got := player.receive_grenades(Premio.EACH, kind)
+		if got > 0:
+			_report_grenades(player, kind, got)
+
+
+## Si le sirven balas de [param weapon]. Al que las tiene todas no se le gastan.
+func _fits_ammo(player: Player, weapon: int) -> bool:
+	return player.weapon.state.reserves[weapon] < int(Weapons.get_def(weapon)["ammo_max"])
 
 
 @rpc("authority", "call_local", "reliable")
@@ -418,12 +446,25 @@ func _healed(at: Vector2, kind: int) -> void:
 # Armas en el piso
 # ---------------------------------------------------------------------------
 
-## Deja en el piso el arma de [param victim]. Solo el servidor.
+## Deja en el piso el arma de [param victim], que murió. Solo el servidor.
 func drop_weapon(victim: Player, weapon: int) -> void:
 	if not multiplayer.is_server() or Tuning.drop_on_death < 0.5:
 		return
 
-	_spawn_drop.rpc(victim.name.to_int(), weapon, _above_floor(victim.global_position), NetworkTime.tick)
+	var state := victim.weapon.state
+	_put_down(
+		victim.name.to_int(), weapon, state.magazines[weapon], state.reserves[weapon],
+		victim.global_position
+	)
+
+
+## [param victim] es el muerto al que se le cayó, o 0 si no es de nadie.
+func _put_down(victim: int, weapon: int, magazine: int, reserve: int, at: Vector2) -> void:
+	_drop_serial += 1
+	_spawn_drop.rpc(
+		_drop_serial, victim, weapon, magazine, reserve,
+		_above_floor(at - Vector2(0, 8)), NetworkTime.tick
+	)
 
 
 func _above_floor(from: Vector2) -> Vector2:
@@ -435,74 +476,257 @@ func _above_floor(from: Vector2) -> Vector2:
 
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_drop(victim: int, weapon: int, at: Vector2, tick: int) -> void:
-	_forget_drop(victim)
+func _spawn_drop(
+	id: int, victim: int, weapon: int, magazine: int, reserve: int, at: Vector2, tick: int
+) -> void:
+	_forget_drop(id)
 	var drop := ArmaCaida.new()
-	drop.setup(Weapons.get_def(weapon), Player.color_for_peer(victim))
+	drop.setup(Weapons.get_def(weapon), Player.color_for_peer(victim) if victim != 0 else GOOD)
+	drop.victim = victim
 	drop.weapon = weapon
+	drop.magazine = magazine
+	drop.reserve = reserve
 	drop.born = tick
 	drop.position = at
-	_drops[victim] = drop
+	_drops[id] = drop
 	add_child(drop)
 
 
+## Al que ya lleva esa misma arma le da las balas con pasar por encima.
 func _collect_drops(tick: int) -> void:
-	for victim: int in _drops.keys():
-		var drop: ArmaCaida = _drops[victim]
-		if tick - drop.born < DROP_GRACE_TICKS:
+	for id: int in _drops.keys():
+		var drop: ArmaCaida = _drops[id]
+		var bullets := drop.magazine + maxi(0, drop.reserve)
+		if tick - drop.born < DROP_GRACE_TICKS or bullets <= 0:
 			continue
 
-		for node in _players():
-			var thief := node as Player
-			if thief == null or thief.dead or thief.is_queued_for_deletion():
-				continue
-			if thief.name.to_int() == victim:
-				continue
-			if thief.name.to_int() < 0 and Tuning.bots_loot < 0.5:
-				continue
-			if not drop.pickup_rect().intersects(thief.hitbox_at_tick(tick)):
-				continue
-
-			var owner_node := _player(victim)
-			if owner_node != null:
-				owner_node.stolen_weapon = drop.weapon
-			var weapon: int = drop.weapon
-			_steal_drop.rpc(victim, weapon)
-			thief.receive_weapon(weapon)
-			break
+		for player in _looters():
+			if (
+				player.name.to_int() != drop.victim and player.owns(drop.weapon)
+				and _fits_ammo(player, drop.weapon)
+				and drop.pickup_rect().intersects(player.hitbox_at_tick(tick))
+			):
+				_remove_drop(id, drop)
+				player.receive_ammo(drop.weapon, bullets)
+				break
 
 
-## Alguien se llevó el arma de [param victim]. Al dueño se le avisa ya, mientras mira la
-## cuenta regresiva; perderla, la pierde al volver.
+## Las que no son de nadie se van solas. La de un muerto espera a que vuelva.
+func _expire_drops(tick: int) -> void:
+	for id: int in _drops.keys():
+		var drop: ArmaCaida = _drops[id]
+		if drop.victim == 0 and tick - drop.born > NetworkTime.seconds_to_ticks(Tuning.drop_seconds):
+			_vanish_drop.rpc(id)
+
+
+## Los que pueden llevarse algo del piso.
+func _looters() -> Array[Player]:
+	var found: Array[Player] = []
+	for node in _players():
+		var player := node as Player
+		if player == null or player.dead or player.is_queued_for_deletion():
+			continue
+		if player.name.to_int() > 0 or Tuning.bots_loot >= 0.5:
+			found.append(player)
+
+	return found
+
+
+## Alguien se lleva [param drop]. Solo el servidor.
+func _remove_drop(id: int, drop: ArmaCaida) -> void:
+	var owner_node := _player(drop.victim) if drop.victim != 0 else null
+	if owner_node != null:
+		owner_node.stolen_weapon = drop.weapon
+	_steal_drop.rpc(id, drop.victim, drop.weapon)
+
+
+## Al dueño se le avisa ya, mientras mira la cuenta regresiva; perderla, la pierde al volver.
 @rpc("authority", "call_local", "reliable")
-func _steal_drop(victim: int, weapon: int) -> void:
-	var drop: ArmaCaida = _drops.get(victim)
+func _steal_drop(id: int, victim: int, weapon: int) -> void:
+	var drop: ArmaCaida = _drops.get(id)
 	if drop != null:
 		AUDIO.play(self, drop.global_position, AUDIO.LOOT, &"agarrar")
-	_forget_drop(victim)
-	if victim == multiplayer.get_unique_id():
+	_forget_drop(id)
+	if victim != 0 and victim == multiplayer.get_unique_id():
 		notice.emit("TE ROBARON: %s" % _weapon_name(weapon), BAD)
 
 
 ## El dueño volvió, o se fue: lo que nadie agarró se desvanece.
 func retire_drop(victim: int) -> void:
-	if multiplayer.is_server() and _drops.has(victim):
-		_vanish_drop.rpc(victim)
+	if not multiplayer.is_server():
+		return
+	for id: int in _drops.keys():
+		if _drops[id].victim == victim:
+			_vanish_drop.rpc(id)
 
 
 @rpc("authority", "call_local", "reliable")
-func _vanish_drop(victim: int) -> void:
-	_forget_drop(victim)
+func _vanish_drop(id: int) -> void:
+	_forget_drop(id)
 
 
-func _forget_drop(victim: int) -> void:
-	if _drops.has(victim):
-		(_drops[victim] as ArmaCaida).leave()
-		_drops.erase(victim)
+func _forget_drop(id: int) -> void:
+	if _drops.has(id):
+		(_drops[id] as ArmaCaida).leave()
+		_drops.erase(id)
 
 
 func drop_of(victim: int) -> Node2D:
-	return _drops.get(victim)
+	for drop: ArmaCaida in _drops.values():
+		if drop.victim == victim:
+			return drop
+
+	return null
+
+
+func drops() -> Array:
+	return _drops.values()
+
+
+# ---------------------------------------------------------------------------
+# Levantar con la tecla
+# ---------------------------------------------------------------------------
+
+## El arma del piso o de un premio que [param player] puede levantar desde donde está: la más
+## cercana de las que no lleva. En una cápsula la tecla es para viajar.
+func pick_at(player: Player) -> Node2D:
+	if player.dead or player.is_healing() or player.capsule_here() >= 0:
+		return null
+
+	var best: Node2D = null
+	var closest := INF
+	for thing in _pickables():
+		var away := thing.global_position.distance_to(player.global_position)
+		if away < closest and _can_pick(player, thing, PICK_MARGIN):
+			closest = away
+			best = thing
+
+	return best
+
+
+func _pickables() -> Array[Node2D]:
+	var all: Array[Node2D] = []
+	all.assign(_drops.values())
+	all.append_array(_prizes.filter(func(p: Premio) -> bool: return p.available))
+	return all
+
+
+func weapon_in(thing: Node2D) -> int:
+	return Premio.weapon() if thing is Premio else (thing as ArmaCaida).weapon
+
+
+func _can_pick(player: Player, thing: Node2D, margin: float) -> bool:
+	return (
+		not player.owns(weapon_in(thing))
+		and thing.pickup_rect().grow(margin).intersects(player.hitbox_at_tick(NetworkTime.tick))
+	)
+
+
+## La tecla de esta máquina. Se pide por mensaje y no por el input replicado: de un toque
+## corto el servidor puede no ver ningún tick, y además así viaja cuál vio el jugador.
+func _process(delta: float) -> void:
+	if not multiplayer.has_multiplayer_peer() or Controls.paused or not get_parent().match_flow.is_live():
+		_tapped = null
+		return
+	var player := _player(multiplayer.get_unique_id())
+	if player == null:
+		return
+
+	_tap_age += delta
+	if Input.is_action_just_pressed("interact"):
+		_tap_age = 0.0
+		_tapped = pick_at(player)
+		if _tapped != null and goal_at(player) == null:
+			_ask_pick(player, _tapped)
+			_tapped = null
+	elif _tapped != null and not Input.is_action_pressed("interact"):
+		if is_instance_valid(_tapped) and _tap_age < TAP_SECONDS:
+			_ask_pick(player, _tapped)
+		_tapped = null
+
+
+## Un arma del piso viaja por su número; un premio, por el suyo en negativo.
+func _ask_pick(player: Player, thing: Node2D) -> void:
+	if multiplayer.is_server():
+		pick_up(player, thing)
+	elif thing is Premio:
+		_request_pick.rpc_id(1, -1 - _prizes.find(thing))
+	elif _drops.values().has(thing):
+		_request_pick.rpc_id(1, _drops.find_key(thing))
+
+
+@rpc("any_peer", "reliable")
+func _request_pick(id: int) -> void:
+	if not multiplayer.is_server():
+		return
+
+	var player := _player(multiplayer.get_remote_sender_id())
+	var thing: Node2D = _drops.get(id)
+	if id < 0 and -1 - id < _prizes.size():
+		thing = _prizes[-1 - id]
+	if player != null and thing != null:
+		pick_up(player, thing)
+
+
+## [param player] se lleva [param thing], y si no le entraba deja otra en su lugar. Solo el
+## servidor.
+func pick_up(player: Player, thing: Node2D) -> void:
+	if (
+		not multiplayer.is_server() or not get_parent().match_flow.is_live()
+		or player.dead or player.is_healing() or player.is_queued_for_deletion()
+		or not _can_pick(player, thing, PICK_LAG_MARGIN)
+	):
+		return
+
+	if thing is Premio:
+		if thing.available:
+			_give_prize(player, thing)
+		return
+
+	var drop := thing as ArmaCaida
+	var id: Variant = _drops.find_key(drop)
+	if id == null or drop.victim == player.name.to_int():
+		return
+	_remove_drop(id, drop)
+	_hold(player, drop.weapon, drop.magazine, drop.reserve, drop.global_position)
+
+
+## Le da un arma que no tenía; si no le entraba, la que cede queda en [param at].
+func _hold(player: Player, weapon: int, magazine: int, reserve: int, at: Vector2) -> void:
+	var place := Bolso.free_place(player.carried, int(Tuning.weapon_slots))
+	if place < 0:
+		place = _spent_place(player) if player.name.to_int() < 0 else player.swap_place()
+		var old := Bolso.at(player.carried, place)
+		var state := player.weapon.state
+		_put_down(0, old, state.magazines[old], state.reserves[old], at)
+	player.put_weapon(weapon, place, magazine, reserve)
+
+
+## En qué lugar lleva un arma sin una bala, o -1.
+func _spent_place(player: Player) -> int:
+	var state := player.weapon.state
+	for weapon in Bolso.weapons(player.carried):
+		if not Weapons.get_def(weapon)["melee"] and state.magazines[weapon] + state.reserves[weapon] <= 0:
+			return Bolso.find(player.carried, weapon)
+
+	return -1
+
+
+## Los bots levantan lo que pisan si les entra, o si es para reemplazar una vacía.
+func _bots_pick() -> void:
+	if _drops.is_empty() and _prizes.is_empty():
+		return
+	for player in _looters():
+		if player.name.to_int() > 0 or not (
+			player.has_room(-1) or _spent_place(player) >= 0
+		):
+			continue
+		for thing in _pickables():
+			var weapon := weapon_in(thing)
+			var loaded: bool = thing is Premio or thing.magazine + thing.reserve > 0
+			if loaded and not Weapons.get_def(weapon)["melee"] and _can_pick(player, thing, 0.0):
+				pick_up(player, thing)
+				break
 
 
 # ---------------------------------------------------------------------------
@@ -511,7 +735,7 @@ func drop_of(victim: int) -> Node2D:
 func tell(weapon: int, fresh: bool, bullets: int) -> void:
 	var name := _weapon_name(weapon)
 	if fresh:
-		notice.emit("%s  [%d]" % [name, Weapons.slot_of(weapon)], GOOD)
+		notice.emit(name, GOOD)
 	elif bullets > 0:
 		notice.emit("+%d BALAS  %s" % [bullets, name], MORE)
 	else:
@@ -524,8 +748,8 @@ static func _weapon_name(weapon: int) -> String:
 
 ## Todo como al empezar. Corre en cada máquina con el cambio de fase, no viaja.
 func clear_all() -> void:
-	for victim: int in _drops.keys():
-		_forget_drop(victim)
+	for id: int in _drops.keys():
+		_forget_drop(id)
 	for id: int in _kits.keys():
 		_forget_kit(id)
 	_next_kit = NOT_YET
@@ -550,9 +774,11 @@ func push_to_peer(peer: int) -> void:
 			_take_prize.rpc_id(peer, i, _prizes[i].renews, false)
 	for id: int in _kits:
 		_add_kit.rpc_id(peer, id, _kits[id].position)
-	for victim: int in _drops:
-		var drop: ArmaCaida = _drops[victim]
-		_spawn_drop.rpc_id(peer, victim, drop.weapon, drop.position, drop.born)
+	for id: int in _drops:
+		var drop: ArmaCaida = _drops[id]
+		_spawn_drop.rpc_id(
+			peer, id, drop.victim, drop.weapon, drop.magazine, drop.reserve, drop.position, drop.born
+		)
 	for node in _players():
 		var player := node as Player
 		if player != null and not player.is_queued_for_deletion():

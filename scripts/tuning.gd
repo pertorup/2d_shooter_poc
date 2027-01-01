@@ -71,6 +71,8 @@ const PARAMS: Array[Dictionary] = [
 	{"name": "medkit_max_items", "label": "Botiquín: max en mapa", "min": 0.0, "max": 8.0, "step": 1.0},
 	{"name": "machine_hold_seconds", "label": "Máquina: apretar (s)", "min": 0.2, "max": 10.0, "step": 0.1},
 	{"name": "machine_recharge_seconds", "label": "Máquina: recarga (s)", "min": 1.0, "max": 120.0, "step": 1.0},
+	{"name": "weapon_slots", "label": "Armas: lugares libres", "min": 1.0, "max": 8.0, "step": 1.0},
+	{"name": "drop_seconds", "label": "Armas: duran en el piso (s)", "min": 3.0, "max": 120.0, "step": 1.0},
 	{"name": "drop_on_death", "label": "Soltar arma al morir", "min": 0.0, "max": 1.0, "step": 1.0},
 	{"name": "bots_loot", "label": "Bots juntan botín", "min": 0.0, "max": 1.0, "step": 1.0},
 	{"name": "match_size", "label": "Jugadores/partida", "min": 2.0, "max": 16.0, "step": 1.0},
@@ -224,6 +226,11 @@ var medkit_max_items: float = 2.0
 ## poder dar otra.
 var machine_hold_seconds: float = 1.5
 var machine_recharge_seconds: float = 15.0
+
+## Cuántas armas se pueden llevar además de la pistola, y cuánto dura en el piso una que
+## alguien soltó o que salió de un cofre y no le entraba.
+var weapon_slots: float = 2.0
+var drop_seconds: float = 30.0
 
 ## Si el arma que se tenía en la mano queda en el piso al morir, para que otro la robe.
 var drop_on_death: float = 1.0

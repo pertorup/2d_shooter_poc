@@ -1,19 +1,31 @@
 extends Node2D
-## El arma que tenía en la mano alguien que murió, flotando hasta que vuelva.
+## Un arma en el piso: la que tenía en la mano alguien que murió, la que alguien cambió por
+## otra, o la que salió de un cofre y no entraba.
 ##
-## El resplandor lleva el color de su dueño: es lo que dice de quién es la que se está
-## por robar.
+## El resplandor lleva el color de su dueño si murió: es lo que dice de quién es la que se
+## está por robar. Las demás no son de nadie.
 
 const Kit := preload("res://scripts/arte/kit.gd")
 const Brillo := preload("res://scripts/botin/brillo.gd")
 
 const HALF_EXTENTS := Vector2(24, 24)
+
+## A qué altura va el cartel.
+const LIFT: float = 48.0
+
 const BOB_HEIGHT: float = 4.0
 const BOB_SPEED: float = 3.0
 const FADE_SECONDS: float = 0.25
 
 var weapon: int = 0
 var born: int = 0
+
+## Id del muerto al que se le cayó, o 0 si no es de nadie.
+var victim: int = 0
+
+## Lo que le quedaba adentro. Viaja con ella: si no, soltarla y levantarla sería recargar.
+var magazine: int = 0
+var reserve: int = 0
 
 var _def: Dictionary = {}
 var _tint: Color = Color.WHITE

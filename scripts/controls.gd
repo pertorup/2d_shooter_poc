@@ -25,7 +25,7 @@ const ACTIONS: Array[Dictionary] = [
 	{"name": "aim_cw", "label": "Mira horario"},
 	{"name": "shoot", "label": "Disparar"},
 	{"name": "reload", "label": "Recargar"},
-	{"name": "interact", "label": "Cofre / máquina", "tunable": true},
+	{"name": "interact", "label": "Levantar / abrir", "tunable": true},
 	{"name": "syringe", "label": "Inyección", "tunable": true},
 	{"name": "medkit", "label": "Botiquín", "tunable": true},
 	{"name": "grenade", "label": "Granada", "tunable": true},

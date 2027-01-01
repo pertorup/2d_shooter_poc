@@ -16,7 +16,8 @@ extends SceneTree
 ## por el mismo camino que el teclado real. Probar el predicado suelto no habría
 ## servido: lo que fallaba era a quién le llegaba el evento.
 
-const SLOT: int = 2  # tecla 3, la escopeta
+const SLOT: int = 2  # la escopeta
+const RIFLE: int = 3
 
 var _failures: int = 0
 var _game: Node
@@ -66,9 +67,10 @@ func _process(_delta: float) -> bool:
 		2:
 			_describe()
 			# Se arranca solo con la pistola.
+			_local().receive_weapon(RIFLE)
 			_local().receive_weapon(SLOT)
 			_local().equip(0)
-			_press(KEY_1 + SLOT)
+			_press(KEY_3)
 			_phase = 3
 			_waited = 0
 
@@ -138,6 +140,19 @@ func _verify() -> void:
 	_check(local.weapon_index == SLOT, "el jugador propio quedó con el arma %d (%s)" % [
 		SLOT + 1, local.weapon_def()["name"],
 	])
+
+	# La rueda recorre las tres y da la vuelta, también en la misma tanda de eventos.
+	local.equip(0)
+	local._asked_tick = -1000
+	var seen: Array[int] = []
+	for button in [MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_UP]:
+		var notch := InputEventMouseButton.new()
+		notch.button_index = button
+		notch.pressed = true
+		Input.parse_input_event(notch)
+		Input.flush_buffered_events()
+		seen.append(local.weapon_index)
+	_check(seen == [RIFLE, SLOT, 0, SLOT], "la rueda pasa de arma y da la vuelta %s" % [seen])
 
 	# Lo que rompía antes: la tecla se la quedaba un bot.
 	var moved: Array[String] = []

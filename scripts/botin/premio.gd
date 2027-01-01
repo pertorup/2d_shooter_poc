@@ -1,7 +1,7 @@
 extends Node2D
 ## Un arma fuerte con granadas, flotando donde cuesta llegar. Su origen es el piso.
 ##
-## Se agarra pasándole por encima. Como el cofre, no sabe quién se lo lleva: eso es de
+## Se levanta con la tecla, como cualquier arma del piso. Como el cofre, no sabe quién se lo lleva: eso es de
 ## loot_world.gd.
 
 const Kit := preload("res://scripts/arte/kit.gd")
@@ -16,6 +16,10 @@ const EACH: int = 1
 
 const HALF_EXTENTS := Vector2(28, 30)
 const HOVER: float = 30.0
+
+## A qué altura va el cartel.
+const LIFT: float = 84.0
+
 const BOB_HEIGHT: float = 4.0
 const BOB_SPEED: float = 2.4
 const GOLD := Color("#ffd166")

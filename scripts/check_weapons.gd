@@ -66,8 +66,6 @@ func _check_catalog() -> void:
 		var def := weapons.get_def(i)
 		_check(def["id"] == expected[i],
 			"el arma %d es %s" % [i, expected[i]])
-		_check(weapons.slot_of(i) == mini(i + 1, 6),
-			"%s está en la tecla %d" % [expected[i], mini(i + 1, 6)])
 
 		for field in Catalog.FIELDS:
 			if not def.has(field):

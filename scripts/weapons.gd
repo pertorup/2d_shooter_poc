@@ -147,9 +147,6 @@ const FIELDS: Dictionary = {
 	"casing": true,
 
 	# --- Inventario (ver loot_world.gd) -----------------------------------
-	## Con qué tecla se equipa. En 0 es su lugar en la lista. Varias armas pueden
-	## compartir tecla: apretarla de nuevo pasa a la siguiente que se tenga.
-	"slot": 0,
 	## Reserva que no se acaba. Es lo que hace que la pistola no se pierda nunca.
 	"infinite_ammo": false,
 	## Balas de reserva que da un cofre, o un arma del piso, y cuántas se pueden
@@ -180,14 +177,13 @@ var _factory: Array[Dictionary] = []
 ## Armas de fábrica. Cada una declara solo lo suyo: todo lo que no diga sale de
 ## [constant FIELDS].
 ##
-## [b]El orden es el de las teclas 1..6.[/b] Cambiarlo cambia lo que significa el
+## [b]El orden no se toca.[/b] Cambiarlo cambia lo que significa el
 ## índice que viaja por red, así que un build con otro orden es incompatible con
 ## este — lo cual está cubierto por el chequeo de versión, que no deja entrar a
 ## un cliente distinto.
 ##
-## La tecla 6 es la del cuerpo a cuerpo y la comparten varias, por el campo `slot`.
-## Agregar otra es agregar una entrada más acá y en `game_config.json`: no hay nada
-## más que registrar en ningún lado.
+## Con qué tecla se equipa no está acá: depende de en qué lugar la lleve cada uno, ver
+## botin/bolso.gd. Agregar un arma es agregar una entrada al final y en `game_config.json`.
 const DEFAULTS: Array[Dictionary] = [
 	{
 		# 1 — Precisión. Cadencia media, retroceso bajo, recarga rápida. Es la
@@ -389,14 +385,12 @@ const DEFAULTS: Array[Dictionary] = [
 		"sprite_color": Color(0.69, 0.42, 0.29),
 	},
 	{
-		# 6 — Cuerpo a cuerpo. Las cuatro comparten la tecla: se junta la que toque y
-		# apretando 6 de nuevo se pasa a la siguiente. Ninguna gasta munición; lo que
+		# Cuerpo a cuerpo. Ocupan lugar como cualquier otra. Ninguna gasta munición; lo que
 		# pagan es tener que llegar.
 		#
 		# Hacha: el golpe más fuerte y el más lento. Errarlo cuesta caro.
 		"id": "hacha",
 		"name": "Hacha",
-		"slot": 6,
 		"melee": true,
 		"pinpoint": true,
 		"bloom_per_shot": 0.0,
@@ -420,7 +414,6 @@ const DEFAULTS: Array[Dictionary] = [
 		# deja alcanzar, y se escucha venir.
 		"id": "motosierra",
 		"name": "Motosierra",
-		"slot": 6,
 		"melee": true,
 		"pinpoint": true,
 		"bloom_per_shot": 0.0,
@@ -446,7 +439,6 @@ const DEFAULTS: Array[Dictionary] = [
 		# Cuchilla: corta y rápida. Tres golpes.
 		"id": "cuchilla",
 		"name": "Cuchilla de carnicero",
-		"slot": 6,
 		"melee": true,
 		"pinpoint": true,
 		"bloom_per_shot": 0.0,
@@ -469,7 +461,6 @@ const DEFAULTS: Array[Dictionary] = [
 		# Katana: la de más alcance y el arco más ancho. Dos golpes.
 		"id": "katana",
 		"name": "Katana",
-		"slot": 6,
 		"melee": true,
 		"pinpoint": true,
 		"bloom_per_shot": 0.0,
@@ -562,56 +553,26 @@ func starting_reserves() -> PackedInt32Array:
 	return reserves
 
 
-## Con qué tecla se equipa un arma, de 1 en adelante.
-func slot_of(index: int) -> int:
-	var slot := int(get_def(index)["slot"])
-	return slot if slot > 0 else index + 1
-
-
-## Las armas con las que arranca todo el mundo, como máscara de bits por índice.
-func starting_mask() -> int:
-	var mask := 0
+## La que se lleva siempre y no ocupa lugar: la primera de reserva infinita. Un catálogo sin
+## ninguna dejaría a la gente con las manos vacías, así que ahí es la primera de la lista.
+func sidearm() -> int:
 	for i in catalog.size():
 		if catalog[i]["infinite_ammo"]:
-			mask |= 1 << i
+			return i
 
-	# Un catálogo sin ninguna infinita dejaría a la gente con las manos vacías.
-	return mask if mask != 0 else 1
-
-
-## A qué arma lleva apretar la tecla [param slot] teniendo [param owned] y con
-## [param current] en la mano, o -1 si no hay ninguna.
-func pick_for_slot(slot: int, owned: int, current: int) -> int:
-	# Se arranca a buscar después de la actual: si la tecla es la suya, eso es pasar a
-	# la siguiente de las que la comparten.
-	for step in range(1, catalog.size() + 1):
-		var index := posmod(current + step, catalog.size())
-		if slot_of(index) == slot and owned & (1 << index) != 0:
-			return index
-
-	return -1
+	return 0
 
 
-## La siguiente de las que se tienen ([param step] 1) o la anterior (-1), dando la vuelta.
-func cycle(owned: int, current: int, step: int) -> int:
-	for i in range(1, catalog.size() + 1):
-		var index := posmod(current + step * i, catalog.size())
-		if owned & (1 << index) != 0:
-			return index
-
-	return current
-
-
-## Sortea qué sale de un cofre para quien ya tiene [param owned], o -1 si nada.
+## Sortea qué sale de un cofre para quien lleva [param carried], o -1 si nada.
 ##
 ## Un arma de mano repetida no serviría de nada —no lleva munición—, así que esas solo
 ## salen si no se la tiene.
-func roll_chest(owned: int, roll: float) -> int:
+func roll_chest(carried: Array[int], roll: float) -> int:
 	var weights := PackedFloat32Array()
 	var total := 0.0
 	for i in catalog.size():
 		var weight := maxf(0.0, float(catalog[i]["chest_weight"]))
-		if catalog[i]["melee"] and owned & (1 << i) != 0:
+		if catalog[i]["melee"] and carried.has(i):
 			weight = 0.0
 		weights.append(weight)
 		total += weight

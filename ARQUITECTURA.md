@@ -1281,8 +1281,9 @@ transición de `dead`, sin un mensaje aparte.
 Está en `scripts/botin/`. `LootWorld` (nodo `Loot` de `main.tscn`) maneja todo; el
 resto dibuja. Lo comprueba `check_loot.gd`.
 
-**Qué armas tiene cada uno es `Player.owned`**, un bit por índice del catálogo, en el
-estado sincronizado. `equip()` rechaza las que no están, así que un cliente tocado no
+**Qué armas lleva cada uno es `Player.carried`**, seis bits por lugar (`bolso.gd`), en el
+estado sincronizado. Guarda el lugar y no solo cuáles son porque el lugar es la tecla. La
+pistola no está ahí: se lleva siempre. `equip()` rechaza las que no están, así que un cliente tocado no
 se equipa nada. La munición vive en `WeaponState` (`magazines` y `reserves`) y la
 calcula cada máquina.
 
@@ -1294,6 +1295,14 @@ reserva juntos, porque corregir uno solo inventa balas.
 **El avance de abrir no viaja.** `interact` es un input más, replicado a todos, y cada
 máquina cuenta los ticks. El círculo se llena sin esperar al servidor, que es el
 único que abre y sortea.
+
+**Levantar un arma es un pedido (`_request_pick`) y no el input replicado.** De un toque
+corto el servidor puede no ver ningún tick, y el pedido dice además cuál arma vio el
+jugador. El servidor la valida con margen, porque cuando le llega el otro ya siguió de
+largo. Si hay un cofre al lado, un toque levanta y mantener abre.
+
+**Un arma del piso lleva sus balas** (`magazine`, `reserve`). Si no, soltarla y levantarla
+sería recargar gratis.
 
 **Robar tiene dos tiempos.** El que agarra recibe el arma en el momento; el dueño la
 pierde al revivir (`stolen_weapon`), y se le avisa mientras espera. Si nadie la

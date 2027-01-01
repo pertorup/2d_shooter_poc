@@ -107,6 +107,10 @@ func _explain_heal() -> void:
 ## Qué se puede hacer con lo que hay al lado.
 func _draw_offer(player: Player) -> void:
 	var goal: Node2D = _loot.goal_at(player)
+	var thing: Node2D = _loot.pick_at(player)
+	if thing != null:
+		# Con un cofre al lado van los dos carteles, uno arriba del otro.
+		_draw_hint(thing, _pick_text(player, _loot.weapon_in(thing)), DONE, 38.0 if goal != null else 0.0)
 	if goal != null:
 		var what := "UNA INYECCIÓN" if goal is Maquina else "ABRIR"
 		_draw_hint(goal, "MANTENÉ %s PARA %s" % [Controls.hint("interact")["name"], what], FILL)
@@ -115,6 +119,16 @@ func _draw_offer(player: Player) -> void:
 	var machine: Node2D = _loot.machine_at(player.position)
 	if machine != null and not player.can_carry(Curas.SYRINGE):
 		_draw_hint(machine, "YA LLEVÁS %d INYECCIONES" % Curas.MAX_SYRINGES, DIM)
+
+
+func _pick_text(player: Player, weapon: int) -> String:
+	var key: String = Controls.hint("interact")["name"]
+	var new_name: String = _loot._weapon_name(weapon)
+	if player.has_room(weapon):
+		return "TOCÁ %s: LLEVAR %s" % [key, new_name]
+
+	var old: int = player.Bolso.at(player.carried, player.swap_place())
+	return "TOCÁ %s: CAMBIAR %s POR %s" % [key, _loot._weapon_name(old), new_name]
 
 
 ## El cartel de la cápsula. Se usa también en la sala, a diferencia de un cofre.
@@ -144,10 +158,10 @@ func _draw_ring(center: Vector2, progress: float, color: Color) -> void:
 	_text(BOLD, center + Vector2(0, 5), "%d" % floori(part * 100.0), 10, Color.WHITE)
 
 
-func _draw_hint(goal: Node2D, text: String, color: Color) -> void:
+func _draw_hint(goal: Node2D, text: String, color: Color, rise: float = 0.0) -> void:
 	# Contra los bordes del mapa la cámara se frena y el cartel se saldría de la pantalla.
 	var half := FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x * 0.5 + 12.0
-	var at := _to_screen(goal.global_position, goal.LIFT) + Vector2(0, 14)
+	var at := _to_screen(goal.global_position, goal.LIFT) + Vector2(0, 14.0 - rise)
 	at.x = clampf(at.x, half, maxf(half, size.x - half))
 	_text(FONT, at, text, 20, color)
 

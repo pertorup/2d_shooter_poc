@@ -173,15 +173,19 @@ Funciona y está verificado punta a punta:
 - Escaleras colgantes a tres plataformas elevadas. Se pasa corriendo por delante
   sin engancharse; W sube, S baja, soltar la tecla frena, A o D suelta, y se
   puede disparar trepando
-- Seis teclas de arma: pistola, SMG, escopeta, rifle, lanzacohetes, y en el 6 las
-  de mano (hacha, motosierra, cuchilla y katana; apretar de nuevo pasa a la
-  siguiente). Se arranca solo con la pistola, que es la única con reserva infinita
+- Tres lugares de arma: la pistola siempre en el 1, con reserva infinita, y dos libres
+  (2 y 3) para cualquier otra, de fuego o de mano. La rueda del mouse pasa de una a otra;
+  con joystick, RB y la cruceta. Cuántos lugares libres hay se ajusta en F1
+- Las armas del piso se levantan con E, nunca solas. Sin lugar, se cambia por la que está
+  en la mano (o por la última usada, con la pistola), que queda en el piso con sus balas
+  30 segundos. De una que ya se lleva se toman las balas con pasar por encima. Lo
+  comprueba `check_loot.gd`
 - Se juega con teclado y mouse o con joystick, y se cambia de uno a otro tocándolo:
   manda el último aparato usado (`Controls.pad_in_use`), que también decide qué
   botón dibujan los avisos. El mapa de botones está en `Controls.PAD_BUTTONS` y en F1.
   Lo comprueba `check_pad.gd`
 - Nueve cofres (`ChestPoints` en el nivel) que se abren manteniendo E y dan un arma,
-  o munición si ya estaba. Al morir se conservan armas y balas, sin recargar; la
+  munición si ya estaba, o la dejan en el piso si no entra. Al morir se conservan armas y balas, sin recargar; la
   que estaba en la mano queda en el piso hasta que el dueño vuelve, y quien la
   agarre se la roba. Tiempos y apagado en F1. Ver "Botín" en ARQUITECTURA.md
 - Dos curaciones que se guardan y se aplican manteniendo la tecla, indefenso y a paso
@@ -194,7 +198,7 @@ Funciona y está verificado punta a punta:
   `check_capsulas.gd`
 - Dos plataformas pegadas al techo (`AltaIzq` y `AltaDer`) a las que solo se llega
   con jetpack. Cada una tiene un tacho y, flotando, un lanzacohetes con una granada de
-  cada tipo (`PrizePoints`, `premio.gd`): se agarra pasándole por encima y vuelve a los
+  cada tipo (`PrizePoints`, `premio.gd`): se levanta con E y vuelve a los
   60 s. Lo comprueba `check_premios.gd`. Ahí no aparece gente ni objetos
   sueltos, y la prueba lo vigila
 - Granadas (`scripts/granadas/`): cada cofre trae dos de un tipo además del arma, un

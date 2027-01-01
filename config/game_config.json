@@ -217,8 +217,8 @@
         "nunca). ammo_pickup son las balas de reserva que da cada vez y ammo_max el",
         "tope que se puede llevar.",
         "",
-        "TECLAS: slot dice con que tecla se equipa; sin slot es el lugar en la lista.",
-        "Varias pueden compartir tecla: apretarla de nuevo pasa a la siguiente.",
+        "TECLAS: la 1 es la de infinite_ammo; las demas son los lugares libres de cada",
+        "jugador, que se ajustan en F1 (weapon_slots).",
         "",
         "CUERPO A CUERPO: melee en true pega en un arco (melee_arc_degrees) hasta",
         "melee_range pixeles y no gasta municion. swing_ticks es lo que dura el",
@@ -397,7 +397,6 @@
     {
       "id": "hacha",
       "name": "Hacha",
-      "slot": 6,
       "melee": true,
       "pinpoint": true,
       "bloom_per_shot": 0.0,
@@ -419,7 +418,6 @@
     {
       "id": "motosierra",
       "name": "Motosierra",
-      "slot": 6,
       "melee": true,
       "pinpoint": true,
       "bloom_per_shot": 0.0,
@@ -444,7 +442,6 @@
     {
       "id": "cuchilla",
       "name": "Cuchilla de carnicero",
-      "slot": 6,
       "melee": true,
       "pinpoint": true,
       "bloom_per_shot": 0.0,
@@ -466,7 +463,6 @@
     {
       "id": "katana",
       "name": "Katana",
-      "slot": 6,
       "melee": true,
       "pinpoint": true,
       "bloom_per_shot": 0.0,

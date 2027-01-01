@@ -54,8 +54,12 @@ func _process(_delta: float) -> bool:
 				_me._respawn_to = _prize.global_position - Vector2(0, 26)
 				_next()
 		2:
+			if _waited == 40:
+				_check(_prize.available, "parado encima no se levanta solo")
+				Input.action_press("interact")
 			if not _prize.available:
-				_check(_me.owns(_rocket) and _me.weapon_index == _rocket, "pasar por encima da el lanzacohetes, en la mano")
+				Input.action_release("interact")
+				_check(_me.owns(_rocket) and _me.weapon_index == _rocket, "con la tecla da el lanzacohetes, en la mano")
 				_check(_me.grenade_bag == 1 + (1 << 4), "y una granada de cada tipo")
 				_check(_told.size() == 3, "lo avisa %s" % [_told])
 				_check(_game.loot.prizes()[1].available, "la otra plataforma sigue con lo suyo")
