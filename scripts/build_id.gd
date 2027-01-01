@@ -9,4 +9,4 @@ extends RefCounted
 ##
 ## En el repositorio queda siempre en "dev": las corridas desde el editor no
 ## necesitan huella porque las dos puntas salen del mismo código.
-const ID := "20261231-223759"
+const ID := "20270101-162108"
