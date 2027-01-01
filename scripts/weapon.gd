@@ -534,6 +534,9 @@ func _make_projectile(def: Dictionary, tick: int, index: int, recoil: float, blo
 		bullet.melee_range = def["melee_range"]
 		bullet.melee_arc = deg_to_rad(def["melee_arc_degrees"])
 
+	bullet.flame_radius = def["flame_radius"]
+	bullet.barrel = float(def["muzzle_offset"])
+
 	# La dirección sale del historial del tick en que se apretó, no del aim
 	# actual: el servidor resuelve este disparo varios ticks más tarde, y para
 	# entonces el tirador ya cambió de dirección. Sin esto, un giro rápido justo al

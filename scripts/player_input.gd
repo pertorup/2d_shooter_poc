@@ -541,7 +541,7 @@ func _gather_simulated() -> void:
 		and aligned
 		and distance < reach
 		and _tracking_ticks > REACTION_TICKS
-		and _in_burst()
+		and (_in_burst() or _has_flames())
 		and heal == Curas.NONE
 	)
 
@@ -759,6 +759,10 @@ func _drop_empty_weapon() -> void:
 	_player.equip(best)
 
 
+func _has_flames() -> bool:
+	return _player.weapon_def()["flame_radius"] > 0.0
+
+
 ## Ráfagas con pausa en vez de gatillo permanente.
 ##
 ## Además de ser lo que hace una persona, baja mucho la carga: cada bala en
@@ -789,9 +793,16 @@ func _move_around(target: Node2D, distance: float) -> void:
 	if is_zero_approx(side):
 		side = 1.0
 
-	if distance > PREFERRED_RANGE + RANGE_SLACK:
+	# El lanzallamas no llega desde donde se pelea con las demás.
+	var wanted := PREFERRED_RANGE
+	var slack := RANGE_SLACK
+	if _has_flames():
+		wanted = float(_player.weapon_def()["bullet_range"]) * 0.6
+		slack = wanted * 0.25
+
+	if distance > wanted + slack:
 		movement = side
-	elif distance < PREFERRED_RANGE - RANGE_SLACK:
+	elif distance < wanted - slack:
 		movement = -side
 	else:
 		# En rango se mueve de costado en tramos, que es lo que hace alguien

@@ -12,6 +12,7 @@ var _waited: int = 0
 var _started: int = 0
 var _spot: Vector2
 var _wall: StaticBody2D
+var _round: int = -1
 var _knocks: int = 0
 var _from: Vector2
 var _to: Vector2
@@ -180,7 +181,9 @@ func _process(_delta: float) -> bool:
 				_next()
 		17:
 			_other.health = 1000
-			if _ticks() % 90 == 1:
+			# Por vuelta y no por tick justo: un cuadro lento puede saltearse el tick.
+			if _ticks() / 90 != _round:
+				_round = _ticks() / 90
 				_other._respawn_to = _from
 				_me._respawn_to = _to
 			if _other.grenade_bag < 3:

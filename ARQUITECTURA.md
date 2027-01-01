@@ -230,7 +230,7 @@ entonces el tirador ya cambió de dirección.
 
 ## Armas: cargador, recarga y retroceso
 
-Seis teclas y nueve armas; las de mano comparten el 6 (campo `slot`). El arma en sí
+Diez armas; con qué tecla sale cada una depende de dónde la lleve cada jugador. El arma en sí
 no es una escena: es una entrada de datos en el catálogo de `weapons.gd`, que el
 archivo de configuración puede pisar **sin recompilar**. Ver ahí por qué no es un
 `PackedScene` por arma.
@@ -295,6 +295,11 @@ A diferencia del impacto contra el escenario, la explosión la anuncia el servid
 por RPC en vez de dibujarla cada peer. Puede haber estallado contra un jugador
 que en la pantalla del cliente todavía no estaba ahí; dibujándola de las dos
 formas se verían dos explosiones para el mismo cohete.
+
+**Ninguna explosión atraviesa una pared ni un piso.** Cohetes, granadas y tachos preguntan
+lo mismo (`Blast.reaches`), a personas y a tachos: un cohete contra la panza de una
+plataforma no lastima al de arriba, ni hace saltar el tacho que tiene al lado. Lo comprueba
+`check_explosiones.gd`.
 
 ### El techo de vida del proyectil no puede ser una constante
 
@@ -902,6 +907,12 @@ La molotov usa las dos.
 - **Que alguien esté prendido viaja en su estado** (`Player.burn_until`), así las llamas se
   le ven en todas las pantallas sin avisos aparte.
 - **Dos fuegos encimados no queman el doble.** Se está adentro o no.
+- **El lanzallamas viaja como un disparo** (`flame_radius` en el catálogo): cada llamarada es
+  una bala que atraviesa gente y se abre (`Bullet._simulate_flame`), así hereda predicción,
+  validación y compensación de lag. Lo que se ve es aparte: `chorro.gd` dibuja un chorro
+  seguido con la misma velocidad y el mismo ancho.
+- **Lo que deja en el piso son pedazos cortos** (`scorch`). Insistir en el mismo lugar los
+  renueva en vez de crear otros, y tienen su propio tope: barrer no apaga una molotov.
 - **Un tipo nuevo de granada** es una entrada en `granadas/tipos.gd` y un caso en
   `GranadaWorld._explode`. La bolsa entera viaja en un entero, cuatro bits por tipo.
 

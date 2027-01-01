@@ -282,20 +282,10 @@ func _blast(id: int) -> void:
 			continue
 		var rect := player.hitbox_at_tick(NetworkTime.tick)
 		var dealt := Blast.damage_at(Blast.distance_to_rect(at, rect), radius, damage)
-		if dealt > 0 and _reaches(at, rect):
+		if dealt > 0 and Blast.reaches(get_world_2d().direct_space_state, at, rect):
 			player.take_damage(dealt, shooter, false, {
 				"kind": Muerte.EXPLOSION, "direction": at.direction_to(player.position),
 			})
-
-
-## Alcanza con que asome la cabeza, el pecho o los pies.
-func _reaches(at: Vector2, rect: Rect2) -> bool:
-	var middle := rect.get_center()
-	for y: float in [middle.y, rect.position.y + 4.0, rect.end.y - 4.0]:
-		if _clear(at, Vector2(middle.x, y)):
-			return true
-
-	return false
 
 
 func _clear(from: Vector2, to: Vector2) -> bool:

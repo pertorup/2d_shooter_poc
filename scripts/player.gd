@@ -1100,6 +1100,10 @@ func _on_weapon_fired(def: Dictionary, _tick: int) -> void:
 		_on_strike(def)
 		return
 
+	if def["flame_radius"] > 0.0:
+		_on_flame(def)
+		return
+
 	var barrel := _rig.muzzle_position()
 	var angle := input.aim.rotated(weapon.visual_recoil(input.aim))
 	var scale_hint := float(def["sprite_size"].x)
@@ -1123,6 +1127,21 @@ func _on_weapon_fired(def: Dictionary, _tick: int) -> void:
 	# escopeta no es una pistola en grave. Ver la nota en WeaponAudio.PITCH_HIGH.
 	if Presentation.extras():
 		AUDIO.play(_effects_parent(), global_position, AUDIO.SHOT, AUDIO.FIRE, def)
+
+
+const CHORRO := preload("res://scripts/fuego/chorro.gd")
+
+var _jet: CHORRO = null
+
+
+## Una llamarada más del lanzallamas: mantiene el chorro, que es uno solo y suena seguido.
+func _on_flame(def: Dictionary) -> void:
+	if not is_instance_valid(_jet):
+		_jet = CHORRO.new()
+		_jet.setup(self, _rig)
+		_effects_parent().add_child(_jet)
+	_rig.swing(0.0)
+	_jet.feed(def)
 
 
 const TAJO := preload("res://scripts/efectos/tajo.gd")

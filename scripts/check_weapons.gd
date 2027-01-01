@@ -57,6 +57,7 @@ func _check_catalog() -> void:
 	var expected := [
 		"pistola", "smg", "escopeta", "rifle", "rocket",
 		"hacha", "motosierra", "cuchilla", "katana",
+		"lanzallamas",
 	]
 
 	_check(weapons.count() == expected.size(),
@@ -430,6 +431,10 @@ func _check_recoil() -> void:
 		if int(def["magazine_size"]) <= 1:
 			# Un arma de un solo tiro recarga entre disparo y disparo: nunca
 			# encadena, así que no tiene con qué acumular.
+			continue
+		if float(def["flame_radius"]) > 0.0:
+			# Un chorro no patea: lo que se administra es el alcance.
+			_check(float(def["recoil_kick"]) == 0.0, "%s no tiene retroceso" % def["id"])
 			continue
 
 		var net: float = float(def["recoil_kick"]) - float(def["recoil_recovery"]) * float(int(def["cooldown_ticks"]))

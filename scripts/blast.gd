@@ -33,3 +33,16 @@ static func distance_to_rect(point: Vector2, rect: Rect2) -> float:
 		clampf(point.y, rect.position.y, rect.end.y),
 	)
 	return point.distance_to(clamped)
+
+
+## Si la explosión llega a [param rect] sin una pared o un piso en el medio. Alcanza con que
+## asome arriba, el medio o abajo. Es la regla de todas: cohetes, granadas y tachos.
+static func reaches(space: PhysicsDirectSpaceState2D, at: Vector2, rect: Rect2) -> bool:
+	var middle := rect.get_center()
+	for y: float in [middle.y, rect.position.y + 4.0, rect.end.y - 4.0]:
+		if space.intersect_ray(
+			PhysicsRayQueryParameters2D.create(at, Vector2(middle.x, y), Surface.WORLD_LAYER)
+		).is_empty():
+			return true
+
+	return false

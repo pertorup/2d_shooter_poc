@@ -34,6 +34,14 @@ const EMBER_TICKS: int = 30
 ## Techo de fuegos a la vez. El más viejo se apaga.
 const MAX_FIRES: int = 12
 
+## Lo que deja prendido el lanzallamas: un pedazo corto donde pega. Van en cuenta aparte,
+## que si no apagarían las molotovs. Pegando a menos de esto de uno que ya arde, lo renueva.
+const MAX_SCORCHES: int = 16
+const SCORCH_WIDTH: float = 48.0
+const SCORCH_NEAR: float = 28.0
+## Cuánto se tiene que haber gastado para renovarlo: es un aviso por red.
+const SCORCH_SPENT: int = 30
+
 const BODY_FLAME := Vector2(46, 74)
 
 ## Cuánto más abajo llega en el aire, para envolver los pies.
@@ -77,22 +85,68 @@ func light(where: Vector2, normal: Vector2, who: int) -> void:
 	var cells := spread(where, normal)
 	_serial += 1
 	var now := NetworkTime.tick
-	_ignite.rpc(_serial, who, cells, now, now + maxi(1, NetworkTime.seconds_to_ticks(Tuning.fire_seconds)), where)
+	_ignite.rpc(
+		_serial, who, cells, now, now + maxi(1, NetworkTime.seconds_to_ticks(Tuning.fire_seconds)), where, false
+	)
+
+
+## Donde pega el lanzallamas. Solo el servidor.
+func scorch(where: Vector2, normal: Vector2, shooter: Node2D) -> void:
+	if not multiplayer.is_server() or Tuning.scorch_seconds <= 0.0 or shooter == null:
+		return
+
+	var who := shooter.name.to_int()
+	var ends := NetworkTime.tick + maxi(EMBER_TICKS + 1, NetworkTime.seconds_to_ticks(Tuning.scorch_seconds))
+	for id: int in _fires:
+		var fire: Hoguera = _fires[id]
+		if fire.small and fire.who == who and fire.near(where, SCORCH_NEAR):
+			if ends - fire.ends >= SCORCH_SPENT:
+				_prolong.rpc(id, ends)
+			return
+
+	var cells := _patch(where, normal)
+	if cells.is_empty():
+		return
+	_serial += 1
+	_ignite.rpc(_serial, who, cells, NetworkTime.tick, ends, Vector2.INF, true)
+
+
+@rpc("authority", "call_local", "reliable")
+func _prolong(id: int, ends: int) -> void:
+	if _fires.has(id):
+		_fires[id].ends = ends
+
+
+## Un pedazo chico pegado a la superficie: no chorrea ni cae de un borde.
+func _patch(where: Vector2, normal: Vector2) -> PackedVector3Array:
+	var cells := PackedVector3Array()
+	var start := where + normal * 3.0
+	if normal.y < -0.5:
+		var ground := _down(start, 24.0)
+		if ground != Vector2.INF:
+			cells.append(Vector3(ground.x, ground.y, 0.0))
+			for side: float in [-1.0, 1.0]:
+				_run(cells, ground, side, int(SCORCH_WIDTH * 0.5 / CELL), 0.0)
+	elif absf(normal.x) > 0.5:
+		_climb(cells, start, signf(normal.x), 2, 1)
+	return cells
 
 
 @rpc("authority", "call_local", "reliable")
 func _ignite(
-	id: int, who: int, cells: PackedVector3Array, born: int, ends: int, where: Vector2
+	id: int, who: int, cells: PackedVector3Array, born: int, ends: int, where: Vector2, small: bool
 ) -> void:
 	# Al que entra tarde le llegan los que ya ardían: sin el ruido del vidrio.
 	if where.is_finite():
 		AUDIO.play(self, where, AUDIO.LOOT, &"molotov_rompe")
 	if cells.is_empty():
 		return
-	if _fires.size() >= MAX_FIRES:
-		_put_out(_fires.keys()[0])
 	_put_out(id)
+	var alike := _fires.keys().filter(func(other: int) -> bool: return _fires[other].small == small)
+	if alike.size() >= (MAX_SCORCHES if small else MAX_FIRES):
+		_put_out(alike[0])
 	var fire := Hoguera.new()
+	fire.small = small
 	fire.who = who
 	fire.cells = cells
 	fire.born = born
@@ -128,9 +182,11 @@ func spread(where: Vector2, normal: Vector2) -> PackedVector3Array:
 	return cells
 
 
-func _climb(cells: PackedVector3Array, start: Vector2, side: float) -> void:
+func _climb(
+	cells: PackedVector3Array, start: Vector2, side: float, down: int = WALL_DOWN, up: int = WALL_UP
+) -> void:
 	for step: int in [-1, 1]:
-		for i in range(0 if step == 1 else 1, WALL_DOWN if step == 1 else WALL_UP + 1):
+		for i in range(0 if step == 1 else 1, down if step == 1 else up + 1):
 			var here := start + Vector2(0.0, i * step * CELL)
 			if i > 0 and not _clear(start, here):
 				break
@@ -140,7 +196,7 @@ func _climb(cells: PackedVector3Array, start: Vector2, side: float) -> void:
 			cells.append(Vector3((wall["position"] as Vector2).x, here.y, side))
 
 
-func _run(cells: PackedVector3Array, from: Vector2, side: float, left: int) -> void:
+func _run(cells: PackedVector3Array, from: Vector2, side: float, left: int, spill: float = SPILL) -> void:
 	var here := from
 	while left > 0:
 		var above := here - Vector2(0.0, 10.0)
@@ -150,7 +206,7 @@ func _run(cells: PackedVector3Array, from: Vector2, side: float, left: int) -> v
 		var ground := _down(next, 24.0)
 		if ground == Vector2.INF:
 			# Un borde. Lo que cae llega con menos.
-			ground = _down(next, SPILL)
+			ground = _down(next, spill) if spill > 0.0 else Vector2.INF
 			left -= 2
 			if ground == Vector2.INF:
 				return
@@ -201,14 +257,16 @@ func _on_tick(_delta: float, tick: int) -> void:
 
 
 ## Prende a alguien, o le renueva el fuego que ya tenía. La baja es del último que lo
-## prendió. Solo el servidor.
-func touch(player: Player, who: int) -> void:
+## prendió. Con [param inside] en false solo queda prendido: es una llamarada que pasa, no
+## un fuego en el que se está parado. Solo el servidor.
+func touch(player: Player, who: int, inside: bool = true) -> void:
 	if not multiplayer.is_server() or player.dead:
 		return
 
 	var id := player.name.to_int()
 	var debt: float = _burning[id]["debt"] if _burning.has(id) else 0.0
-	_burning[id] = {"who": who, "debt": debt, "inside": true}
+	var was_inside: bool = _burning.has(id) and _burning[id]["inside"]
+	_burning[id] = {"who": who, "debt": debt, "inside": inside or was_inside}
 	player.burn_until = NetworkTime.tick + maxi(1, NetworkTime.seconds_to_ticks(Tuning.burn_seconds))
 
 
@@ -303,7 +361,7 @@ func clear_all() -> void:
 func push_to_peer(peer: int) -> void:
 	for id: int in _fires:
 		var fire: Hoguera = _fires[id]
-		_ignite.rpc_id(peer, id, fire.who, fire.cells, fire.born, fire.ends, Vector2.INF)
+		_ignite.rpc_id(peer, id, fire.who, fire.cells, fire.born, fire.ends, Vector2.INF, fire.small)
 
 
 func _players() -> Array[Player]:

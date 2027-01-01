@@ -154,6 +154,8 @@
     "burn_damage": 10,
     "burn_seconds": 3,
     "fire_seconds": 6,
+    "_nota_lanzallamas": "scorch_seconds: lo que arde el piso o la pared donde pega. 0 = no prende.",
+    "scorch_seconds": 2,
     "fire_width": 208,
     "bots_loot": 1,
     "_nota_cupo": [
@@ -222,7 +224,11 @@
         "",
         "CUERPO A CUERPO: melee en true pega en un arco (melee_arc_degrees) hasta",
         "melee_range pixeles y no gasta municion. swing_ticks es lo que dura el",
-        "golpe dibujado."
+        "golpe dibujado.",
+        "",
+        "FUEGO: flame_radius mayor que 0 tira llamas que atraviesan a la gente y se",
+        "abren hasta ese radio. damage es por llamarada; ademas deja prendido, con",
+        "burn_damage y burn_seconds de la seccion 'game'."
       ]
     },
     {
@@ -480,6 +486,35 @@
       "recoil_kick": 0.0,
       "sprite_size": [42, 3],
       "sprite_color": "#e0e6f2"
+    },
+    {
+      "id": "lanzallamas",
+      "name": "Lanzallamas",
+      "automatic": true,
+      "pinpoint": true,
+      "bloom_per_shot": 0.0,
+      "bloom_max": 0.0,
+      "bloom_move": 0.0,
+      "damage": 7,
+      "cooldown_ticks": 6,
+      "magazine_size": 60,
+      "ammo_pickup": 60,
+      "ammo_max": 120,
+      "chest_weight": 0.5,
+      "reload_ticks": 150,
+      "reload_style": "tank",
+      "reload_dip_degrees": 34.0,
+      "reload_pull": 7.0,
+      "reload_drop_mag": false,
+      "bullet_speed": 760,
+      "bullet_range": 270,
+      "muzzle_offset": 46,
+      "spread_degrees": 0.0,
+      "recoil_kick": 0.0,
+      "flame_radius": 28,
+      "casing": false,
+      "sprite_size": [34, 8],
+      "sprite_color": "#bf4d29"
     }
   ]
 }

@@ -13,6 +13,8 @@ const WALL_REACH: float = 16.0
 
 const TALL: float = 72.0
 const WIDE: float = 44.0
+## Cuánto mide la de un lanzallamas al lado de una molotov.
+const SMALL: float = 0.62
 const GROW_SECONDS: float = 0.25
 const FADE_SECONDS: float = 1.2
 
@@ -20,6 +22,8 @@ const HEARING: float = 900.0
 const LOUD_DB: float = -9.0
 
 var who: int = 0
+## Un pedazo corto del lanzallamas: más bajo, con poca luz y callado.
+var small: bool = false
 ## (x, y, lado): lado es 0 en el piso, y en una pared, para dónde mira.
 var cells: PackedVector3Array
 var born: int = 0
@@ -59,6 +63,10 @@ func touches(body: Rect2) -> bool:
 	return false
 
 
+func near(where: Vector2, distance: float) -> bool:
+	return area.get_center().distance_to(where) < distance + FLOOR_REACH * 0.5
+
+
 ## Una cortina por tramo seguido, y no una por pedazo: si no, se ven los cortes.
 func _dress() -> void:
 	var sorted := Array(cells)
@@ -77,13 +85,13 @@ func _dress() -> void:
 
 	_light = PointLight2D.new()
 	_light.texture = Flash.light_texture()
-	_light.texture_scale = maxf(area.size.x, 120.0) * 2.6 / float(Flash.LIGHT_TEXTURE_SIZE)
+	_light.texture_scale = maxf(area.size.x, 60.0 if small else 120.0) * 2.6 / float(Flash.LIGHT_TEXTURE_SIZE)
 	_light.color = Color(1.0, 0.56, 0.22)
 	_light.height = 40.0
 	_light.position = area.get_center()
 	add_child(_light)
 
-	if Presentation.extras():
+	if Presentation.extras() and not small:
 		JetpackRig._make_loop(LOOP)
 		_voice = AudioStreamPlayer2D.new()
 		_voice.stream = LOOP
@@ -106,11 +114,11 @@ func _curtain(first: Vector3, last: Vector3) -> void:
 	if first.z == 0.0:
 		var wide := last.x - first.x + CELL * 2.0
 		flames.position = Vector2((first.x + last.x) * 0.5, first.y)
-		flames.setup(Vector2(wide, TALL))
+		flames.setup(Vector2(wide, TALL * (SMALL if small else 1.0)))
 		_add_smoke(flames.position, wide)
 	else:
 		flames.position = Vector2(first.x, (first.y + last.y) * 0.5)
-		flames.setup(Vector2(WIDE, last.y - first.y + CELL * 2.5), first.z)
+		flames.setup(Vector2(WIDE * (SMALL if small else 1.0), last.y - first.y + CELL * 2.5), first.z)
 	add_child(flames)
 	_flames.append(flames)
 
@@ -146,7 +154,7 @@ func _process(delta: float) -> void:
 		flames.burn(strength)
 	for smoke in _smoke:
 		smoke.emitting = left > 1.0
-	_light.energy = strength * (1.9 + 0.2 * sin(_phase * 17.0) + 0.12 * sin(_phase * 29.0))
+	_light.energy = strength * (0.45 if small else 1.0) * (1.9 + 0.2 * sin(_phase * 17.0) + 0.12 * sin(_phase * 29.0))
 
 	if _voice != null:
 		_voice.volume_db = LOUD_DB + linear_to_db(maxf(strength, 0.001))

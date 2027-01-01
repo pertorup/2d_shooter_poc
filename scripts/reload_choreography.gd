@@ -244,6 +244,17 @@ static func _build_styles() -> Dictionary:
 				_key(0.93, SETTLE, 0.15, 0.20, Parts.PUMP_BACK, 0.20),
 			],
 		},
+		# Lanzallamas: desenrosca el tanque vacío, busca el otro y lo asienta.
+		&"tank": {
+			"keys": [
+				_key(0.00, LOWER, 1.00, 1.00, Parts.MAG_WELL, 0.8),
+				_key(0.14, MAG_OUT, 1.00, 1.00, Parts.MAG_WELL, 1.0, 0.25),
+				_key(0.30, REACH, 1.05, 1.05, Parts.POUCH, 1.0),
+				_key(0.58, TUBE_LOAD, 1.00, 1.00, Parts.MAG_WELL, 1.0, 0.25),
+				_key(0.74, TUBE_SEAT, 1.00, 1.00, Parts.MAG_WELL, 1.0, 0.60),
+				_key(0.92, SETTLE, 0.15, 0.20, Parts.MAG_WELL, 0.20),
+			],
+		},
 	}
 
 

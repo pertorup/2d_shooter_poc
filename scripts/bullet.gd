@@ -34,6 +34,17 @@ var pellets: int = 1
 var melee_range: float = 0.0
 var melee_arc: float = 0.0
 
+## Una llamarada: atraviesa a la gente, se abre al avanzar y prende lo que toca. Es cuánto
+## mide al final de su alcance; en 0 es un proyectil normal. Viaja como un disparo por lo
+## mismo que un golpe.
+var flame_radius: float = 0.0
+
+## Del cuerpo a la boca del caño.
+var barrel: float = 0.0
+
+## A quiénes y a qué tachos ya quemó esta llamarada: una sola vez a cada uno.
+var _burned: Array = []
+
 const Blast := preload("res://scripts/blast.gd")
 const Muerte := preload("res://scripts/gore/muerte.gd")
 
@@ -85,7 +96,13 @@ var visual_offset: Vector2 = Vector2.ZERO
 var _traveled: float = 0.0
 
 
+## Por delante de todo lo que hay suelto en el mapa (cofres, tachos, armas del piso) y por
+## detrás del arma y el brazo del que tira: a igual número gana el que está después en el árbol.
+const DRAW_Z: int = 5
+
+
 func _ready() -> void:
+	z_index = DRAW_Z
 	# Sin interpolar, la bala salta 15 px por tick y a 900 px/s eso se ve como un
 	# parpadeo entrecortado, porque los ticks de red no caen alineados con los
 	# frames de la pantalla.
@@ -102,6 +119,10 @@ func _ready() -> void:
 	NetworkTime.on_tick.connect(simulate_tick)
 	if melee_range > 0.0:
 		_visual.hide()
+	if flame_radius > 0.0:
+		# Lo que se ve es el chorro entero: fuego/chorro.gd.
+		_visual.hide()
+		return
 
 	# El offset se aplica en coordenadas globales, así que hay que sacarle la
 	# rotación de la bala: el nodo Visual cuelga de una bala que está girada
@@ -196,8 +217,15 @@ func simulate_tick(delta: float, _tick: int) -> void:
 	if _exploded or is_queued_for_deletion():
 		return
 
+	# El que tiró puede haberse ido con esto en el aire.
+	if not is_instance_valid(shooter):
+		shooter = null
+
 	if melee_range > 0.0:
 		_simulate_strike()
+		return
+	if flame_radius > 0.0:
+		_simulate_flame(delta)
 		return
 
 	# La dirección es el eje X propio, así que alcanza con sincronizar la
@@ -229,6 +257,74 @@ func simulate_tick(delta: float, _tick: int) -> void:
 	elif _age_ticks >= lifetime_ticks:
 		_note_death("vejez")
 		queue_free()
+
+
+## Cuánto mide una llamarada al salir del caño.
+const FLAME_MOUTH: float = 7.0
+
+
+## El radio cuando ya recorrió [param spent] de su alcance, de 0 a 1. Lo usa también el
+## dibujo: lo que se ve es lo que quema.
+static func flame_size(spent: float, widest: float) -> float:
+	return lerpf(FLAME_MOUTH, widest, clampf(spent, 0.0, 1.0))
+
+
+## La pared la resuelve cada máquina, como con una bala. A quién quema y qué prende, el
+## servidor.
+func _simulate_flame(delta: float) -> void:
+	var aim := global_transform.x
+	var from := global_position
+	var to := from + aim * speed * delta
+	var wall := _cast_world(from, to)
+	if not wall.is_empty():
+		to = wall["position"]
+
+	if multiplayer.is_server():
+		# La primera arranca en el cuerpo: si no, al que está pegado no lo toca.
+		_scald(from - aim * barrel if _age_ticks == 0 else from, to)
+		if not wall.is_empty():
+			get_tree().current_scene.fuego.scorch(to, wall["normal"], shooter)
+
+	global_position = to
+	compensation_tick += 1
+	_traveled += from.distance_to(to)
+	_age_ticks += 1
+	if not wall.is_empty() or _traveled >= max_range or _age_ticks >= lifetime_ticks:
+		queue_free()
+
+
+func _scald(from: Vector2, to: Vector2) -> void:
+	var size := flame_size(_traveled / max_range, flame_radius)
+	var game := get_tree().current_scene
+	for node in game.get_node("Players").get_children():
+		var player := node as Player
+		if (
+			player == null or player == shooter or player.dead
+			or player.is_queued_for_deletion() or _burned.has(player)
+		):
+			continue
+		if not _flame_reaches(from, to, player.hitbox_at_tick(compensation_tick), size):
+			continue
+		_burned.append(player)
+		player.take_damage(damage, shooter, false, {"kind": Muerte.FUEGO, "direction": global_transform.x})
+		if shooter != null:
+			game.fuego.touch(player, shooter.name.to_int(), false)
+
+	for i: int in game.tachos.all().size():
+		var tacho: Node2D = game.tachos.all()[i]
+		if tacho.whole and not _burned.has(tacho) and _flame_reaches(from, to, tacho.rect(), size):
+			_burned.append(tacho)
+			game.tachos.damage(i, damage, shooter)
+
+
+## Si la llama llega a [param rect] sin una pared en el medio. Es ancha: sin mirar eso
+## quemaría a través de un piso al que pasa rozando.
+func _flame_reaches(from: Vector2, to: Vector2, rect: Rect2, size: float) -> bool:
+	var entry := _segment_rect_entry(from, to, rect.grow(size))
+	if entry < 0.0:
+		return false
+	var near := from.lerp(to, entry)
+	return _cast_world(near, near.clamp(rect.position, rect.end)).is_empty()
 
 
 ## Ticks que un golpe ya dado sigue existiendo, sin verse ni hacer nada. netfox busca el
@@ -400,7 +496,9 @@ func _resolve_hit(from: Vector2, to: Vector2) -> bool:
 			_note_death("pared")
 			if not struck.is_empty():
 				tachos.damage(struck["index"], damage, shooter)
-			explode(global_position, {})
+			# Apenas afuera: justo sobre la superficie no se sabe de qué lado de la pared
+			# estalla, y de eso depende a quién tapa.
+			explode(global_position + world_hit["normal"] * 2.0, {})
 			# El aviso se manda igual aunque los clientes ya la hayan descartado
 			# solos: es idempotente, y cubre el caso de una bala cuyo origen
 			# difiera lo suficiente como para no haber chocado del mismo lado.
@@ -573,9 +671,9 @@ func _blast_victims(at: Vector2) -> Dictionary:
 		# Contra la caja y no contra el centro: un cohete que estalla en los pies
 		# de alguien está a 24 px de su centro, y con un radio chico eso lo
 		# dejaba casi ileso a pesar de haberle explotado encima.
-		var distance := Blast.distance_to_rect(at, player.hitbox_at_tick(compensation_tick))
-		var dealt := Blast.damage_at(distance, explosion_radius, explosion_damage)
-		if dealt > 0:
+		var rect := player.hitbox_at_tick(compensation_tick)
+		var dealt := Blast.damage_at(Blast.distance_to_rect(at, rect), explosion_radius, explosion_damage)
+		if dealt > 0 and Blast.reaches(get_world_2d().direct_space_state, at, rect):
 			victims[player] = dealt
 
 	_note_blast(victims)

@@ -197,9 +197,10 @@ Funciona y está verificado punta a punta:
   destello y el sonido salen en las dos puntas. Los bots no las usan. Lo comprueba
   `check_capsulas.gd`
 - Dos plataformas pegadas al techo (`AltaIzq` y `AltaDer`) a las que solo se llega
-  con jetpack. Cada una tiene un tacho y, flotando, un lanzacohetes con una granada de
+  con jetpack. Cada una tiene un tacho y, flotando, un arma fuerte con una granada de
   cada tipo (`PrizePoints`, `premio.gd`): se levanta con E y vuelve a los
-  60 s. Lo comprueba `check_premios.gd`. Ahí no aparece gente ni objetos
+  60 s. Se turnan lanzacohetes y lanzallamas: una empieza con cada uno, y al volver trae
+  el otro. Lo comprueba `check_premios.gd`. Ahí no aparece gente ni objetos
   sueltos, y la prueba lo vigila
 - Granadas (`scripts/granadas/`): cada cofre trae dos de un tipo además del arma, un
   cofre comunes y el siguiente molotovs, y se
@@ -212,8 +213,12 @@ Funciona y está verificado punta a punta:
     o la pared seis segundos. Lo comprueba `check_fuego.gd`
 - Fuego (`scripts/fuego/`): 25 de vida por segundo adentro y 10 los tres segundos que se
   sigue prendido al salir. Calienta los tachos hasta que explotan. El que muere quemado
-  deja un cuerpo que arde hasta que vuelve. Pensado para que lo use también un lanzallamas:
-  alcanza con llamar a `light` y `touch` de `fuego_world.gd`
+  deja un cuerpo que arde hasta que vuelve
+- Lanzallamas: sale de los cofres tan seguido como el lanzacohetes, y de las plataformas
+  altas. Tanque de 6 s, recarga de 2,5 s y un tanque de repuesto. Llega a 270 px y atraviesa
+  a la gente: 70 de vida por segundo más lo que sigue ardiendo. Donde pega deja fuego dos
+  segundos, que también quema al que lo tiró (en F1: "Lanzallamas: arde el piso"). Los bots
+  lo usan y se acercan para eso. Lo comprueba `check_lanzallamas.gd`
 - Trece tachos rojos explosivos (`BarrelPoints` en el nivel). Aguantan 60 de daño (tres
   tiros de pistola), se prenden fuego al lastimarlos y al explotar le pegan a todos,
   también al que tiró. Saltan en cadena y vuelven a los 25 s. No frenan a nadie. Se

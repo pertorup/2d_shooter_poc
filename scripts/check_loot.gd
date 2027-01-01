@@ -121,6 +121,8 @@ func _process(_delta: float) -> bool:
 				_check(_game.loot.drop_of(_bots[0].name.to_int()) == null, "la pistola no cae al piso")
 
 				_bots[1].receive_weapon(SMG)
+				# Lejos de cápsulas y cofres, que usan la misma tecla.
+				_bots[1].global_position = _game.tachos.all()[0].global_position + Vector2(-300, -26)
 				_bots[1].take_damage(9999, _me)
 				var drop: Node2D = _game.loot.drop_of(_bots[1].name.to_int())
 				_check(drop != null and drop.weapon == SMG, "la del bot sí")
@@ -213,11 +215,11 @@ func _check_rules() -> void:
 	var given := {}
 	for i in 400:
 		given[weapons.roll_chest(none, i / 400.0)] = true
-	_check(given.size() == 8 and not given.has(0), "de un cofre sale cualquiera menos la pistola")
+	_check(given.size() == 9 and not given.has(0), "de un cofre sale cualquiera menos la pistola")
 	given.clear()
 	for i in 400:
 		given[weapons.roll_chest(all, i / 400.0)] = true
-	_check(given.size() == 4 and not given.has(KATANA), "teniendo todo, solo munición")
+	_check(given.size() == 5 and not given.has(KATANA), "teniendo todo, solo munición")
 
 	# Hay que llegar hasta el otro: cada una tiene que rendir mucho más que la pistola.
 	var pistol: Dictionary = weapons.get_def(0)

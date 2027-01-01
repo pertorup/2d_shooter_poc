@@ -4,7 +4,7 @@
 |---|---|
 | `shot/`, `blast/`, `impact/` | grabaciones reales CC0, editadas con `tools/make_audio_grabado.py` |
 | `loop/` (jetpack) | sintetizado por la misma herramienta |
-| `reload/`, `step/`, `loot/` y los golpes de `shot/` (hacha, motosierra, cuchilla, katana) | placeholders sintetizados con `tools/make_audio_placeholders.py` |
+| `reload/`, `step/`, `loot/` y los golpes de `shot/` (hacha, motosierra, cuchilla, katana, lanzallamas), más `loop/fuego` y `loop/lanzallamas` | placeholders sintetizados con `tools/make_audio_placeholders.py` |
 
 ## Grabaciones
 

@@ -194,6 +194,8 @@ func leave() -> void:
 		return
 
 	_leaving = true
+	# Lo que sangre de acá en más ya no lo limpia nadie.
+	_wounds.clear()
 	var fade := create_tween()
 	fade.tween_property(_group, "self_modulate:a", 0.0, FADE_SECONDS)
 	fade.parallel().tween_property(self, "self_modulate:a", 0.0, FADE_SECONDS)

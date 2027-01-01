@@ -164,6 +164,11 @@ const FIELDS: Dictionary = {
 	"melee_arc_degrees": 90.0,
 	## Cuánto dura el dibujo del golpe. En 0 el arma no se revolea: vibra.
 	"swing_ticks": 12,
+
+	# --- Fuego ------------------------------------------------------------
+	## Cuánto se abre la llamarada al final de su alcance, en píxeles. En 0 el arma no
+	## tira fuego. Ver `_simulate_flame` en bullet.gd.
+	"flame_radius": 0.0,
 }
 
 ## Catálogo en uso. Arranca con los valores de fábrica y lo pisa el archivo de
@@ -478,6 +483,37 @@ const DEFAULTS: Array[Dictionary] = [
 		"recoil_kick": 0.0,
 		"sprite_size": Vector2(42, 3),
 		"sprite_color": Color(0.88, 0.90, 0.95),
+	},
+	{
+		# Lanzallamas: de cerca no hay que apuntar, quema a todos los que agarra y siguen
+		# ardiendo. Lo que paga es el alcance, el más corto de las que gastan munición.
+		"id": "lanzallamas",
+		"name": "Lanzallamas",
+		"automatic": true,
+		"pinpoint": true,
+		"bloom_per_shot": 0.0,
+		"bloom_max": 0.0,
+		"bloom_move": 0.0,
+		"damage": 7,
+		"cooldown_ticks": 6,    # 10 llamaradas por segundo
+		"magazine_size": 60,    # un tanque: 6 s
+		"ammo_pickup": 60,
+		"ammo_max": 120,
+		"chest_weight": 0.5,
+		"reload_ticks": 150,    # 2,50 s
+		"reload_style": "tank",
+		"reload_dip_degrees": 34.0,
+		"reload_pull": 7.0,
+		"reload_drop_mag": false,
+		"bullet_speed": 760.0,
+		"bullet_range": 270.0,
+		"muzzle_offset": 46.0,
+		"spread_degrees": 0.0,
+		"recoil_kick": 0.0,
+		"flame_radius": 28.0,
+		"casing": false,
+		"sprite_size": Vector2(34, 8),
+		"sprite_color": Color(0.75, 0.30, 0.16),
 	},
 ]
 

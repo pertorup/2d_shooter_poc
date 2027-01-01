@@ -287,7 +287,12 @@ func _check_blast() -> void:
 func _check_loops() -> void:
 	print("Loops:")
 
-	var path := "%s%s/jetpack.wav" % [Audio.BASE, Audio.LOOP]
+	for name: String in ["jetpack", "lanzallamas"]:
+		_check_loop(name)
+
+
+func _check_loop(name: String) -> void:
+	var path := "%s%s/%s.wav" % [Audio.BASE, Audio.LOOP, name]
 	if not FileAccess.file_exists(path):
 		_check(false, "falta %s" % path)
 		return
@@ -298,7 +303,7 @@ func _check_loops() -> void:
 		return
 
 	_check(m["rms_db"] >= SOFT_FLOOR_DB,
-		"el fuego del jetpack tiene %.1f dB de energía" % m["rms_db"])
+		"el loop %s tiene %.1f dB de energía" % [name, m["rms_db"]])
 	_check(m["length_ms"] >= 900.0,
 		"y dura %.0f ms (un loop corto se escucha repetir)" % m["length_ms"])
 	# [b]La costura se compara contra el salto normal entre dos muestras vecinas, no

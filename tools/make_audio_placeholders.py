@@ -462,3 +462,30 @@ def hoguera(seconds, cross=0.3):
 
 path, dur = write(os.path.join(os.path.dirname(RELOAD_DIR), "loop"), "fuego", hoguera(3.0), -20.0)
 print("  %-16s %5.0f ms" % ("fuego", dur * 1000))
+
+# Lanzallamas: el encendido, que suena una vez por apretada, y el chorro para repetir. Es
+# gas a presion: mas soplido y mas grave que una hoguera, sin chispas sueltas.
+def chorro(seconds, cross=0.3):
+    n, c = int(SR * (seconds + cross)), int(SR * cross)
+    base = [1.5 * a + 0.55 * b + 0.16 * d for a, b, d in zip(
+        lowpass([random.uniform(-1, 1) for _ in range(n)], 170.0),
+        highpass(lowpass([random.uniform(-1, 1) for _ in range(n)], 900.0), 250.0),
+        highpass([random.uniform(-1, 1) for _ in range(n)], 2200.0))]
+    flap = lowpass([random.uniform(-1, 1) for _ in range(n)], 18.0)
+    top = max(abs(v) for v in flap) or 1.0
+    base = [v * (0.8 + 0.35 * f / top) for v, f in zip(base, flap)]
+    for i in range(c):
+        t = i / c
+        base[i] = base[i] * t + base[n - c + i] * (1 - t)
+    return base[:n - c]
+
+
+random.seed(9950)
+path, dur = write(SHOT_DIR, "lanzallamas_fire", mix(
+    gain(metal([1650.0, 2480.0], 0.07, 40.0), 0.4),
+    place(gain(swell(noise(0.42, 7.0, lp=1400.0, hp=90.0, curve=0.8), 0.05), 1.0), 0.03),
+    place(gain(thunk(85.0, 0.22, 14.0), 0.6), 0.04),
+), -13.0, 2.0)
+print("  %-16s %5.0f ms" % ("lanzallamas_fire", dur * 1000))
+path, dur = write(os.path.join(os.path.dirname(RELOAD_DIR), "loop"), "lanzallamas", chorro(2.6), -17.0)
+print("  %-16s %5.0f ms" % ("lanzallamas", dur * 1000))

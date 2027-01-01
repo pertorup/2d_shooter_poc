@@ -101,6 +101,8 @@ func build(level: Node) -> void:
 		var prize := Premio.new()
 		prize.name = "Premio%d" % _prizes.size()
 		prize.position = at
+		prize.first = _prizes.size()
+		prize.turn = prize.first
 		_prizes.append(prize)
 		add_child(prize)
 
@@ -309,18 +311,18 @@ func _collect_prizes(tick: int) -> void:
 			continue
 		for player in _looters():
 			if (
-				player.owns(Premio.weapon()) and prize.pickup_rect().intersects(player.hitbox_at_tick(tick))
-				and _fits_ammo(player, Premio.weapon())
+				player.owns(prize.weapon()) and prize.pickup_rect().intersects(player.hitbox_at_tick(tick))
+				and _fits_ammo(player, prize.weapon())
 			):
 				_give_prize(player, prize)
 				break
 
 
 func _give_prize(player: Player, prize: Premio) -> void:
-	var weapon := Premio.weapon()
+	var weapon := prize.weapon()
 	var def := Weapons.get_def(weapon)
 	var renews := NetworkTime.tick + maxi(1, NetworkTime.seconds_to_ticks(Tuning.prize_respawn_seconds))
-	_take_prize.rpc(_prizes.find(prize), renews, true)
+	_take_prize.rpc(_prizes.find(prize), renews, prize.turn + 1, true)
 	if player.owns(weapon):
 		player.receive_ammo(weapon, int(def["ammo_pickup"]))
 	else:
@@ -337,11 +339,11 @@ func _fits_ammo(player: Player, weapon: int) -> bool:
 
 
 @rpc("authority", "call_local", "reliable")
-func _take_prize(index: int, until: int, loud: bool) -> void:
+func _take_prize(index: int, until: int, next: int, loud: bool) -> void:
 	if index < 0 or index >= _prizes.size():
 		return
 
-	_prizes[index].take(until)
+	_prizes[index].take(until, next)
 	if loud:
 		AUDIO.play(self, _prizes[index].global_position, AUDIO.LOOT, &"agarrar")
 
@@ -612,7 +614,7 @@ func _pickables() -> Array[Node2D]:
 
 
 func weapon_in(thing: Node2D) -> int:
-	return Premio.weapon() if thing is Premio else (thing as ArmaCaida).weapon
+	return (thing as Premio).weapon() if thing is Premio else (thing as ArmaCaida).weapon
 
 
 func _can_pick(player: Player, thing: Node2D, margin: float) -> bool:
@@ -737,7 +739,8 @@ func tell(weapon: int, fresh: bool, bullets: int) -> void:
 	if fresh:
 		notice.emit(name, GOOD)
 	elif bullets > 0:
-		notice.emit("+%d BALAS  %s" % [bullets, name], MORE)
+		var what := "COMBUSTIBLE" if Weapons.get_def(weapon)["flame_radius"] > 0.0 else "BALAS"
+		notice.emit("+%d %s  %s" % [bullets, what, name], MORE)
 	else:
 		notice.emit("%s: YA LA TENÍAS" % name, MORE)
 
@@ -769,9 +772,10 @@ func push_to_peer(peer: int) -> void:
 	for i in _machines.size():
 		if not _machines[i].charged(NetworkTime.tick):
 			_dispense.rpc_id(peer, i, _machines[i].emptied, _machines[i].ready_at, 0)
+	# Todos, también los que están: puede tocarles la otra arma. El que ya volvió viaja con
+	# su plazo vencido y reaparece solo en el tick siguiente.
 	for i in _prizes.size():
-		if not _prizes[i].available:
-			_take_prize.rpc_id(peer, i, _prizes[i].renews, false)
+		_take_prize.rpc_id(peer, i, _prizes[i].renews, _prizes[i].turn, false)
 	for id: int in _kits:
 		_add_kit.rpc_id(peer, id, _kits[id].position)
 	for id: int in _drops:

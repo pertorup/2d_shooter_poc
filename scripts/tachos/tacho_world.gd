@@ -86,7 +86,13 @@ func damage(index: int, amount: int, shooter: Node2D) -> void:
 ## Una explosión que no salió de un tacho —un cohete— también les pega. Solo el servidor.
 func blast(at: Vector2, radius: float, amount: int, shooter: Node2D) -> void:
 	for i in _all.size():
-		damage(i, Blast.damage_at(Blast.distance_to_rect(at, _all[i].rect()), radius, amount), shooter)
+		var dealt := Blast.damage_at(Blast.distance_to_rect(at, _all[i].rect()), radius, amount)
+		if dealt > 0 and _reaches(at, _all[i].rect()):
+			damage(i, dealt, shooter)
+
+
+func _reaches(at: Vector2, rect: Rect2) -> bool:
+	return Blast.reaches(get_world_2d().direct_space_state, at, rect)
 
 
 ## Le pega también al que lo hizo explotar, a diferencia de un cohete: pararse al lado de
@@ -99,16 +105,19 @@ func _explode(index: int, shooter: Node2D) -> void:
 	get_parent().play_explosion.rpc(at, radius)
 
 	for i in _all.size():
-		if _all[i].whole and not _fuses.has(i) and Blast.distance_to_rect(at, _all[i].rect()) < radius:
+		if (
+			_all[i].whole and not _fuses.has(i)
+			and Blast.distance_to_rect(at, _all[i].rect()) < radius and _reaches(at, _all[i].rect())
+		):
 			_fuses[i] = {"tick": NetworkTime.tick + CHAIN_TICKS, "shooter": shooter}
 
 	for node in get_parent().get_node("Players").get_children():
 		var player := node as Player
 		if player == null or player.dead or player.is_queued_for_deletion():
 			continue
-		var away := Blast.distance_to_rect(at, player.hitbox_at_tick(NetworkTime.tick))
-		var dealt := Blast.damage_at(away, radius, roundi(Tuning.barrel_damage))
-		if dealt > 0:
+		var rect := player.hitbox_at_tick(NetworkTime.tick)
+		var dealt := Blast.damage_at(Blast.distance_to_rect(at, rect), radius, roundi(Tuning.barrel_damage))
+		if dealt > 0 and _reaches(at, rect):
 			player.take_damage(dealt, shooter, false, {
 				"kind": Muerte.EXPLOSION, "direction": at.direction_to(player.position),
 			})

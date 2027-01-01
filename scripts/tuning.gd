@@ -60,6 +60,7 @@ const PARAMS: Array[Dictionary] = [
 	{"name": "burn_damage", "label": "Fuego: daño/s prendido", "min": 0.0, "max": 100.0, "step": 1.0},
 	{"name": "burn_seconds", "label": "Fuego: sigue prendido (s)", "min": 0.0, "max": 10.0, "step": 0.5},
 	{"name": "fire_seconds", "label": "Fuego: dura en el piso (s)", "min": 1.0, "max": 20.0, "step": 0.5},
+	{"name": "scorch_seconds", "label": "Lanzallamas: arde el piso (s)", "min": 0.0, "max": 10.0, "step": 0.5},
 	{"name": "fire_width", "label": "Fuego: ancho", "min": 32.0, "max": 600.0, "step": 16.0},
 	{"name": "chest_respawn_seconds", "label": "Cofre: renovar (s)", "min": 3.0, "max": 180.0, "step": 1.0},
 	{"name": "prize_respawn_seconds", "label": "Arma de arriba: vuelve (s)", "min": 3.0, "max": 300.0, "step": 1.0},
@@ -208,6 +209,8 @@ var fire_damage: float = 25.0
 var burn_damage: float = 10.0
 var burn_seconds: float = 3.0
 var fire_seconds: float = 6.0
+## Lo que deja el lanzallamas donde pega. En 0 no prende el escenario.
+var scorch_seconds: float = 2.0
 var fire_width: float = 208.0
 
 ## Cuánta vida da una inyección, y cuánto se tarda en aplicar cada cura. El botiquín

@@ -70,6 +70,10 @@ func _process(_delta: float) -> bool:
 		3:
 			if _prize.available:
 				_check(absi(_tick() - _started - 180) < 12, "vuelve a su tiempo (%d ticks de 180)" % (_tick() - _started))
+				_check(_prize.offer() == "lanzallamas", "con la otra arma (%s)" % _prize.offer())
+				_check(_game.loot.prizes()[1].offer() == "lanzallamas", "la que nadie tocó sigue con la suya")
+				# Para lo que sigue hace falta la que ya tiene.
+				_prize.turn = 0
 				_me._respawn_to = _prize.global_position - Vector2(0, 26)
 				_next()
 		4:
@@ -82,9 +86,9 @@ func _process(_delta: float) -> bool:
 		5:
 			if _tick() - _started > 260:
 				_check(_prize.available, "al que lo tiene lleno no se le gasta")
-				_game.loot._take_prize(0, _tick() + 9999, false)
+				_game.loot._take_prize(0, _tick() + 9999, 1, false)
 				_game.loot.clear_all()
-				_check(_prize.available, "en otra partida está de nuevo")
+				_check(_prize.available and _prize.offer() == "rocket", "en otra partida está de nuevo, desde la primera")
 				print("")
 				if _failures == 0:
 					print("OK: premios y granadas de los cofres")
@@ -97,10 +101,11 @@ func _process(_delta: float) -> bool:
 
 
 func _check_place() -> void:
-	_rocket = load("res://scripts/botin/premio.gd").weapon()
-	_check(_rocket > 0, "el arma existe en el catálogo")
 	_check(_game.loot.prizes().size() == 2, "hay una en cada plataforma alta")
 	_prize = _game.loot.prizes()[0]
+	_rocket = _prize.weapon()
+	_check(_rocket > 0 and _game.loot.prizes()[1].weapon() > 0, "las dos armas existen en el catálogo")
+	_check(_rocket != _game.loot.prizes()[1].weapon(), "y empiezan con una distinta")
 	for prize: Node2D in _game.loot.prizes():
 		for chest: Node2D in _game.loot.chests():
 			if chest.global_position.distance_to(prize.global_position) < 200.0:

@@ -13,7 +13,7 @@ const Brillo := preload("res://scripts/botin/brillo.gd")
 const BOLD := preload("res://resources/fuentes/refineria_gruesa.ttf")
 
 ## Qué se mete en cada arma, según cómo recarga. El resto lleva cargador.
-const PICTURES: Dictionary = {"shell": "aviso_cartucho", "tube": "aviso_cohete"}
+const PICTURES: Dictionary = {"shell": "aviso_cartucho", "tube": "aviso_cohete", "tank": "aviso_tanque"}
 
 ## Arriba de la barra de vida; y más arriba si ahí está el cartel de un cofre.
 const LIFT: float = 76.0
